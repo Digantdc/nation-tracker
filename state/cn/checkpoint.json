@@ -1,0 +1,260 @@
+{
+ "cn_macro": {
+  "ok": true,
+  "rows": 1924,
+  "note": "36 indicators; skipped 2",
+  "at": "2026-09-17T18:14:36+08:00"
+ },
+ "cn_geo": {
+  "ok": true,
+  "rows": 34,
+  "note": "34 provinces, 1 boundary lines, 411 KB",
+  "at": "2026-09-17T17:50:40+08:00"
+ },
+ "build_basis": {
+  "ok": true,
+  "rows": 39,
+  "note": "",
+  "at": "2026-09-18T11:22:46+08:00"
+ },
+ "cn_ethnic_2010": {
+  "ok": true,
+  "rows": 15822,
+  "note": "15/15 checks pass",
+  "at": "2026-09-17T18:16:53+08:00"
+ },
+ "build_people": {
+  "ok": true,
+  "rows": 66,
+  "note": "",
+  "at": "2026-09-18T11:22:48+08:00"
+ },
+ "build_economy": {
+  "ok": true,
+  "rows": 46,
+  "note": "",
+  "at": "2026-09-18T11:22:46+08:00"
+ },
+ "build_fiscal": {
+  "ok": true,
+  "rows": 25,
+  "note": "",
+  "at": "2026-09-18T11:22:47+08:00"
+ },
+ "zz_build_home": {
+  "ok": true,
+  "rows": 22,
+  "note": "",
+  "at": "2026-09-18T11:22:49+08:00"
+ },
+ "cn_communique": {
+  "ok": true,
+  "rows": 793,
+  "note": "8 years",
+  "at": "2026-09-18T10:26:11+08:00"
+ },
+ "build_ethnicity": {
+  "ok": true,
+  "rows": 31,
+  "note": "",
+  "at": "2026-09-18T11:22:47+08:00"
+ },
+ "build_provinces": {
+  "ok": true,
+  "rows": 18,
+  "note": "",
+  "at": "2026-09-18T11:22:49+08:00"
+ },
+ "cn_provinces": {
+  "ok": true,
+  "rows": 682,
+  "note": "22 years; 12 failed checks",
+  "at": "2026-09-17T18:14:37+08:00"
+ },
+ "cn_ethnic_2020": {
+  "ok": true,
+  "rows": 2011,
+  "note": "16/16 checks pass",
+  "at": "2026-09-17T18:16:54+08:00"
+ },
+ "cn_putonghua": {
+  "ok": true,
+  "rows": 40,
+  "note": "7 rate rows, 3 targets, 11 dialect-area cells",
+  "at": "2026-09-17T18:27:20+08:00"
+ },
+ "cn_autonomous_areas": {
+  "ok": true,
+  "rows": 155,
+  "note": "6/6 checks pass",
+  "at": "2026-09-17T18:16:54+08:00"
+ },
+ "cn_ethnic_languages": {
+  "ok": true,
+  "rows": 56,
+  "note": "55/56 with language family, 40/56 with script terms",
+  "at": "2026-09-17T18:27:30+08:00"
+ },
+ "cn_literacy": {
+  "ok": true,
+  "rows": 156,
+  "note": "2010 total:31/city:31/town:31/rural:31; 2020 total:31",
+  "at": "2026-09-17T18:27:31+08:00"
+ },
+ "build_languages": {
+  "ok": true,
+  "rows": 56,
+  "note": "",
+  "at": "2026-09-18T11:22:48+08:00"
+ },
+ "cn_peers": {
+  "ok": true,
+  "rows": 7932,
+  "note": "41 indicators x 11 countries",
+  "at": "2026-09-18T10:18:21+08:00"
+ },
+ "cn_macro2": {
+  "ok": true,
+  "rows": 2091,
+  "note": "55 indicators; skipped 0",
+  "at": "2026-09-18T10:18:29+08:00"
+ },
+ "cn_mof": {
+  "ok": true,
+  "rows": 15,
+  "note": "15 years, 95/101 checks pass",
+  "at": "2026-09-18T10:54:38+08:00"
+ },
+ "cn_external": {
+  "ok": true,
+  "rows": 76819,
+  "note": "3383 SAFE series, 4 WB fallback",
+  "at": "2026-09-18T10:56:45+08:00"
+ },
+ "cn_politics": {
+  "ok": true,
+  "rows": 496,
+  "note": "3 NPC convocations, 13 CPC editions",
+  "at": "2026-09-18T10:51:56+08:00"
+ },
+ "cn_money": {
+  "ok": true,
+  "rows": 15873,
+  "note": "153 PBOC series, 7 WB fallback",
+  "at": "2026-09-18T10:54:05+08:00"
+ },
+ "build_health": {
+  "ok": true,
+  "rows": 8,
+  "note": "",
+  "at": "2026-09-18T11:22:47+08:00"
+ },
+ "cn_defence": {
+  "ok": true,
+  "rows": 66,
+  "note": "8 budget reports, 17 expenditure years",
+  "at": "2026-09-18T10:51:56+08:00"
+ },
+ "build_education": {
+  "ok": true,
+  "rows": 8,
+  "note": "",
+  "at": "2026-09-18T11:22:47+08:00"
+ },
+ "build_income": {
+  "ok": true,
+  "rows": 8,
+  "note": "",
+  "at": "2026-09-18T11:22:47+08:00"
+ },
+ "build_housing": {
+  "ok": true,
+  "rows": 8,
+  "note": "",
+  "at": "2026-09-18T11:22:47+08:00"
+ },
+ "cn_debt": {
+  "ok": true,
+  "rows": 16,
+  "note": "16 years, 60/60 checks pass",
+  "at": "2026-09-18T11:00:45+08:00"
+ },
+ "build_transport": {
+  "ok": true,
+  "rows": 8,
+  "note": "",
+  "at": "2026-09-18T11:22:49+08:00"
+ },
+ "build_portair": {
+  "ok": true,
+  "rows": 8,
+  "note": "",
+  "at": "2026-09-18T11:22:49+08:00"
+ },
+ "cn_targets": {
+  "ok": true,
+  "rows": 130,
+  "note": "8 work reports, 2 plan tables",
+  "at": "2026-09-18T10:51:56+08:00"
+ },
+ "build_resilience": {
+  "ok": true,
+  "rows": 8,
+  "note": "",
+  "at": "2026-09-18T11:22:49+08:00"
+ },
+ "build_pnl": {
+  "ok": true,
+  "rows": 15,
+  "note": "",
+  "at": "2026-09-18T11:22:48+08:00"
+ },
+ "build_balance": {
+  "ok": true,
+  "rows": 17,
+  "note": "",
+  "at": "2026-09-18T11:22:46+08:00"
+ },
+ "build_money": {
+  "ok": true,
+  "rows": 272,
+  "note": "",
+  "at": "2026-09-18T11:22:48+08:00"
+ },
+ "build_ministries": {
+  "ok": true,
+  "rows": 10,
+  "note": "",
+  "at": "2026-09-18T11:22:48+08:00"
+ },
+ "build_capex": {
+  "ok": true,
+  "rows": 8,
+  "note": "",
+  "at": "2026-09-18T11:22:46+08:00"
+ },
+ "build_targets": {
+  "ok": true,
+  "rows": 72,
+  "note": "",
+  "at": "2026-09-18T11:22:49+08:00"
+ },
+ "build_defence": {
+  "ok": true,
+  "rows": 17,
+  "note": "",
+  "at": "2026-09-18T11:22:46+08:00"
+ },
+ "build_politics": {
+  "ok": true,
+  "rows": 82,
+  "note": "",
+  "at": "2026-09-18T11:22:48+08:00"
+ },
+ "build_peers": {
+  "ok": true,
+  "rows": 41,
+  "note": "",
+  "at": "2026-09-18T11:22:48+08:00"
+ }
+}
