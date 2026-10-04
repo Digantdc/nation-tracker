@@ -493,6 +493,8 @@ async function boot() {
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
     if (readTheme() === "auto") { themeChanged(); if (current) show(current); }
   });
+  // a skin (skins.js, the button beside the theme button) re-tints the page: redraw as a theme switch does
+  window.addEventListener("dash-skin-change", () => { themeChanged(); if (current) show(current); });
 
   const nav = document.getElementById("nav");
   nav.addEventListener("click", e => { const b = e.target.closest("button"); if (b) show(b.dataset.id); });
