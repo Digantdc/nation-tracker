@@ -21,7 +21,7 @@ series below is converted to full (non-thousands) units before saving.
 import sys, os, csv, io, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from common import (get_json, get_text, get_csv, fetch, dgs_datastore, dgs_poll_download,
-                    singstat_search, singstat_table, save_raw, raw_data, num, ser, ckpt_mark)
+                    singstat_search, singstat_table, save_raw, raw_data, num, ser, ckpt_mark, DgsOpenStop)
 
 # data.gov.sg dataset ids (MPA, confirmed via dgs_metadata -- all format=CSV,
 # coverage 1995-01 to 2025-01, i.e. FY1995-FY2025: 31 years, well past the 20y floor)
@@ -44,6 +44,8 @@ def _poll_download_robust(dataset_id: str, *, tries: int = 14, base_sleep: float
     for i in range(tries):
         try:
             return dgs_poll_download(dataset_id, ttl=ttl)
+        except DgsOpenStop:                                      # 429 / bot challenge: stop, do not retry
+            raise
         except Exception as e:                                   # noqa: BLE001
             last = e
             wait = base_sleep if "429" in str(e) else 8.0

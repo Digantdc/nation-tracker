@@ -3,7 +3,7 @@ Annual, 20y+.
 """
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from common import singstat_series, save_raw, ckpt_mark
+from common import singstat_series, save_raw, ckpt_mark, DgsOpenStop
 from society_lib import src, datastore_retry, auto_long, count_rows
 
 SS_URL = "https://tablebuilder.singstat.gov.sg/api/table/tabledata/{}"
@@ -21,6 +21,8 @@ def main():
         payload["by_make_annual"] = auto_long(datastore_retry("d_20d3fc7f08caa581c5586df51a8993c5"))
         sources.append(src("Annual Car Population by Make (2005-2024)",
                             DGS_DS.format("d_20d3fc7f08caa581c5586df51a8993c5"), "Land Transport Authority (data.gov.sg)"))
+    except DgsOpenStop:          # 429 / bot challenge: fail the fetcher so the previous raw file stays, not a thin one
+        raise
     except Exception as ex:  # noqa: BLE001
         notes.append(f"by_make_annual fetch failed (data.gov.sg contention?): {ex}")
 

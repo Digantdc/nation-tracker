@@ -102,35 +102,23 @@ DGS_V1 = "https://data.gov.sg/api/action"
 # (confirmed against https://guide.data.gov.sg/developer-guide/dataset-apis/download-dataset
 #  2026-09-03: DGS_V2 + /initiate-download 404s; this host works).
 DGS_OPEN = "https://api-open.data.gov.sg/v1/public/api"
+# The datastore API (DGS_V1) now answers non-browser clients with a Cloudflare bot challenge; every dataset is read through
+# the official download flow on the api-open host instead (pipeline/dgs_open.py: spaced, cached, stops on 429/challenge).
+from dgs_open import DgsOpenError, DgsOpenStop, records as _dgs_records, download_bytes as _dgs_download_bytes  # noqa: E402,F401
 
 
 def dgs_datastore(resource_id: str, *, limit: int = 10000, filters: dict | None = None,
                   max_rows: int = 400000, ttl: int = 86400) -> list[dict]:
-    """Page through a data.gov.sg datastore resource. Returns list of record dicts."""
-    out, offset = [], 0
-    while offset < max_rows:
-        q = {"resource_id": resource_id, "limit": limit, "offset": offset}
-        if filters:
-            q["filters"] = json.dumps(filters)
-        js = get_json(f"{DGS_V1}/datastore_search?" + urllib.parse.urlencode(q), ttl=ttl)
-        recs = js.get("result", {}).get("records", [])
-        out.extend(recs)
-        if len(recs) < limit:
-            break
-        offset += limit
-    return out
+    """A data.gov.sg dataset as a list of record dicts ({"_id": row number, <column>: <text>, ...}), the shape the datastore
+    API (DGS_V1/datastore_search) returned. Rows come from the official download flow on the api-open host (see
+    pipeline/dgs_open.py): same dataset ids, spaced requests, a per-dataset cache; raises DgsOpenStop on 429 / a challenge."""
+    return _dgs_records(resource_id, limit=limit, filters=filters, max_rows=max_rows, ttl=ttl)
 
 
 def dgs_poll_download(dataset_id: str, *, ttl: int = 86400) -> bytes:
-    """initiate+poll download flow for file datasets (CSV/GeoJSON), via the api-open v1 host."""
-    get_json(f"{DGS_OPEN}/datasets/{dataset_id}/initiate-download", ttl=0)
-    for _ in range(30):
-        js = get_json(f"{DGS_OPEN}/datasets/{dataset_id}/poll-download", ttl=0)
-        url = (js.get("data") or {}).get("url")
-        if url:
-            return fetch(url, ttl=ttl)
-        time.sleep(2)
-    raise RuntimeError(f"poll-download timed out for {dataset_id}")
+    """initiate+poll download flow for file datasets (CSV/GeoJSON), via the api-open v1 host: spaced, cached per dataset id
+    for ttl seconds, DgsOpenStop on 429 / a bot challenge (pipeline/dgs_open.py)."""
+    return _dgs_download_bytes(dataset_id, ttl=ttl)
 
 
 def dgs_metadata(dataset_id: str) -> dict:

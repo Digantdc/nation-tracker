@@ -252,3 +252,50 @@ sources (the brief's warning was wrong); MOF final-accounts and budget portals a
 Gotcha fixed 2026-09-18: `cn_build_lib.align()` matched on the year only, blanking any monthly/daily axis — it now
 matches the full period key when the label is longer than a year. `cn_money`'s 短期/中长期/消费/经营贷款 keys are the
 HOUSEHOLD split (they sum exactly to 住户贷款), not system totals — any consumer must label them so.
+
+## Refresh job and upstream blocks (2026-10-06)
+- Refresh is now scheduled: a weekly launchd job (Saturday 10:30 local) runs `./run_refresh.sh` — SG, then CN, never
+  `--fresh`, one retry pass for failed fetchers, a thin raw file (`pipeline/raw_guard.py`) is put back to its previous
+  copy (any smaller shrink only earns a retry; cn_money lost three years of PBoC pages on 2026-10-06 and a 7-second retry
+  healed it), status in `logs/refresh_last.json`, non-zero exit on any failure, skip or restore. Tests:
+  `python3 -m pytest -q tests/test_run_refresh.py`. Until this date refresh was manual only (SPEC said "later a launchd
+  job"; none was ever installed or retired).
+- `--fresh` is a no-op: run_all.sh exports SGNT_TTL but no code reads it. The 24 h HTTP cache is the only throttle, so any
+  run after a day re-fetches every endpoint.
+- data.gov.sg (web + `api-production` hosts) now answers non-browser clients with a Cloudflare bot challenge (HTTP 403,
+  `cf-mitigated: challenge`). 24 SG fetchers call that datastore API (`grep -lE 'dgs_datastore|datastore_retry|
+  datastore_search' pipeline/sources/*.py`) and cannot refresh: P&L, balance, capex, ministries, defence, education,
+  health, housing, income, transport, regions, resilience, targets and port/air tabs keep the 2026-09-16 raw pull for those
+  series. The wrapper skips them and says so; nothing here gets past the challenge. The `api-open` download flow
+  (initiate/poll-download, signed CSV) still answered on 2026-10-06; moving those fetchers onto it is the open fix.
+- www.mnd.gov.sg and www.parliament.gov.sg now answer with an AWS WAF challenge (HTTP 202, empty body,
+  `x-amzn-waf-action: challenge`): politics_towncouncils and politics_mps fail until that changes.
+- World Bank indicator API gave 502s in bursts (some indicators failing for minutes, then answering): SG peer_* fail loudly,
+  while CN cn_macro, cn_macro2 and cn_peers saved thin payloads and still reported ok (cn_macro 8 of 38 indicators). The IMF
+  DataMapper answers 403 (Access Denied from its CDN) and bgt.mof.gov.cn answers 502 on some budget pages, so cn_debt
+  silently lost its IMF and World Bank cross-check blocks and a few 2010 items. The wrapper's raw guard retries such
+  fetchers and puts the previous raw copy back when they stay thin; cn_debt will keep being restored (and flagged) until
+  its IMF block is carried forward or dropped.
+- SingStat renamed row labels "Total Citizens > ..." to "Total Citizen > ..." in its 2026 release (identical values);
+  `politics_lib.py` accepts both. After any refresh, a chart that silently loses a series or step is the symptom of
+  label drift: compare block structure before and after.
+
+## data.gov.sg through the download flow (2026-10-06, later the same day)
+- The 24 SG fetchers that read data.gov.sg now take their datasets from the official download flow on the api-open host
+  (initiate-download -> signed CSV; poll-download when no file URL comes back) through `pipeline/dgs_open.py`.
+  `common.dgs_datastore()` and `dgs_poll_download()` delegate to it, so fetchers, the `datastore_retry` wrappers and the builders
+  are unchanged; same dataset ids; rows come back in the datastore's shape (`_id` = row number, text values, None for an empty cell,
+  SingStat-style wide tables in the datastore's alphabetical column order). Polite by construction: at most 3 requests a minute across
+  all processes (state file in data/raw/_http), one 24 h cache per dataset (data/raw/_http/dgs_open), one back-off on the first HTTP 429,
+  and a stop on a second 429 within 15 minutes (2 h cool-down) or on any bot challenge (12 h): never retried, never bypassed
+  (`python3 pipeline/dgs_open.py status|blocked|reset`). The `datastore_retry` wrappers and the fetchers that used to swallow errors
+  (society_coe, society_vehicles) re-raise that stop, so a stopped run leaves the previous raw file in place.
+- `run_refresh.sh` no longer skips the 24: it skips them only while that client is in a cool-down (state file, no network); a stop in the
+  middle of a pass is reported as skipped, not retried. Tests: `python3 -m pytest -q tests/test_dgs_open.py tests/test_run_refresh.py`.
+- Equivalence (101 datasets; the 2026-09-16 datastore pages kept in the HTTP cache vs the files of 2026-10-06): 98 identical row for row, 3
+  with newer data (COE bidding +5 rows; HDB resale 2017-now +1,569 rows and 5 recent-month rows gone; CAAS air traffic +1 month). On 6 tidy
+  datasets the datastore's row order differed from the file's (tab values are equal on every overlapping period, so nothing reads order).
+- Re-run 2026-10-06 05:10 (24 fetchers, 15 builders, all rc 0, no raw file thin): Housing now runs to 2026-10, Transport to 2026-09; every other
+  tab is unchanged because upstream had nothing newer. A SingStat quirk found on the way (not data.gov.sg): in society_coe the row "Cars Above
+  1600cc Or 97kW, Quota Premium, 2nd Bidding" is cut by SingStat's 5,000-cell response cap and loses 16 trailing points per new month; the
+  Transport chart takes the longest of three premium series, so it is unaffected.

@@ -7,7 +7,7 @@ society_lib.py / edu_lib.py for their lanes.
 from __future__ import annotations
 import sys, os, time, io, subprocess
 sys.path.insert(0, os.path.dirname(__file__))
-from common import num, dgs_datastore, fetch, ser, HTTP_CACHE  # noqa: E402
+from common import num, dgs_datastore, fetch, ser, HTTP_CACHE, DgsOpenStop  # noqa: E402
 
 
 def src(name: str, url: str, publisher: str) -> dict:
@@ -39,6 +39,8 @@ def datastore_retry(resource_id: str, *, tries: int = 6, base_delay: float = 8.0
     for a in range(tries):
         try:
             return dgs_datastore(resource_id, **kw)
+        except DgsOpenStop:          # the portal said stop (429 / bot challenge): retrying only adds requests
+            raise
         except Exception as ex:  # noqa: BLE001
             last = ex
             time.sleep(base_delay * (a + 1))

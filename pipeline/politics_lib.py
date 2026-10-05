@@ -192,7 +192,9 @@ def franchise(year, EL, TO):
     cit, _ = last("Singapore Citizen Population", ci)
     pr, _ = last("Permanent Resident Population", ci)
     nr, _ = last("Non-Resident Population", ci)
-    u20 = [last(f"Total Citizens > {b}", cz)[0] for b in ("0 - 4 Years", "5 - 9 Years", "10 - 14 Years", "15 - 19 Years")]
+    # SingStat dropped the "s" in this row label in its 2026 release ("Total Citizen > ..."); values are identical
+    tc = "Total Citizens" if "Total Citizens > 0 - 4 Years" in cz else "Total Citizen"
+    u20 = [last(f"{tc} > {b}", cz)[0] for b in ("0 - 4 Years", "5 - 9 Years", "10 - 14 Years", "15 - 19 Years")]
     under20 = sum(v for v in u20 if v is not None) if all(v is not None for v in u20) else None
     eth = {e: last(k, cz)[0] for e, k in (("Chinese", "Total Chinese"), ("Malays", "Total Malays"),
                                           ("Indians", "Total Indians"), ("Others", "Other Ethnic Groups (Total)"))}

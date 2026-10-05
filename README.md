@@ -57,8 +57,21 @@ docs/                SOURCES_<LANE>.md registers (one row per endpoint), AGENT_B
    **Do not pass `--fresh`** except deliberately — it forces every official endpoint to be re-hit.
 5. Run one tab only while iterating: `./run_all.sh --only <builder_or_source_name>`.
 6. Serve: `./serve.sh 8800` -> `http://localhost:8800`.
-7. Schedule (owner's setup, generic form): one OS-scheduler job keeps the server always-on
-   (auto-restart on failure/reboot); a separate job runs the SG+CN refresh on a daily cadence.
+7. Schedule (owner's setup, generic form): one OS-scheduler job keeps the server always-on (auto-restart on
+   failure/reboot); a second job runs `./run_refresh.sh` once a week (SG, then CN, never `--fresh`). Failed
+   fetchers, and fetchers whose raw file shrank, get one retry pass (partial page failures usually heal, and
+   the retry re-requests only what failed); a raw file that stays thin (an upstream outage can make a
+   fetcher save a fraction of its series and still report ok; rules in `pipeline/raw_guard.py`) is put back
+   to its previous copy; `logs/refresh_last.json` records what failed, was skipped or was restored, and the
+   exit status is non-zero unless every stage is ok. Weekly rather than daily because the official series
+   publish monthly to annually and one full pass re-fetches ~190 endpoints from hosts that rate-limit
+   (data.gov.sg: about 5 requests a minute). data.gov.sg datasets are read through the official download flow
+   (initiate-download / poll-download on the api-open host; `pipeline/dgs_open.py`: at most 3 requests a minute across
+   all processes, one 24 h cache per dataset), because its datastore API now answers bots with a Cloudflare challenge.
+   If that host rate-limits (HTTP 429 twice in 15 minutes) or challenges, the client stops and writes a cool-down
+   (`python3 pipeline/dgs_open.py status`); the wrapper then skips the fetchers that need it and reports them. It never
+   works around a challenge: those tabs keep their last good data until the host answers again.
+   Tests: `python3 -m pytest -q tests/test_run_refresh.py tests/test_dgs_open.py`.
 
 ## Data sources & licensing
 

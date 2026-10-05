@@ -24,7 +24,7 @@ null rather than a guessed join.
 """
 import sys, os, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from common import dgs_datastore, save_raw, GEO                        # noqa: E402
+from common import dgs_datastore, save_raw, GEO, DgsOpenStop           # noqa: E402
 from geo_util import load_geojson, reproject_to_wgs84, simplify_fc, write_geo   # noqa: E402
 from shapely.geometry import shape, Point
 from shapely.strtree import STRtree
@@ -61,6 +61,8 @@ def load_property_rows() -> list[dict]:
     for attempt in range(3):
         try:
             return dgs_datastore(HDB_PROPERTY_RESOURCE, limit=2000, max_rows=20000)
+        except DgsOpenStop:                                             # 429 / bot challenge: stop, do not retry
+            raise
         except Exception as e:                                          # noqa: BLE001
             print(f"  [geo] property CSV fetch attempt {attempt+1} failed: {str(e)[:120]}", file=sys.stderr)
             time.sleep(20)

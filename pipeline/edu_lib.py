@@ -7,7 +7,7 @@ Lane E's society_lib.py established).
 from __future__ import annotations
 import sys, os, time
 sys.path.insert(0, os.path.dirname(__file__))
-from common import dgs_datastore, singstat_table, num  # noqa: E402
+from common import dgs_datastore, singstat_table, num, DgsOpenStop  # noqa: E402
 
 
 def datastore_retry(resource_id: str, *, tries: int = 8, base_delay: float = 10.0, **kw) -> list[dict]:
@@ -19,6 +19,8 @@ def datastore_retry(resource_id: str, *, tries: int = 8, base_delay: float = 10.
     for a in range(tries):
         try:
             return dgs_datastore(resource_id, **kw)
+        except DgsOpenStop:          # the portal said stop (429 / bot challenge): retrying only adds requests
+            raise
         except Exception as ex:  # noqa: BLE001
             last = ex
             time.sleep(base_delay * (a + 1))

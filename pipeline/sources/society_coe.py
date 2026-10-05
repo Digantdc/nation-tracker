@@ -5,7 +5,7 @@ quarterly quota-by-category rollup.
 """
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from common import singstat_series, save_raw, ckpt_mark, num
+from common import singstat_series, save_raw, ckpt_mark, num, DgsOpenStop
 from society_lib import src, datastore_retry, count_rows
 
 SS_URL = "https://tablebuilder.singstat.gov.sg/api/table/tabledata/{}"
@@ -52,6 +52,8 @@ def main():
                      "per-bidding-exercise 'quota' field (bidding_results_all_categories) rolled "
                      "up from monthly (2 exercises/month) to quarterly -- not a separately "
                      "published LTA series.")
+    except DgsOpenStop:          # 429 / bot challenge: fail the fetcher so the previous raw file stays, not a thin one
+        raise
     except Exception as ex:  # noqa: BLE001
         notes.append(f"bidding_results_all_categories_2010_2026 fetch failed (data.gov.sg "
                      f"contention?): {ex}. cat_a_b_monthly_2002_2026 (SingStat) still covers "

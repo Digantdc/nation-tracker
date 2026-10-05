@@ -6,7 +6,7 @@ fetcher scripts that `docs/AGENT_BRIEF.md` step 3 says to "run every one of".
 from __future__ import annotations
 import sys, os, json, time
 sys.path.insert(0, os.path.dirname(__file__))
-from common import num, dgs_poll_download, dgs_datastore  # noqa: E402
+from common import num, dgs_poll_download, dgs_datastore, DgsOpenStop  # noqa: E402
 
 
 def poll_download_retry(dataset_id: str, *, tries: int = 6, base_delay: float = 8.0, **kw) -> bytes:
@@ -17,6 +17,8 @@ def poll_download_retry(dataset_id: str, *, tries: int = 6, base_delay: float = 
     for a in range(tries):
         try:
             return dgs_poll_download(dataset_id, **kw)
+        except DgsOpenStop:          # the portal said stop (429 / bot challenge): retrying only adds requests
+            raise
         except Exception as ex:  # noqa: BLE001
             last = ex
             time.sleep(base_delay * (a + 1))
@@ -29,6 +31,8 @@ def datastore_retry(resource_id: str, *, tries: int = 6, base_delay: float = 8.0
     for a in range(tries):
         try:
             return dgs_datastore(resource_id, **kw)
+        except DgsOpenStop:          # the portal said stop (429 / bot challenge): retrying only adds requests
+            raise
         except Exception as ex:  # noqa: BLE001
             last = ex
             time.sleep(base_delay * (a + 1))
