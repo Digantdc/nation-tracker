@@ -3,241 +3,241 @@
   "ok": true,
   "rows": 434,
   "note": "FY1997..FY2026",
-  "at": "2026-10-06T05:09:43+08:00"
+  "at": "2026-10-10T18:42:06+08:00"
  },
  "fiscal_expenditure": {
   "ok": true,
   "rows": 1440,
   "note": "FY1997..FY2026",
-  "at": "2026-10-06T05:09:43+08:00"
+  "at": "2026-10-10T18:41:25+08:00"
  },
  "fiscal_position": {
   "ok": true,
   "rows": 360,
   "note": "FY1997..FY2026",
-  "at": "2026-10-06T05:17:02+08:00"
+  "at": "2026-10-10T18:41:45+08:00"
  },
  "fiscal_debt": {
   "ok": true,
   "rows": 52,
   "note": "1990..2025 annual, 1990Q1..2026Q2 quarterly",
-  "at": "2026-10-06T03:42:06+08:00"
+  "at": "2026-10-10T18:40:46+08:00"
  },
  "fiscal_reserves": {
   "ok": true,
   "rows": 40,
-  "note": "1972-01..2026-08",
-  "at": "2026-10-06T05:09:44+08:00"
+  "note": "1972-01..2026-09",
+  "at": "2026-10-10T18:41:46+08:00"
  },
  "fiscal_gdp": {
   "ok": true,
   "rows": 30,
   "note": "1960..2025 / 1975Q1..2026Q2",
-  "at": "2026-10-06T03:42:07+08:00"
+  "at": "2026-10-10T18:41:26+08:00"
  },
  "build_pnl": {
   "ok": true,
   "rows": 22,
   "note": "",
-  "at": "2026-10-06T05:12:24+08:00"
+  "at": "2026-10-10T19:19:03+08:00"
  },
  "money_fx": {
   "ok": true,
   "rows": 3512,
   "note": "",
-  "at": "2026-10-06T03:43:41+08:00"
+  "at": "2026-10-10T18:48:14+08:00"
  },
  "build_balance": {
   "ok": true,
   "rows": 21,
   "note": "",
-  "at": "2026-10-06T05:12:22+08:00"
+  "at": "2026-10-10T19:19:00+08:00"
  },
  "money_rates": {
   "ok": true,
   "rows": 2772,
   "note": "",
-  "at": "2026-10-06T03:44:55+08:00"
+  "at": "2026-10-10T18:48:41+08:00"
  },
  "money_prices": {
   "ok": true,
   "rows": 39828,
   "note": "",
-  "at": "2026-10-06T03:44:54+08:00"
+  "at": "2026-10-10T18:48:41+08:00"
  },
  "money_household": {
   "ok": true,
   "rows": 2898,
   "note": "",
-  "at": "2026-10-06T03:43:42+08:00"
+  "at": "2026-10-10T18:48:16+08:00"
  },
  "money_gdp": {
   "ok": true,
   "rows": 11391,
   "note": "",
-  "at": "2026-10-06T03:43:42+08:00"
+  "at": "2026-10-10T18:48:15+08:00"
  },
  "build_ministries": {
   "ok": true,
   "rows": 17,
   "note": "",
-  "at": "2026-10-06T05:12:24+08:00"
+  "at": "2026-10-10T19:19:02+08:00"
  },
  "money_banking": {
   "ok": true,
   "rows": 9846,
   "note": "",
-  "at": "2026-10-06T03:43:38+08:00"
+  "at": "2026-10-10T18:48:12+08:00"
  },
  "money_trade": {
   "ok": true,
   "rows": 30043,
   "note": "",
-  "at": "2026-10-06T03:44:59+08:00"
+  "at": "2026-10-10T18:48:46+08:00"
  },
  "strat_defence_budget": {
   "ok": true,
   "rows": 30,
   "note": "FY1997..FY2026",
-  "at": "2026-10-06T03:49:47+08:00"
+  "at": "2026-10-10T19:06:09+08:00"
  },
  "money_labour": {
   "ok": true,
   "rows": 16176,
   "note": "",
-  "at": "2026-10-06T03:43:44+08:00"
+  "at": "2026-10-10T18:48:18+08:00"
  },
  "build_capex": {
   "ok": true,
   "rows": 22,
   "note": "",
-  "at": "2026-10-06T05:12:22+08:00"
+  "at": "2026-10-10T19:19:00+08:00"
  },
  "strat_defence_manpower": {
   "ok": true,
   "rows": 8,
   "note": "NS intake only; strength=NOT AVAILABLE",
-  "at": "2026-10-06T03:49:47+08:00"
+  "at": "2026-10-10T19:06:09+08:00"
  },
  "strat_security_scdf": {
   "ok": true,
   "rows": 489,
   "note": "fire 1968..2025, ems 2000..2025",
-  "at": "2026-10-06T03:49:48+08:00"
+  "at": "2026-10-10T19:11:09+08:00"
  },
  "strat_security_budget": {
   "ok": true,
   "rows": 30,
   "note": "FY1997..FY2026, +8 home_team_strength points",
-  "at": "2026-10-06T03:49:48+08:00"
+  "at": "2026-10-10T19:10:49+08:00"
  },
  "build_money": {
   "ok": true,
   "rows": 464,
   "note": "",
-  "at": "2026-10-06T04:00:51+08:00"
+  "at": "2026-10-10T19:19:02+08:00"
  },
  "build_economy": {
   "ok": true,
   "rows": 21,
   "note": "",
-  "at": "2026-10-06T04:00:50+08:00"
+  "at": "2026-10-10T19:19:01+08:00"
  },
  "strat_port_projects": {
   "ok": true,
   "rows": 10,
   "note": "",
-  "at": "2026-10-06T03:49:47+08:00"
+  "at": "2026-10-10T19:10:49+08:00"
  },
  "strat_defence_orbat": {
   "ok": true,
   "rows": 26,
   "note": "26 platforms/entries across Army/RSN/RSAF",
-  "at": "2026-10-06T03:49:47+08:00"
+  "at": "2026-10-10T19:06:09+08:00"
  },
  "strat_port": {
   "ok": true,
   "rows": 220,
   "note": "",
-  "at": "2026-10-06T05:12:22+08:00"
+  "at": "2026-10-10T19:10:49+08:00"
  },
  "build_home": {
   "ok": true,
   "rows": 19,
   "note": "",
-  "at": "2026-10-06T05:12:26+08:00"
+  "at": "2026-10-10T19:19:06+08:00"
  },
  "strat_aviation_annual": {
   "ok": true,
   "rows": 581,
   "note": "",
-  "at": "2026-10-06T05:10:04+08:00"
+  "at": "2026-10-10T19:05:47+08:00"
  },
  "strat_aviation_monthly": {
   "ok": true,
   "rows": 140,
   "note": "",
-  "at": "2026-10-06T05:10:04+08:00"
+  "at": "2026-10-10T19:06:07+08:00"
  },
  "strat_aviation_monthly_long": {
   "ok": true,
   "rows": 5440,
   "note": "",
-  "at": "2026-10-06T05:10:04+08:00"
+  "at": "2026-10-10T19:06:07+08:00"
  },
  "strat_aviation_network": {
   "ok": true,
   "rows": 2,
   "note": "",
-  "at": "2026-10-06T05:10:05+08:00"
+  "at": "2026-10-10T19:06:08+08:00"
  },
  "strat_aviation_t5": {
   "ok": true,
   "rows": 6,
   "note": "funding figures from search-indexed Budget 2025 text, not live-fetched",
-  "at": "2026-10-06T03:49:47+08:00"
+  "at": "2026-10-10T19:06:09+08:00"
  },
  "society_population": {
   "ok": true,
   "rows": 19549,
   "note": "",
-  "at": "2026-10-06T03:49:36+08:00"
+  "at": "2026-10-10T19:03:17+08:00"
  },
  "money_cpf": {
   "ok": true,
   "rows": 7079,
   "note": "",
-  "at": "2026-10-06T03:43:40+08:00"
+  "at": "2026-10-10T18:48:13+08:00"
  },
  "society_population_area": {
   "ok": true,
   "rows": 425560,
   "note": "",
-  "at": "2026-10-06T03:49:46+08:00"
+  "at": "2026-10-10T19:03:25+08:00"
  },
  "politics_elections": {
   "ok": true,
   "rows": 1609,
   "note": "",
-  "at": "2026-10-06T03:45:56+08:00"
+  "at": "2026-10-10T18:50:01+08:00"
  },
  "build_defence": {
   "ok": true,
   "rows": 22,
   "note": "",
-  "at": "2026-10-06T05:12:23+08:00"
+  "at": "2026-10-10T19:19:01+08:00"
  },
  "politics_elections_turnout": {
   "ok": true,
   "rows": 753,
   "note": "",
-  "at": "2026-10-06T03:46:08+08:00"
+  "at": "2026-10-10T18:50:21+08:00"
  },
  "politics_elections_dates": {
   "ok": true,
   "rows": 17,
   "note": "",
-  "at": "2026-10-06T03:46:20+08:00"
+  "at": "2026-10-10T18:50:41+08:00"
  },
  "politics_mps": {
   "ok": true,
@@ -255,127 +255,127 @@
   "ok": true,
   "rows": 41,
   "note": "",
-  "at": "2026-10-06T03:46:33+08:00"
+  "at": "2026-10-10T18:51:01+08:00"
  },
  "build_portair": {
   "ok": true,
   "rows": 21,
   "note": "",
-  "at": "2026-10-06T05:12:25+08:00"
+  "at": "2026-10-10T19:19:05+08:00"
  },
  "politics_elections_presidential": {
   "ok": true,
   "rows": 11,
   "note": "",
-  "at": "2026-10-06T03:46:45+08:00"
+  "at": "2026-10-10T18:51:21+08:00"
  },
  "politics_elections_presidential_turnout": {
   "ok": true,
   "rows": 5,
   "note": "",
-  "at": "2026-10-06T03:46:57+08:00"
+  "at": "2026-10-10T18:51:41+08:00"
  },
  "strat_targets": {
   "ok": true,
   "rows": 16,
   "note": "6 areas",
-  "at": "2026-10-06T03:49:49+08:00"
+  "at": "2026-10-10T19:11:10+08:00"
  },
  "politics_elections_presidential_dates": {
   "ok": true,
   "rows": 6,
   "note": "",
-  "at": "2026-10-06T03:47:09+08:00"
+  "at": "2026-10-10T18:52:01+08:00"
  },
  "politics_cabinet": {
   "ok": true,
   "rows": 21,
   "note": "",
-  "at": "2026-10-06T03:45:53+08:00"
+  "at": "2026-10-10T18:49:58+08:00"
  },
  "politics_cabinet_officeholders": {
   "ok": true,
   "rows": 43,
   "note": "",
-  "at": "2026-10-06T03:45:53+08:00"
+  "at": "2026-10-10T18:49:58+08:00"
  },
  "politics_cabinet_annual": {
   "ok": true,
   "rows": 3,
   "note": "",
-  "at": "2026-10-06T03:45:53+08:00"
+  "at": "2026-10-10T18:49:58+08:00"
  },
  "politics_elections_byelections": {
   "ok": true,
   "rows": 70,
   "note": "",
-  "at": "2026-10-06T03:47:21+08:00"
+  "at": "2026-10-10T18:52:21+08:00"
  },
  "politics_elections_byelections_turnout": {
   "ok": true,
   "rows": 36,
   "note": "",
-  "at": "2026-10-06T03:47:34+08:00"
+  "at": "2026-10-10T18:52:42+08:00"
  },
  "politics_elections_byelections_dates": {
   "ok": true,
   "rows": 36,
   "note": "",
-  "at": "2026-10-06T03:47:46+08:00"
+  "at": "2026-10-10T18:53:02+08:00"
  },
  "society_income": {
   "ok": true,
   "rows": 4097,
   "note": "",
-  "at": "2026-10-06T03:49:26+08:00"
+  "at": "2026-10-10T19:03:08+08:00"
  },
  "build_regions": {
   "ok": true,
   "rows": 55,
   "note": "",
-  "at": "2026-10-06T05:12:25+08:00"
+  "at": "2026-10-10T19:19:05+08:00"
  },
  "strat_energy_power": {
   "ok": true,
   "rows": 124,
   "note": "fuel_mix 2005..2021; solar 2008..2021",
-  "at": "2026-10-06T05:10:07+08:00"
+  "at": "2026-10-10T19:07:47+08:00"
  },
  "strat_energy_climate": {
   "ok": true,
   "rows": 19,
   "note": "2005..2023",
-  "at": "2026-10-06T05:10:07+08:00"
+  "at": "2026-10-10T19:06:47+08:00"
  },
  "strat_energy_transport": {
   "ok": true,
   "rows": 7,
   "note": "pop 2022..2024; reg 2016..2025",
-  "at": "2026-10-06T05:10:07+08:00"
+  "at": "2026-10-10T19:08:08+08:00"
  },
  "strat_energy_water": {
   "ok": true,
   "rows": 19,
   "note": "2007..2025",
-  "at": "2026-10-06T05:10:08+08:00"
+  "at": "2026-10-10T19:08:48+08:00"
  },
  "society_households": {
   "ok": true,
   "rows": 1546,
   "note": "",
-  "at": "2026-10-06T03:49:23+08:00"
+  "at": "2026-10-10T19:03:04+08:00"
  },
  "society_employment": {
   "ok": true,
   "rows": 36546,
   "note": "",
-  "at": "2026-10-06T05:10:07+08:00"
+  "at": "2026-10-10T18:58:23+08:00"
  },
  "politics_parliament": {
   "ok": true,
   "rows": 5,
   "note": "",
-  "at": "2026-10-06T03:47:47+08:00"
+  "at": "2026-10-10T18:53:02+08:00"
  },
  "politics_towncouncils": {
   "ok": true,
@@ -387,330 +387,330 @@
   "ok": true,
   "rows": 64,
   "note": "0 fetch failures",
-  "at": "2026-10-06T03:44:46+08:00"
+  "at": "2026-10-10T18:48:34+08:00"
  },
  "politics_constituencies_current": {
   "ok": true,
   "rows": 33,
   "note": "",
-  "at": "2026-10-06T03:45:53+08:00"
+  "at": "2026-10-10T18:49:58+08:00"
  },
  "politics_constituencies_historical": {
   "ok": true,
   "rows": 753,
   "note": "",
-  "at": "2026-10-06T03:45:53+08:00"
+  "at": "2026-10-10T18:49:58+08:00"
  },
  "build_politics": {
   "ok": true,
   "rows": 32,
   "note": "",
-  "at": "2026-10-06T04:00:53+08:00"
+  "at": "2026-10-10T19:19:04+08:00"
  },
  "society_hdb_stock": {
   "ok": true,
   "rows": 43101,
   "note": "",
-  "at": "2026-10-06T05:10:03+08:00"
+  "at": "2026-10-10T19:02:24+08:00"
  },
  "build_population": {
   "ok": true,
   "rows": 22,
   "note": "",
-  "at": "2026-10-06T04:00:54+08:00"
+  "at": "2026-10-10T19:19:05+08:00"
  },
  "build_income": {
   "ok": true,
   "rows": 21,
   "note": "",
-  "at": "2026-10-06T05:12:24+08:00"
+  "at": "2026-10-10T19:19:02+08:00"
  },
  "politics_crime": {
   "ok": true,
   "rows": 18,
   "note": "",
-  "at": "2026-10-06T03:45:54+08:00"
+  "at": "2026-10-10T18:49:58+08:00"
  },
  "politics_crime_major_offences": {
   "ok": true,
   "rows": 11,
   "note": "",
-  "at": "2026-10-06T03:45:54+08:00"
+  "at": "2026-10-10T18:49:58+08:00"
  },
  "politics_crime_rate_per_100k": {
   "ok": true,
   "rows": 10,
   "note": "",
-  "at": "2026-10-06T03:45:54+08:00"
+  "at": "2026-10-10T18:49:58+08:00"
  },
  "politics_crime_by_npc": {
   "ok": true,
   "rows": 342,
   "note": "",
-  "at": "2026-10-06T03:45:54+08:00"
+  "at": "2026-10-10T18:49:59+08:00"
  },
  "politics_crime_arrests": {
   "ok": true,
   "rows": 131,
   "note": "",
-  "at": "2026-10-06T03:45:54+08:00"
+  "at": "2026-10-10T18:49:59+08:00"
  },
  "politics_crime_arrests_all": {
   "ok": true,
   "rows": 26,
   "note": "",
-  "at": "2026-10-06T03:45:55+08:00"
+  "at": "2026-10-10T18:49:59+08:00"
  },
  "politics_crime_victims": {
   "ok": true,
   "rows": 135,
   "note": "",
-  "at": "2026-10-06T03:45:55+08:00"
+  "at": "2026-10-10T18:49:59+08:00"
  },
  "politics_crime_moneylending": {
   "ok": true,
   "rows": 4,
   "note": "",
-  "at": "2026-10-06T03:45:55+08:00"
+  "at": "2026-10-10T18:49:59+08:00"
  },
  "politics_crime_penal_population_age": {
   "ok": true,
   "rows": 100,
   "note": "",
-  "at": "2026-10-06T03:45:55+08:00"
+  "at": "2026-10-10T18:50:00+08:00"
  },
  "politics_crime_penal_population_education": {
   "ok": true,
   "rows": 70,
   "note": "",
-  "at": "2026-10-06T03:45:55+08:00"
+  "at": "2026-10-10T18:50:00+08:00"
  },
  "politics_crime_penal_population_gender": {
   "ok": true,
   "rows": 30,
   "note": "",
-  "at": "2026-10-06T03:45:55+08:00"
+  "at": "2026-10-10T18:50:00+08:00"
  },
  "politics_crime_remandees": {
   "ok": true,
   "rows": 1,
   "note": "",
-  "at": "2026-10-06T03:45:55+08:00"
+  "at": "2026-10-10T18:50:00+08:00"
  },
  "build_targets": {
   "ok": true,
   "rows": 16,
   "note": "",
-  "at": "2026-10-06T05:12:26+08:00"
+  "at": "2026-10-10T19:19:06+08:00"
  },
  "society_vehicles": {
   "ok": true,
   "rows": 10110,
   "note": "",
-  "at": "2026-10-06T05:09:48+08:00"
+  "at": "2026-10-10T19:05:47+08:00"
  },
  "society_coe": {
   "ok": true,
-  "rows": 31164,
+  "rows": 31219,
   "note": "",
-  "at": "2026-10-06T05:09:47+08:00"
+  "at": "2026-10-10T18:55:01+08:00"
  },
  "politics_statboards": {
   "ok": true,
   "rows": 64,
   "note": "",
-  "at": "2026-10-06T03:47:48+08:00"
+  "at": "2026-10-10T18:54:15+08:00"
  },
  "politics_ministries": {
   "ok": true,
   "rows": 15,
   "note": "",
-  "at": "2026-10-06T03:47:48+08:00"
+  "at": "2026-10-10T18:54:15+08:00"
  },
  "society_lifestyle": {
   "ok": true,
   "rows": 109,
   "note": "",
-  "at": "2026-10-06T03:49:27+08:00"
+  "at": "2026-10-10T19:03:08+08:00"
  },
  "society_private_property": {
   "ok": true,
   "rows": 42524,
   "note": "",
-  "at": "2026-10-06T05:10:06+08:00"
+  "at": "2026-10-10T19:05:26+08:00"
  },
  "build_transport": {
   "ok": true,
   "rows": 261,
   "note": "",
-  "at": "2026-10-06T05:12:26+08:00"
+  "at": "2026-10-10T19:19:06+08:00"
  },
  "build_housing": {
   "ok": true,
   "rows": 86,
   "note": "",
-  "at": "2026-10-06T05:12:24+08:00"
+  "at": "2026-10-10T19:19:02+08:00"
  },
  "society_hdb_resale": {
   "ok": true,
-  "rows": 988235,
+  "rows": 988657,
   "note": "",
-  "at": "2026-10-06T05:10:03+08:00"
+  "at": "2026-10-10T19:00:16+08:00"
  },
  "society_hdb_resale_agg": {
   "ok": true,
-  "rows": 45037,
+  "rows": 45045,
   "note": "",
-  "at": "2026-10-06T05:10:03+08:00"
+  "at": "2026-10-10T19:00:16+08:00"
  },
  "build_basis": {
   "ok": true,
   "rows": 37,
   "note": "",
-  "at": "2026-10-06T04:00:49+08:00"
+  "at": "2026-10-10T19:19:00+08:00"
  },
  "peer_fiscal": {
   "ok": true,
   "rows": 2034,
   "note": "",
-  "at": "2026-09-16T23:24:00+08:00"
+  "at": "2026-10-10T18:49:49+08:00"
  },
  "peer_economy": {
   "ok": true,
   "rows": 4574,
   "note": "",
-  "at": "2026-09-16T23:23:51+08:00"
+  "at": "2026-10-10T18:49:42+08:00"
  },
  "peer_external": {
   "ok": true,
-  "rows": 3344,
+  "rows": 3356,
   "note": "",
-  "at": "2026-09-16T23:23:56+08:00"
+  "at": "2026-10-10T18:49:46+08:00"
  },
  "peer_social": {
   "ok": true,
-  "rows": 4459,
+  "rows": 4471,
   "note": "",
-  "at": "2026-09-16T23:24:05+08:00"
+  "at": "2026-10-10T18:49:54+08:00"
  },
  "peer_state": {
   "ok": true,
-  "rows": 1747,
+  "rows": 1756,
   "note": "",
-  "at": "2026-09-16T23:24:12+08:00"
+  "at": "2026-10-10T19:18:59+08:00"
  },
  "peer_meta": {
   "ok": true,
   "rows": 31,
   "note": "",
-  "at": "2026-10-06T04:00:26+08:00"
+  "at": "2026-10-10T18:49:49+08:00"
  },
  "build_peers": {
   "ok": true,
   "rows": 31,
   "note": "",
-  "at": "2026-10-06T04:00:51+08:00"
+  "at": "2026-10-10T19:19:02+08:00"
  },
  "edu_spend_ministry": {
   "ok": true,
   "rows": 1948,
   "note": "FY1997..FY2026",
-  "at": "2026-10-06T03:42:05+08:00"
+  "at": "2026-10-10T18:40:45+08:00"
  },
  "edu_attainment": {
   "ok": true,
   "rows": 15854,
   "note": "",
-  "at": "2026-10-06T03:42:05+08:00"
+  "at": "2026-10-10T19:16:35+08:00"
  },
  "edu_resources": {
   "ok": true,
   "rows": 6336,
   "note": "",
-  "at": "2026-10-06T05:10:25+08:00"
+  "at": "2026-10-10T18:40:45+08:00"
  },
  "edu_enrolment": {
   "ok": true,
   "rows": 27054,
   "note": "",
-  "at": "2026-10-06T05:10:23+08:00"
+  "at": "2026-10-10T19:17:58+08:00"
  },
  "edu_lifelong": {
   "ok": true,
   "rows": 7254,
   "note": "",
-  "at": "2026-10-06T05:10:25+08:00"
+  "at": "2026-10-10T19:18:58+08:00"
  },
  "health_outcomes": {
   "ok": true,
   "rows": 2562,
   "note": "",
-  "at": "2026-10-06T03:43:30+08:00"
+  "at": "2026-10-10T18:45:13+08:00"
  },
  "health_burden": {
   "ok": true,
   "rows": 9172,
   "note": "",
-  "at": "2026-10-06T05:10:14+08:00"
+  "at": "2026-10-10T18:44:48+08:00"
  },
  "resil_food": {
   "ok": true,
   "rows": 5125,
   "note": "",
-  "at": "2026-10-06T03:48:45+08:00"
+  "at": "2026-10-10T18:54:43+08:00"
  },
  "health_capacity": {
   "ok": true,
   "rows": 62113,
   "note": "",
-  "at": "2026-10-06T05:10:20+08:00"
+  "at": "2026-10-10T18:45:09+08:00"
  },
  "edu_outcomes": {
   "ok": true,
   "rows": 27242,
   "note": "",
-  "at": "2026-10-06T05:10:42+08:00"
+  "at": "2026-10-10T18:40:05+08:00"
  },
  "resil_energy": {
   "ok": true,
   "rows": 397,
   "note": "",
-  "at": "2026-10-06T03:48:43+08:00"
+  "at": "2026-10-10T18:54:41+08:00"
  },
  "build_education": {
   "ok": true,
   "rows": 22,
   "note": "",
-  "at": "2026-10-06T05:12:23+08:00"
+  "at": "2026-10-10T19:19:01+08:00"
  },
  "health_spend": {
   "ok": true,
   "rows": 586,
   "note": "",
-  "at": "2026-10-06T05:10:23+08:00"
+  "at": "2026-10-10T18:48:11+08:00"
  },
  "build_health": {
   "ok": true,
   "rows": 22,
   "note": "",
-  "at": "2026-10-06T05:12:23+08:00"
+  "at": "2026-10-10T19:19:01+08:00"
  },
  "build_resilience": {
   "ok": true,
   "rows": 21,
   "note": "",
-  "at": "2026-10-06T05:12:25+08:00"
+  "at": "2026-10-10T19:19:06+08:00"
  },
  "society_citizenship": {
   "ok": true,
   "rows": 294,
   "note": "",
-  "at": "2026-10-06T03:48:46+08:00"
+  "at": "2026-10-10T18:54:43+08:00"
  },
  "society_origin": {
   "ok": true,
   "rows": 7253,
   "note": "",
-  "at": "2026-10-06T03:49:29+08:00"
+  "at": "2026-10-10T19:03:10+08:00"
  }
 }
