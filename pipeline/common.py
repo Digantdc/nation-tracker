@@ -55,11 +55,28 @@ def _cache_path(url: str, body: bytes | None) -> str:
     return os.path.join(HTTP_CACHE, h + ".cache")
 
 
+class BotChallenge(RuntimeError):
+    """The host answered with a bot challenge instead of the page. Never cached, retried or bypassed."""
+
+
+def _challenge(status: int, hdrs, data: bytes) -> str | None:
+    # A web-application firewall challenge arrives as a 2xx (HTTP 202, empty body, a "...-waf-action: challenge" header),
+    # so urllib reports success; on 2026-10-10 two such answers were cached as the page and the parsers then reported a
+    # missing table, and the retry pass read the same empty cache entry instead of asking again.
+    action = next((v for k, v in hdrs.items() if k.lower().endswith("-waf-action")), None)
+    if action:
+        return f"HTTP {status}, waf-action: {action}"
+    if status == 202 and not data:
+        return "HTTP 202 with an empty body"
+    return None
+
+
 def fetch(url: str, *, headers: dict | None = None, body: bytes | None = None,
           ttl: int = 86400, retries: int = 3, timeout: int = 45, verbose: bool = True) -> bytes:
-    """GET/POST with on-disk cache (ttl seconds) and retry. Returns raw bytes."""
+    """GET/POST with on-disk cache (ttl seconds) and retry. Returns raw bytes. Raises BotChallenge (no retry) when
+    the host answers with a challenge; an empty body is returned but never cached, and an empty cache file is a miss."""
     cp = _cache_path(url, body)
-    if ttl and os.path.exists(cp) and (time.time() - os.path.getmtime(cp)) < ttl:
+    if ttl and os.path.exists(cp) and os.path.getsize(cp) and (time.time() - os.path.getmtime(cp)) < ttl:
         with open(cp, "rb") as f:
             return f.read()
     hdrs = {"User-Agent": UA, "Accept": "*/*"}
@@ -71,9 +88,16 @@ def fetch(url: str, *, headers: dict | None = None, body: bytes | None = None,
             req = urllib.request.Request(url, data=body, headers=hdrs, method="POST" if body else "GET")
             with urllib.request.urlopen(req, timeout=timeout, context=SSL_CTX) as r:
                 data = r.read()
-            with open(cp, "wb") as f:
-                f.write(data)
+                why = _challenge(r.status, r.headers, data)
+            if why:
+                raise BotChallenge(f"bot challenge from {urllib.parse.urlsplit(url).netloc} ({why}): "
+                                   f"not cached, not retried; the previous raw file stays")
+            if data:
+                with open(cp, "wb") as f:
+                    f.write(data)
             return data
+        except BotChallenge:
+            raise
         except Exception as e:                                    # noqa: BLE001
             last = e
             if verbose:

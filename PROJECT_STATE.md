@@ -268,8 +268,14 @@ HOUSEHOLD split (they sum exactly to 住户贷款), not system totals — any co
   health, housing, income, transport, regions, resilience, targets and port/air tabs keep the 2026-09-16 raw pull for those
   series. The wrapper skips them and says so; nothing here gets past the challenge. The `api-open` download flow
   (initiate/poll-download, signed CSV) still answered on 2026-10-06; moving those fetchers onto it is the open fix.
-- www.mnd.gov.sg and www.parliament.gov.sg now answer with an AWS WAF challenge (HTTP 202, empty body,
-  `x-amzn-waf-action: challenge`): politics_towncouncils and politics_mps fail until that changes.
+- www.mnd.gov.sg and www.parliament.gov.sg sometimes answer with a firewall bot challenge (HTTP 202, empty body, a
+  `...-waf-action: challenge` header). Until 2026-10-16 `common.fetch` took that 202 as success and cached the empty body, so
+  politics_mps / politics_towncouncils reported "could not locate ..." (looked like a layout change; it was not) and the wrapper's
+  retry pass read the same empty cache entry instead of asking again (REFRESH PARTIAL on 2026-10-10). Now `fetch` raises
+  `BotChallenge` at once (no retry, nothing cached, the previous raw file stays), never caches an empty body and treats an empty
+  cache file as a miss. Both pages answered normally on 2026-10-16 and the unchanged parsers read them: 107 MPs (5 designations
+  renamed for the Ministry of Energy, Trade and Industry), 19 Town Councils (identical), 18 annual series (identical); fields and
+  non-null counts match the 2026-09-16 raw. Tests: `python3 -m pytest -q tests/test_fetch_challenge.py`.
 - World Bank indicator API gave 502s in bursts (some indicators failing for minutes, then answering): SG peer_* fail loudly,
   while CN cn_macro, cn_macro2 and cn_peers saved thin payloads and still reported ok (cn_macro 8 of 38 indicators). The IMF
   DataMapper answers 403 (Access Denied from its CDN) and bgt.mof.gov.cn answers 502 on some budget pages, so cn_debt
