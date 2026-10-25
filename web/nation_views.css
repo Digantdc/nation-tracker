@@ -1,0 +1,15 @@
+/* nation_views.css — Nation Tracker glue for the secondary chart views (nation_views.js; lane w1-bonds-nation 2026-10-23).
+   chart_views.css / surface3d.js (copies of the Cockpit's) read the Cockpit's token names; this site names them
+   differently, so the chart containers map them here. Light / dark / every skin follow because the site tokens do. */
+.cvw, .cvw-plot, .s3d-box {
+  --border: var(--line2);
+  --row-border: var(--grid);
+  --bull: var(--green);
+  --bear: var(--red);
+  --cvc-orange: var(--amber);
+}
+/* the primary chart keeps its own hover box: its tooltip is placed against the view, as it was against the chartbox */
+.chartbox > .cvw-view { position: relative; }
+.chartbox.cvw > .cvw-row { margin-bottom: 4px; }
+.nv-note { margin: 6px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
+.cvw .cvw-empty { color: var(--muted); font-size: 12px; margin: 10px 0; }

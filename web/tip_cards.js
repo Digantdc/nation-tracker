@@ -286,7 +286,7 @@
         }
         L = dropParens(L, 28);
         var q = /^(?:is|are|does|do|can|will|should)\s/i.test(L);
-        card.lead = cap1(L) + (q ? '?' : '');
+        card.lead = cap1(L) + (q && !/\?\s*$/.test(L) ? '?' : '');   // a lead already ending in '?' kept a second one (2026-10-24)
         return;
       }
       card.notes.push(line);

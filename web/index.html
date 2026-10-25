@@ -10,6 +10,8 @@
 <link rel="stylesheet" href="tip_cards.css?v=2">
 <link rel="stylesheet" href="readable.css?v=1">
 <link rel="stylesheet" href="skins.css?v=12">
+<link rel="stylesheet" href="chart_views.css?v=3">
+<link rel="stylesheet" href="nation_views.css?v=1">
 <script src="skins.js?v=8" data-anchor="#themeBtn"></script>
 <style>
 .dsw{display:inline-flex;align-items:center;gap:3px;margin-left:6px;padding-left:12px;border-left:1px solid var(--line)}
@@ -39,9 +41,13 @@
 </footer>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/deck.gl@9.0.35/dist.min.js"></script>
-<script type="module" src="app.js?v=46"></script>
+<!-- secondary chart views (Heat map · 3D · Curves): chart_views.js + surface3d.js are copies of the Cockpit's (sp500-dashboard/pipeline/sync_cvw.sh) -->
+<script src="chart_views.js?v=5"></script>
+<script src="surface3d.js?v=9"></script>
+<script src="nation_views.js?v=3"></script>
+<script type="module" src="app.js?v=47"></script>
 <!-- hover briefs as cards (shared with the Cockpit: sp500-dashboard/web/tip_cards.js is the source) -->
-<script src="tip_cards.js?v=2" data-host="own" data-briefs=".verdict > p, .sub, .card > .note, .src > div:not(:last-child)"></script>
+<script src="tip_cards.js?v=3" data-host="own" data-briefs=".verdict > p, .sub, .card > .note, .src > div:not(:last-child)"></script>
 <script>
 /* dashboard switcher: same three links on every site; localhost ports locally, site paths when published */
 (function(){var s=document.getElementById("dash-switch");if(!s)return;var h=location.hostname,local=(h==="localhost"||h==="127.0.0.1"),

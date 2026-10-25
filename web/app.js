@@ -356,6 +356,8 @@ function renderBlocks(host, doc) {
         default:      box.innerHTML = `<div class="err">unknown block "${esc(d.type)}"</div>`;
       }
     } catch (e) { box.innerHTML = `<div class="err">render error: ${esc(e.message)}</div>`; }
+    /* secondary views (Heat map · 3D · Curves, web/nation_views.js, 2026-10-23): the chart just drawn stays the primary view */
+    if ((d.type === "line" || d.type === "bar") && !box.querySelector(".err")) window.NationViews?.block(box, d, { country, tab: current, fmt: pickFmt(d.unit) });
     const bn = restated ? basisNote(mode, refYear, covYear)
              : notRestated ? `<span class="dim">Not shown ${BASES[picked].short}: this series is a money level (a price, income or per-unit value), not a national aggregate${mode === "real" ? " — it is deflated only" : ""}.</span>` : "";
     if (b.foot || bn) card.insertAdjacentHTML("beforeend", `<div class="src">${b.foot || ""}${b.foot && bn ? " " : ""}${bn}</div>`);
