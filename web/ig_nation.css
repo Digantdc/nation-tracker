@@ -14,6 +14,8 @@
 .ign-basis .ig-pt small{font-weight:400;color:var(--muted)}
 .ign-gdp{margin:4px 0 8px}
 .ign-gdp .ig-fold{margin:2px 0 6px}
+.ign-home{margin:2px 0 12px}
+.ign-home .ig-fig + .ig-fig{margin-top:10px}
 
 @media (max-width:640px){
   .ign-fig{max-width:100%}

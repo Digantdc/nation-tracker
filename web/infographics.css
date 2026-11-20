@@ -55,7 +55,9 @@
 .ig-bt{position:relative;height:16px}
 .ig-bt i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:var(--accent)}
 .ig-bt i.ig-pos{background:var(--bull)} .ig-bt i.ig-neg{background:var(--bear)} .ig-bt i.ig-dash{background:transparent;border:1.5px dashed var(--accent)}
-.ig-bt b{position:relative;padding-left:6px;font-size:11.5px;line-height:16px;color:var(--text)}
+/* the number sits just past the bar's end, or on a panel chip inside the end of a long bar — never ink on the bar */
+.ig-bt b.ig-bl{position:absolute;top:0;margin-left:3px;padding:0 4px;border-radius:3px;font-size:11.5px;line-height:16px;color:var(--text);background:var(--panel);white-space:nowrap;font-variant-numeric:tabular-nums}
+.ig-bt b.ig-bl-in{margin:0 3px 0 0}
 .ig-bref{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--cvc-orange,#d9701a)}
 .ig-btag{font-size:11px;color:var(--muted)}
 
@@ -124,6 +126,67 @@
 .ig-col{min-width:0}
 .ig-stp .ig-meter + .ig-meter{margin-top:10px}
 
+/* ── diverging bars around zero (IG.dbars) ── */
+.ig-db{display:grid;gap:5px;margin:6px 0}
+.ig-dbr,.ig-dbax{display:grid;grid-template-columns:minmax(120px,230px) minmax(140px,1fr) minmax(0,220px);gap:8px;align-items:center;font-size:12px}
+.ig-dbk{color:var(--text);line-height:1.25}
+.ig-dbt{position:relative;height:18px;background:var(--grey-chip-bg,transparent);border-radius:3px}
+.ig-dbz{position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:var(--cvc-orange,#d9701a)}
+.ig-dbb{position:absolute;top:2px;bottom:2px;border-radius:2px;background:var(--accent)}
+.ig-dbb.ig-pos{background:var(--bull)} .ig-dbb.ig-neg{background:var(--bear)} .ig-dbb.ig-nil{background:var(--muted)}
+.ig-dbl{position:absolute;top:0;line-height:18px;font-size:11.5px;font-weight:700;color:var(--text);background:var(--panel);padding:0 4px;border-radius:3px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ig-dbl-n{left:calc(50% + 5px)} .ig-dbl-p{right:calc(50% + 5px)}
+.ig-dbs{font-size:11px;color:var(--muted);line-height:1.3}
+.ig-dbax{font-size:10.5px;color:var(--muted)}
+.ig-dbax span:first-child{grid-column:2;grid-row:1;justify-self:start}
+.ig-dbax span:last-child{grid-column:2;grid-row:1;justify-self:end}
+
+/* ── estimate + interval vs a zero baseline (IG.ci) ── */
+.ig-ci{display:grid;gap:6px;margin:6px 0}
+.ig-cir,.ig-ciax{display:grid;grid-template-columns:minmax(120px,200px) minmax(140px,1fr) 52px minmax(0,1fr);gap:8px;align-items:center;font-size:12px}
+.ig-cik{color:var(--text)}
+.ig-cit{position:relative;height:18px}
+.ig-ciz{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:var(--cvc-orange,#d9701a)}
+.ig-ciw{position:absolute;top:8px;height:3px;border-radius:2px;background:var(--muted)}
+.ig-ciw.ig-pos{background:var(--bull)} .ig-ciw.ig-neg{background:var(--bear)}
+.ig-cid{position:absolute;top:4px;width:11px;height:11px;margin-left:-5.5px;border-radius:50%;background:var(--muted);border:2px solid var(--panel);box-sizing:border-box}
+.ig-cid.ig-pos{background:var(--bull)} .ig-cid.ig-neg{background:var(--bear)}
+.ig-civ{font-size:12px;color:var(--text);font-variant-numeric:tabular-nums;text-align:right}
+.ig-cis{font-size:11px;color:var(--muted)}
+.ig-ciax{position:relative;font-size:10.5px;color:var(--muted);height:14px}
+.ig-ciax > span:first-child{grid-column:2;grid-row:1;justify-self:start}
+.ig-ciax > span:last-child{grid-column:2;grid-row:1;justify-self:end}
+.ig-ciax0{display:none}
+
+/* ── 100% split bar (IG.split) ── */
+.ig-sp{display:grid;gap:5px;margin:6px 0}
+.ig-spr{display:grid;grid-template-columns:minmax(120px,200px) minmax(160px,1fr) 96px;gap:8px;align-items:center;font-size:12px}
+.ig-spk{color:var(--text)}
+.ig-spref .ig-spk{font-weight:700}
+.ig-spt{display:flex;height:20px;border-radius:3px;overflow:hidden;background:var(--grey-chip-bg,var(--border))}
+.ig-spt > i{display:flex;align-items:center;font-style:normal;min-width:0;background:var(--grey-chip-bg,var(--border))}
+.ig-spt > i:last-child{justify-content:flex-end}
+.ig-spt > i + i{box-shadow:inset 1px 0 0 var(--panel)}
+.ig-spt > i.ig-neg,.ig-sw.ig-neg{background:color-mix(in srgb,var(--bear) 30%,var(--panel))}
+.ig-spt > i.ig-pos,.ig-sw.ig-pos{background:color-mix(in srgb,var(--bull) 30%,var(--panel))}
+.ig-spt > i.ig-acc,.ig-sw.ig-acc{background:color-mix(in srgb,var(--accent) 30%,var(--panel))}
+.ig-spt > i.ig-warn,.ig-sw.ig-warn{background:color-mix(in srgb,var(--amber,var(--accent)) 30%,var(--panel))}
+.ig-spt > i.ig-mid,.ig-sw.ig-mid{background:var(--grey-chip-bg,var(--border))}
+.ig-spt b{font-size:11px;font-weight:700;color:var(--text);padding:0 4px;white-space:nowrap}
+.ig-spref .ig-spt{box-shadow:0 0 0 1.5px var(--cvc-orange,#d9701a)}
+.ig-sps{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.ig-spkey{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;font-size:11px;color:var(--muted);margin-top:2px}
+.ig-sw{display:inline-block;width:12px;height:10px;border-radius:2px}
+
+/* ── ★ held vs ⚠ no edge (IG.vpair) ── */
+.ig-pane.ig-held{box-shadow:inset 3px 0 0 var(--bull)}
+.ig-pane.ig-none{box-shadow:inset 3px 0 0 var(--amber,var(--bear))}
+.ig-vl{list-style:none;margin:0;padding:0;display:grid;gap:5px}
+.ig-vl li{font-size:12px;line-height:1.35;color:var(--text)}
+.ig-vk{font-weight:700;color:var(--text)}
+.ig-vv{font-variant-numeric:tabular-nums;color:var(--text)}
+.ig-vs{display:block;font-size:11px;color:var(--muted)}
+
 /* phones: thumbnails stack, pairs stack, strips keep wrapping */
 @media (max-width:640px){
   .ig-howto{grid-template-columns:minmax(0,1fr)}
@@ -134,4 +197,11 @@
   .ig-op{font-size:15px;min-width:10px}
   .ig-fig{padding:8px 9px 10px}
   .ig-br{grid-template-columns:minmax(64px,100px) 1fr auto}
+  .ig-dbr,.ig-dbax{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}
+  .ig-dbs{grid-column:1 / -1}
+  .ig-dbax span:first-child,.ig-dbax span:last-child{grid-column:2}
+  .ig-cir,.ig-ciax{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) 44px}
+  .ig-cis{grid-column:1 / -1}
+  .ig-spr{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}
+  .ig-sps{grid-column:2}
 }

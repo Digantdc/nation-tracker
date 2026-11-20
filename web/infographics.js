@@ -106,7 +106,8 @@
       var w = pct(Math.abs(r.v || 0), 0, max);
       return '<div class="ig-br"><span class="ig-bk">' + r.k + '</span><span class="ig-bt">'
         + '<i class="' + (r.tone ? 'ig-' + r.tone : '') + (r.dash ? ' ig-dash' : '') + '" style="width:' + w.toFixed(2) + '%"></i>'
-        + '<b>' + (r.lab != null ? r.lab : esc(r.v)) + '</b>' + ref + '</span>'
+        + '<b class="ig-bl' + (w > 78 ? ' ig-bl-in' : '') + '" style="' + (w > 78 ? 'right:' + (100 - w).toFixed(2) : 'left:' + w.toFixed(2)) + '%">'
+        + (r.lab != null ? r.lab : esc(r.v)) + '</b>' + ref + '</span>'
         + (r.tag ? '<span class="ig-btag">' + r.tag + '</span>' : '') + '</div>';
     }).join('') + '</div>';
   }
@@ -151,9 +152,59 @@
     return '<details class="ig-text"><summary>' + (label || 'Full text') + '</summary><div class="ig-text-b">' + html + '</div></details>';
   }
 
+  /* ── promoted from ig_tabs.js 2026-11-21: diverging bars · interval strip · split bar · ★/⚠ panes ── */
+  /* diverging bars around a zero line: rows [{k, v, lab, tone, s}] · o {max, axis:[left, right]} ·
+     the number sits on the zero side, so it never runs off the end of a long bar */
+  function dbars(rows, o) {
+    o = o || {};
+    var max = o.max || Math.max.apply(null, rows.map(function (r) { return Math.abs(r.v || 0); }).concat([1e-9]));
+    return '<div class="ig-db">' + rows.map(function (r) {
+      var w = Math.min(48, Math.abs(r.v || 0) / max * 48), neg = r.v < 0, t = r.tone || tone(r.v) || 'nil';
+      return '<div class="ig-dbr"><span class="ig-dbk">' + r.k + '</span><span class="ig-dbt"><i class="ig-dbz"></i>'
+        + '<i class="ig-dbb ig-' + t + '" style="' + (neg ? 'right' : 'left') + ':50%;width:' + w.toFixed(2) + '%"></i>'
+        + '<b class="ig-dbl ' + (neg ? 'ig-dbl-n' : 'ig-dbl-p') + '">' + r.lab + '</b></span>'
+        + (r.s ? '<span class="ig-dbs">' + r.s + '</span>' : '') + '</div>';
+    }).join('') + (o.axis ? '<div class="ig-dbax"><span>' + o.axis[0] + '</span><span>' + o.axis[1] + '</span></div>' : '') + '</div>';
+  }
+  /* an estimate with its interval against a zero baseline: rows [{k, v, lo, hi, lab, tone, s}] · o {min, max, zero} */
+  function ci(rows, o) {
+    var P = function (v) { return pct(v, o.min, o.max); }, z = P(0);
+    return '<div class="ig-ci">' + rows.map(function (r) {
+      var t = r.tone || (r.lo > 0 ? 'pos' : r.hi < 0 ? 'neg' : 'nil');
+      var w = r.lo != null ? '<i class="ig-ciw ig-' + t + '" style="left:' + P(r.lo).toFixed(2) + '%;width:' + (P(r.hi) - P(r.lo)).toFixed(2) + '%"></i>' : '';
+      return '<div class="ig-cir"><span class="ig-cik">' + r.k + '</span><span class="ig-cit"><i class="ig-ciz" style="left:' + z.toFixed(2) + '%"></i>' + w
+        + '<i class="ig-cid ig-' + t + '" style="left:' + P(r.v).toFixed(2) + '%"></i></span><b class="ig-civ">' + r.lab + '</b>'
+        + (r.s ? '<span class="ig-cis">' + r.s + '</span>' : '') + '</div>';
+    }).join('') + '<div class="ig-ciax"><span>' + sg(o.min, 0) + '</span><span class="ig-ciax0" style="left:' + z.toFixed(2) + '%">0 = ' + (o.zero || 'baseline') + '</span><span>' + sg(o.max, 0) + '</span></div></div>';
+  }
+  /* a 100% split bar per row: rows [{k, segs:[{w: share %, lab, tone: pos|neg|mid|acc|warn}], s, ref}] ·
+     o {key:[{tone, label}]} · the first segment's label hugs the left end, the last one's the right end */
+  function split(rows, o) {
+    o = o || {};
+    return '<div class="ig-sp">' + rows.map(function (r) {
+      return '<div class="ig-spr' + (r.ref ? ' ig-spref' : '') + '"><span class="ig-spk">' + r.k + '</span><span class="ig-spt">'
+        + r.segs.map(function (g) {
+          return '<i class="ig-' + (g.tone || 'mid') + '" style="width:' + clamp(g.w || 0, 0, 100).toFixed(2) + '%">' + (g.lab ? '<b>' + g.lab + '</b>' : '') + '</i>';
+        }).join('') + '</span><span class="ig-sps">' + (r.s || '') + '</span></div>';
+    }).join('') + (o.key ? '<div class="ig-spkey">' + o.key.map(function (k) {
+      return '<span class="ig-sw ig-' + k.tone + '"></span> ' + k.label;
+    }).join(' ') + '</div>' : '') + '</div>';
+  }
+  /* ★ held up vs ⚠ tested, no edge — items [{k, v, s}] */
+  function vlist(items) {
+    return '<ul class="ig-vl">' + items.map(function (it) {
+      return '<li><span class="ig-vk">' + it.k + '</span>' + (it.v ? ' <b class="ig-vv">' + it.v + '</b>' : '') + (it.s ? '<span class="ig-vs">' + it.s + '</span>' : '') + '</li>';
+    }).join('') + '</ul>';
+  }
+  function vpair(held, none, o) {
+    o = o || {};
+    return pair({ t: o.ht || '★ Use these', b: vlist(held), tone: 'held' }, { t: o.nt || '⚠ Tested — no measured edge', b: vlist(none), tone: 'none' }, { vs: true });
+  }
+
   var IG = window.IG = {
     esc: esc, num: num, sg: sg, flow: flow, meter: meter, bars: bars, howto: howto, pair: pair,
-    fig: fig, chip: chip, fold: fold, keepText: keepText, live: LIVE, PUBLIC_ON: PUBLIC_ON, passes: [],
+    fig: fig, chip: chip, fold: fold, keepText: keepText,
+    dbars: dbars, ci: ci, split: split, vlist: vlist, vpair: vpair, live: LIVE, PUBLIC_ON: PUBLIC_ON, passes: [],
   };
 
   /* ───────────────────────────── passes ───────────────────────────── */
