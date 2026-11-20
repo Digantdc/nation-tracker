@@ -8,6 +8,9 @@
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="styles.css?v=45">
 <link rel="stylesheet" href="tip_cards.css?v=2">
+<!-- infographics: kit + this site's pass (copies of sp500-dashboard/web/infographics.css; remove these two links and the two scripts below to undo) -->
+<link rel="stylesheet" href="infographics.css?v=1">
+<link rel="stylesheet" href="ig_nation.css?v=1">
 <link rel="stylesheet" href="readable.css?v=1">
 <link rel="stylesheet" href="skins.css?v=12">
 <link rel="stylesheet" href="chart_views.css?v=3">
@@ -48,6 +51,9 @@
 <script type="module" src="app.js?v=47"></script>
 <!-- hover briefs as cards (shared with the Cockpit: sp500-dashboard/web/tip_cards.js is the source) -->
 <script src="tip_cards.js?v=3" data-host="own" data-briefs=".verdict > p, .sub, .card > .note, .src > div:not(:last-child)"></script>
+<!-- infographics kit (byte-identical copy of sp500-dashboard/web/infographics.js) + ig_nation.js passes; delete these two scripts and the two links above to undo -->
+<script src="infographics.js?v=1"></script>
+<script src="ig_nation.js?v=1"></script>
 <script>
 /* dashboard switcher: same three links on every site; localhost ports locally, site paths when published */
 (function(){var s=document.getElementById("dash-switch");if(!s)return;var h=location.hostname,local=(h==="localhost"||h==="127.0.0.1"),
