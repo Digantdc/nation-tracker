@@ -80,9 +80,12 @@
     const panel = rgbOf(g('--panel'), '#ffffff'), dark = lum(panel) < 128;
     return {
       panel, dark, text: g('--text') || (dark ? '#e6edf3' : '#1f2933'), muted: g('--muted') || '#6b7684',
-      border: g('--border') || '#d5dbe3', grid: g('--row-border') || g('--border') || '#e3e7ee', accent: g('--accent') || '#2962ff',
+      // --cvw-line / --cvw-grid: set by the Bonds / Nation glue CSS (their skins own the Cockpit names); unset here.
+      // --bull / --bear fall back to the siblings' --green / --red, which Classic on those sites does not alias (2026-11-21)
+      border: g('--cvw-line') || g('--border') || g('--line') || '#d5dbe3',
+      grid: g('--cvw-grid') || g('--row-border') || g('--border') || g('--line') || '#e3e7ee', accent: g('--accent') || '#2962ff',
       ref: g('--cvc-orange') || (dark ? '#f28c3a' : '#d9701a'),
-      bull: rgbOf(g('--bull'), '#1a7f37'), bear: rgbOf(g('--bear'), '#c62828'),
+      bull: rgbOf(g('--bull') || g('--green'), '#1a7f37'), bear: rgbOf(g('--bear') || g('--red'), '#c62828'),
       mid: lerp3(panel, [128, 128, 128], dark ? 0.35 : 0.3),
     };
   }

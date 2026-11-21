@@ -1,5 +1,8 @@
 /* chart_views.css — CVW view chips + grid renderers (web/chart_views.js, lane p2-core 2026-10-23). Page tokens only, so
-   light / dark / every skin follow the site. Prefix cvw-. */
+   light / dark / every skin follow the site. Prefix cvw-.
+   Lines read --cvw-line / --cvw-grid first: Bonds and Nation (copies via pipeline/sync_cvw.sh) set those in their glue
+   CSS, because their skins own the Cockpit names (--border, --row-border); here they are unset, so the Cockpit's apply.
+   Every Cockpit name is read with a fallback — build_sibling_skins.py check fails on a bare read (2026-11-21). */
 
 /* the one line of chips: primary first and marked with a dot; the chosen view filled */
 .cvw { position: relative; min-width: 0; }
@@ -7,10 +10,10 @@
 .cvw-row::-webkit-scrollbar { display: none; }
 .cvw-bar { display: inline-flex; flex: none; align-items: center; gap: 4px; font-size: 11px; line-height: 1.5; }
 .cvw-chip {
-  font: inherit; padding: 1px 10px; border: 1px solid var(--border); border-radius: 999px; background: transparent;
+  font: inherit; padding: 1px 10px; border: 1px solid var(--cvw-line, var(--border, var(--line))); border-radius: 999px; background: transparent;
   color: var(--muted); cursor: pointer; white-space: nowrap;
 }
-.cvw-chip:hover { color: var(--text); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.cvw-chip:hover { color: var(--text); border-color: color-mix(in srgb, var(--accent) 45%, var(--cvw-line, var(--border, var(--line)))); }
 /* selected chip: body text on a light accent tint — white on the accent read 1.18:1 in neon dark skins (sweep 2026-10-24) */
 .cvw-chip.on { background: color-mix(in srgb, var(--accent) 16%, var(--panel)); border-color: var(--accent); color: var(--text); font-weight: 600; }
 .cvw-chip.cvw-prim::after {
@@ -32,8 +35,8 @@
 .cvw-val { font-size: 9.5px; fill: var(--text); paint-order: stroke; stroke: var(--panel); stroke-width: 3px; stroke-linejoin: round; }
 .cvw-num { font-size: 9.5px; pointer-events: none; }
 .cvw-reft { font-size: 9.5px; paint-order: stroke; stroke: var(--panel); stroke-width: 3px; }
-.cvw-gl { stroke: var(--row-border, var(--border)); stroke-width: 1; }
-.cvw-ax { stroke: var(--border); stroke-width: 1; }
+.cvw-gl { stroke: var(--cvw-grid, var(--row-border, var(--border, var(--line)))); stroke-width: 1; }
+.cvw-ax { stroke: var(--cvw-line, var(--border, var(--line))); stroke-width: 1; }
 .cvw-ref { stroke-width: 1.2; stroke-dasharray: 4 3; }
 .cvw-meas { stroke: var(--panel); stroke-width: .8; }
 .cvw-ring { fill: none; stroke: var(--text); stroke-width: 1.6; pointer-events: none; }
@@ -41,7 +44,7 @@
 .cvw-svg.cvw-dim .cvw-ln { opacity: .22; }
 .cvw-svg.cvw-dim .cvw-ln.cvw-hot { opacity: 1; }
 .cvw-svg .cvw-ln.cvw-hot polyline { stroke-width: 2.8; }
-.cvw-hframe { fill: none; stroke: var(--row-border, var(--border)); stroke-width: 1; }
+.cvw-hframe { fill: none; stroke: var(--cvw-grid, var(--row-border, var(--border, var(--line)))); stroke-width: 1; }
 .cvw-cell { stroke: var(--panel); stroke-width: .6; }
 .cvw-hcur { fill: none; stroke: var(--text); stroke-width: 1.5; pointer-events: none; }
 
@@ -52,14 +55,14 @@
 .cvw-li { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; cursor: default; border-radius: 4px; padding: 0 2px; }
 .cvw-li i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; }
 .cvw-li.cvw-hot { color: var(--text); background: var(--hover, transparent); }
-.cvw-grad { display: inline-block; width: 90px; height: 8px; border-radius: 4px; border: 1px solid var(--border); }
+.cvw-grad { display: inline-block; width: 90px; height: 8px; border-radius: 4px; border: 1px solid var(--cvw-line, var(--border, var(--line))); }
 .cvw-scale b { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 .cvw-leg-n { opacity: .8; }
 .cvw-empty { margin: 0; padding: 32px 8px; text-align: center; font-size: 12px; color: var(--muted); }
 
 .cvw-tip {
   display: none; position: absolute; z-index: 40; pointer-events: none; white-space: nowrap;
-  background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px;
+  background: var(--panel); color: var(--text); border: 1px solid var(--cvw-line, var(--border, var(--line))); border-radius: 6px; padding: 5px 8px;
   font-size: 11px; line-height: 1.45; box-shadow: 0 6px 20px rgba(0, 0, 0, .16); font-variant-numeric: tabular-nums;
 }
 

@@ -180,7 +180,10 @@
       if (favLink.dataset.sk) { favLink.remove(); favLink = null; } else favLink.setAttribute('href', favOrig);
     }
   }
-  function tabTitle(p) { if (baseTitle == null) baseTitle = document.title; document.title = p ? p.glyph + ' ' + baseTitle : baseTitle; }
+  /* public search pages (/stock/…, /markets/…: the edge composer adds <meta name="app-route">) keep their own title,
+     so Google shows it plain, not with the day's skin glyph (owner 2026-10-20); the glyph favicon still applies */
+  var seoPage = !!document.querySelector('meta[name="app-route"]');
+  function tabTitle(p) { if (seoPage) return; if (baseTitle == null) baseTitle = document.title; document.title = p ? p.glyph + ' ' + baseTitle : baseTitle; }
   function castBuild(p) {
     if (!cast) { cast = el('div'); cast.id = 'skin-cast'; cast.setAttribute('aria-hidden', 'true'); document.body.appendChild(cast); }
     cast.textContent = '';

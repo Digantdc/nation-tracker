@@ -3174,9 +3174,10 @@
 :root[data-skin="demonslayer"] #skin-fx .fx4 { right: -8%; bottom: -26vh; width: 44%; height: 56vh; border-radius: 50%; background: radial-gradient(closest-side, var(--fx-4), transparent 70%); filter: blur(38px); animation: sk-smoke 35s ease-in-out infinite alternate; }
 /* TITLE GEOMETRY ONLY WHERE THERE IS ROOM (2026-09-30). Uppercase, tracking, the cursor and the
    plate all widen the title. On a phone the title shares its row with the status badge and the
-   two buttons, and a wider title pushed one of them onto a row of its own. Under 701px every skin
-   keeps the title at Classic's width and only colours it. */
-@media (min-width: 701px) {
+   two buttons, and a wider title pushed one of them onto a row of its own. Under 761px every skin
+   keeps the title at Classic's width and only colours it (701px until 2026-11-21: the header sweep
+   found Cyberpunk, Matrix and Hypno's wider titles adding a row at 704–734px). */
+@media (min-width: 761px) {
   :where(:root[data-skin="synthwave"]) .page-header h1 { font-style: italic; letter-spacing: .06em; text-transform: uppercase; }
   :where(:root[data-skin="matrix"]) .page-header h1 { text-transform: uppercase; letter-spacing: .1em; }
   :root[data-skin="matrix"] .page-header h1::after { content: "▮"; margin-left: 5px; animation: sk-blink 1.15s steps(1) infinite; }
@@ -3202,7 +3203,7 @@
 }
 /* …and on a phone Matrix sets the title row in the system face: monospace is a fifth wider, and
    that was enough to wrap the row at one width */
-@media (max-width: 700px) {
+@media (max-width: 760px) {
   :where(:root[data-skin="matrix"]) .page-header :is(h1, .run-badge, #theme-btn, #skin-btn) {
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; letter-spacing: normal;
   }
@@ -3539,11 +3540,16 @@
      the pair wraps as one item and the skin button can never be left on a row by itself;
    - the status badge may give up to ~35px to an ellipsis rather than let the pair wrap: its basis
      is below its natural width and it grows straight back whenever the row has room, so with room
-     to spare nothing moves. */
-@media (max-width: 700px) {
+     to spare nothing moves.
+   2026-11-21: the sweep found rows added again at 320 and 572–596px. The badge now reads
+   "✓ current · 20h ago" (~130px), under the old 150px basis, so it lent nothing; and the Views
+   button (added since) carries a 6px lead of its own. Basis 96px, no lead after the skin button,
+   and the whole block up to 760px. */
+@media (max-width: 760px) {
   .page-header #theme-btn { margin-right: 30px; }
   .page-header #skin-btn { display: inline-flex; justify-content: flex-start; width: 26px; padding: 4px 0 4px 5px; margin-left: -38px; overflow: hidden; word-spacing: 40px; }
-  .page-header .run-badge { flex: 1000 1 150px; max-width: max-content; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .page-header #skin-btn + #views-btn { margin-left: 0; }
+  .page-header .run-badge { flex: 1000 1 96px; max-width: max-content; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 }
 #skin-pop {
   position: fixed; z-index: 9995; width: min(620px, calc(100vw - 16px));
