@@ -23,6 +23,10 @@
 # (python3 pipeline/dgs_open.py status). While it lasts the wrapper skips exactly those fetchers, runs everything else and
 # reports the skips; a stop in the middle of a pass moves the data.gov.sg fetchers that failed on it to the skipped list (no
 # retry: nothing is sent during a cool-down). It never tries to get past a challenge.
+# Hosts that now want credentials: a host answering HTTP 401 wants an account, key or token this pipeline does not have (OneMap's
+# search API since 2026-11-28, read by geo_roads). common.fetch raises HostBlocked at once (no retry) and the fetcher's last line
+# reads "HostBlocked: ..."; the wrapper reports that fetcher as skipped (host blocking), sends no retry (it would get the same
+# answer and only cost the wait) and leaves its last good output in place. Getting credentials is the owner's call.
 # Env overrides (tests): NT_RUN_ALL (script to call), NT_RETRY_WAIT (seconds), NT_DGS_BLOCKED (auto|yes|no; auto = read the
 # download client's cool-down, no network), NT_SHRINK_PCT, NT_LEAF_PCT, NT_SOFT_PCT (percent), NT_CURL (curl binary),
 # NT_SKIP_NET_CHECK (1 = skip the reachability check).
@@ -78,6 +82,13 @@ command -v python3 >/dev/null || echo "[$(stamp)] WARNING: python3 not on PATH �
 # failed stages in a run_all.sh transcript, one "<S|B> <name>" per line (S = source, B = builder)
 failed_stages() {
   awk '/^=== SOURCES ===/ {s="S"} /^=== BUILDERS ===/ {s="B"} /^=== FRESHNESS ===/ {s=""} $1=="▸" && $3=="FAIL" {print s, $2}' "$1"
+}
+# failed sources whose lines under the FAIL (run_all.sh prints the log's last 3 lines there) say "HostBlocked:" — the host
+# answered HTTP 401 and wants credentials (common.HostBlocked) — one name per line
+host_blocked_stages() {
+  awk '/^=== SOURCES ===/ {s=1} /^=== BUILDERS ===/ || /^=== FRESHNESS ===/ {s=0}
+       s && $1=="▸" {cur = ($3=="FAIL") ? $2 : ""; next}
+       s && cur != "" && /HostBlocked:/ {print cur; cur=""}' "$1" | sort -u
 }
 # run_all.sh with the per-call freshness table dropped from the log (it prints one on every call)
 quiet_run() { "$RUN_ALL" "$@" 2>&1 | awk '/^=== FRESHNESS ===/ {skip=1} !skip'; }
@@ -168,6 +179,16 @@ refresh_lane() {   # refresh_lane <sg|cn>  -> sets FAILED_<lane>, SKIPPED_<lane>
     done
     src_fail=("${keep[@]}")
     (( ${#skipped} )) && echo "[$(stamp)] sg: the data.gov.sg download client stopped during the pass; not retrying: ${skipped[*]}"
+  fi
+  # a fetcher whose host now answers HTTP 401 (it wants credentials this pipeline does not have; the fetcher's last line says
+  # "HostBlocked: ...") is reported as skipped (host blocking), not retried: a retry gets the same answer and costs the wait
+  if (( ${#src_fail} )); then
+    local -a blocked rest moved; blocked=( ${(f)"$(host_blocked_stages "$out")"} ); rest=(); moved=()
+    for n in "${src_fail[@]}"; do
+      if (( ${blocked[(Ie)$n]} )); then moved+=("$n"); else rest+=("$n"); fi
+    done
+    src_fail=("${rest[@]}"); skipped+=("${moved[@]}")
+    (( ${#moved} )) && echo "[$(stamp)] $lane: host refused the request (HTTP 401: it wants credentials this pipeline does not have); not retrying, last good output kept: ${moved[*]}"
   fi
   local rebuild=0
   if (( ${#src_fail} )); then

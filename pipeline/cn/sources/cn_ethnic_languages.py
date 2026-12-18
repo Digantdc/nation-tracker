@@ -6,9 +6,12 @@ Primary source: the State Ethnic Affairs Commission's own per-ethnic-group pages
 the 概况 page carries no language paragraph). Each page's language sentence is stored verbatim; the
 语系 / 语族 / 语支 fields are parsed out of that sentence and marked `parsed_from_quote`.
 
-Cross-check source: the Ministry of Education's 中国语言文字概况（2021年版）, which assigns China's
-languages to five families in one paragraph — used only to fill a family that NEAC leaves silent,
-and always labelled with its own URL.
+Cross-check source: the Ministry of Education's 中国语言文字概况, whose 语言的系属 section assigns
+China's languages to five families — used only to fill a family that NEAC leaves silent, and always
+labelled with its own URL. MoE re-issued the overview on its disclosure pages (page dated 2026-11-20);
+the 2021 edition's URL (MOE_OVERVIEW_2021) was first seen answering 404 on 2026-10-17. The
+classification text is the same apart from 满—通古斯 -> 满-通古斯 and 图佤 -> 图瓦, but it is now
+printed as one paragraph per family instead of one paragraph.
 
 English names: NBS China Statistical Yearbook (English edition) table 1-13 "Geographic Distribution
 and Population of Ethnic Minorities", published as a JPG — transcribed, minorities only.
@@ -29,7 +32,11 @@ MOE = "Ministry of Education / State Language Commission (教育部 / 国家语�
 NBS = "National Bureau of Statistics (国家统计局)"
 
 INDEX_URL = "https://www.neac.gov.cn/seac/ztzl/zgmzjs/index.shtml"
-MOE_OVERVIEW = "http://www.moe.gov.cn/jyb_sjzl/wenzi/202108/t20210827_554992.html"
+MOE_OVERVIEW = "http://www.moe.gov.cn/jyb_xxgk/xxgk/neirong/fenlei/sxml_zwgk/yuyanwenzi/202610/t20261023_1455676.html"
+MOE_OVERVIEW_2021 = "http://www.moe.gov.cn/jyb_sjzl/wenzi/202108/t20210827_554992.html"   # 404 since 2026-10-17
+MOE_TITLE = "中国语言文字概况（2026-11-20）"
+MOE_MIN_ENTRIES = 40    # both editions parse to 58 language->family entries; far fewer = the section changed shape
+NEAC_MIN_GROUPS = 50    # the NEAC index links 56 per-group pages
 NBS_EN_TABLE = "https://www.stats.gov.cn/sj/ndsj/2013/html/Z0113E.JPG"
 NBS_EN_PAGE = "https://www.stats.gov.cn/sj/ndsj/2013/html/Z0113e.htm"
 SUBPAGES = ["gk", "lsyg", "fsxg", "fzxz"]      # 概况 / 历史沿革 / 风俗习惯 / 发展现状
@@ -100,11 +107,32 @@ def _present(term: str, blob: str) -> bool:
     return False
 
 
+SECTION_HEAD = re.compile(r"^[一二三四五六七八九十]+、")     # the overview's numbered headings ('四、文字')
+
+
+def moe_classification_text(moe_text: str) -> str:
+    """The overview's 语言的系属 text as one string: the line naming the 五大语系 plus the lines right after
+    it that still name a family or a 语族 (stopping at a numbered heading). The 2021 edition printed it
+    as one paragraph; the 2026 edition prints one paragraph per family, where the first line alone
+    holds no family list at all (0 entries)."""
+    lines = moe_text.split("\n")
+    k = next((i for i, l in enumerate(lines) if "五大语系" in l), None)
+    if k is None:
+        return ""
+    out = [lines[k]]
+    for l in lines[k + 1:k + 10]:
+        if SECTION_HEAD.match(l) or not (FAM.search(l) or "语族" in l):
+            break
+        out.append(l)
+    return "".join(out)
+
+
 def moe_family_index(moe_text: str) -> tuple[dict, str]:
-    """{language stem -> (family, branch)} parsed out of the MoE overview's one classification
-    paragraph, e.g. '属于藏缅语族的有藏、嘉戎、...等语言' under '汉藏语系'. The paragraph spans several
-    sentences, so it is taken as a whole line, not sentence by sentence."""
-    para = next((l for l in moe_text.split("\n") if "五大语系" in l), "")
+    """{language stem -> (family, branch)} parsed out of the MoE overview's classification text, e.g.
+    '属于藏缅语族的有藏、嘉戎、...等语言' under '汉藏语系'. The text spans several sentences, so it is
+    taken whole, not sentence by sentence. A branch that names its own family ('属于南亚语系孟高棉语族
+    的有佤、…') takes that family, not the one named last (which filed 佤/德昂/布朗/克木 under 南岛语系)."""
+    para = moe_classification_text(moe_text)
     idx, cur_fam = {}, None
     for m in re.finditer(r"(汉藏语系|阿尔泰语系|南岛语系|南亚语系|印欧语系)"
                          r"|属于([一-龥—\-]{1,8}语族)的有([^。；]*?)等语言", para):
@@ -112,10 +140,36 @@ def moe_family_index(moe_text: str) -> tuple[dict, str]:
             cur_fam = m.group(1)
             continue
         branch, names = m.group(2), m.group(3)
+        own = FAM.match(branch)
+        if own:
+            cur_fam, branch = own.group(1), branch[own.end():]
         for nm in re.split(r"[、,，]", names):
             nm = nm.strip()
             if nm:
                 idx.setdefault(nm, (cur_fam, branch))
+    return idx, para
+
+
+def refuse_thin_index(n_links: int, raw_idx: str) -> None:
+    """Stop before anything is saved when the NEAC index links far fewer than 56 group pages. On 2026-12-17 the
+    index answered a 2.6 KB bot-detection script page (FingerprintJS BotD: it posts a browser fingerprint, then
+    reloads) with no links at all, and the run went on to save a 0-row file over the good one. A bot check is
+    never bypassed: fail, keep the previous raw file, say which case it was."""
+    if n_links >= NEAC_MIN_GROUPS:
+        return
+    why = ("it answered a bot-detection script page instead of the index (not bypassed)"
+           if "botd" in raw_idx.lower() else "the index layout may have changed")
+    raise RuntimeError(f"NEAC index {INDEX_URL} listed {n_links} ethnic-group pages (56 expected): {why}; "
+                       f"nothing saved, the previous raw file stays")
+
+
+def moe_index(moe_text: str) -> tuple[dict, str]:
+    """moe_family_index, refusing a parse far below the 58 entries both editions give: the page changed
+    shape, so fail loudly (the previous raw file stays) rather than silently drop the cross-check."""
+    idx, para = moe_family_index(moe_text)
+    if len(idx) < MOE_MIN_ENTRIES:
+        raise RuntimeError(f"MoE overview {MOE_OVERVIEW}: the 语言的系属 text parsed into {len(idx)} "
+                           f"language->family entries (both editions give 58) — the page changed shape")
     return idx, para
 
 
@@ -131,11 +185,14 @@ def main() -> None:
             links.append((nm, "https://www.neac.gov.cn" + h if h.startswith("/") else h))
     notes.append(f"NEAC index {INDEX_URL} listed {len(links)} ethnic-group pages "
                  f"({'OK — 56 expected' if len(links) == 56 else 'EXPECTED 56 — check the index'}).")
+    refuse_thin_index(len(links), raw_idx)
 
     moe_text = _text(MOE_OVERVIEW)
-    moe_idx, moe_para = moe_family_index(moe_text)
-    notes.append(f"MoE 中国语言文字概况（2021年版）classification paragraph parsed into "
-                 f"{len(moe_idx)} language->family entries (cross-check only).")
+    moe_idx, moe_para = moe_index(moe_text)
+    notes.append(f"MoE {MOE_TITLE} 语言的系属 text ({MOE_OVERVIEW}) parsed into {len(moe_idx)} "
+                 f"language->family entries (cross-check only). It replaces the 2021 edition "
+                 f"({MOE_OVERVIEW_2021}), first seen answering 404 on 2026-10-17; the classification text "
+                 f"is unchanged apart from 满—通古斯 -> 满-通古斯 and 图佤 -> 图瓦.")
 
     rows, gaps = [], []
     for i, (name_zh, url) in enumerate(links, 1):
@@ -246,9 +303,10 @@ def main() -> None:
     sources = [
         {"name": "中华民族各民族（56个民族概况页）", "publisher": NEAC, "url": INDEX_URL,
          "retrieved": today(), "method": "quoted-from-official-page"},
-        {"name": "中国语言文字概况（2021年版）", "publisher": MOE, "url": MOE_OVERVIEW,
+        {"name": MOE_TITLE, "publisher": MOE, "url": MOE_OVERVIEW,
          "retrieved": today(), "method": "quoted-from-official-page",
-         "note": "used only as a family cross-check where NEAC is silent"},
+         "note": "used only as a family cross-check where NEAC is silent; replaces the 2021 edition "
+                 f"({MOE_OVERVIEW_2021}), 404 since 2026-10-17"},
         {"name": "China Statistical Yearbook (English) 1-13 Geographic Distribution and Population "
                  "of Ethnic Minorities", "publisher": NBS, "url": NBS_EN_TABLE,
          "retrieved": today(), "method": "transcribed-from-image",

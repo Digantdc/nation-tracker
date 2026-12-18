@@ -19,7 +19,7 @@ rather than bridged with a straight line.
 """
 import sys, os, re, time, math
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from common import get_json, RAW                                        # noqa: E402
+from common import get_json, RAW, HostBlocked                           # noqa: E402
 from geo_util import write_geo                                          # noqa: E402
 import urllib.parse
 
@@ -166,4 +166,12 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except HostBlocked as e:
+        # Since 2026-11-28 OneMap's search API answers HTTP 401 {"message":"Unauthorized"}: it now wants an access token,
+        # i.e. a OneMap account, which is the owner's call. Nothing has been written at this point (write_geo runs only after
+        # all ten expressways are fetched), so the last good roads.geojson stays. run_refresh.sh reads the last line below
+        # and reports this fetcher as skipped (host blocking) instead of retrying it.
+        sys.stdout.flush()
+        sys.exit(f"HostBlocked: {e}")

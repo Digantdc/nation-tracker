@@ -59,6 +59,13 @@ class BotChallenge(RuntimeError):
     """The host answered with a bot challenge instead of the page. Never cached, retried or bypassed."""
 
 
+class HostBlocked(RuntimeError):
+    """The host refused the request outright with HTTP 401: it now wants credentials (an account, key or token) that this
+    pipeline does not have, and creating them is the owner's call. Never cached or retried (asking again gets the same
+    answer). run_refresh.sh reports a fetcher whose output ends with a 'HostBlocked: ...' line as skipped (host blocking)
+    instead of retrying it; the fetcher's last good output stays on disk."""
+
+
 def _challenge(status: int, hdrs, data: bytes) -> str | None:
     # A web-application firewall challenge arrives as a 2xx (HTTP 202, empty body, a "...-waf-action: challenge" header),
     # so urllib reports success; on 2026-10-10 two such answers were cached as the page and the parsers then reported a
@@ -74,7 +81,8 @@ def _challenge(status: int, hdrs, data: bytes) -> str | None:
 def fetch(url: str, *, headers: dict | None = None, body: bytes | None = None,
           ttl: int = 86400, retries: int = 3, timeout: int = 45, verbose: bool = True) -> bytes:
     """GET/POST with on-disk cache (ttl seconds) and retry. Returns raw bytes. Raises BotChallenge (no retry) when
-    the host answers with a challenge; an empty body is returned but never cached, and an empty cache file is a miss."""
+    the host answers with a challenge, and HostBlocked (no retry) when it answers HTTP 401; an empty body is returned but
+    never cached, and an empty cache file is a miss."""
     cp = _cache_path(url, body)
     if ttl and os.path.exists(cp) and os.path.getsize(cp) and (time.time() - os.path.getmtime(cp)) < ttl:
         with open(cp, "rb") as f:
@@ -99,6 +107,10 @@ def fetch(url: str, *, headers: dict | None = None, body: bytes | None = None,
         except BotChallenge:
             raise
         except Exception as e:                                    # noqa: BLE001
+            if isinstance(e, urllib.error.HTTPError) and e.code == 401:
+                raise HostBlocked(f"{urllib.parse.urlsplit(url).netloc} answered HTTP 401 {e.reason} (it now wants "
+                                  f"credentials this pipeline does not have): not cached, not retried; the previous "
+                                  f"output stays") from None
             last = e
             if verbose:
                 print(f"  retry {a+1}/{retries} {url[:90]} :: {e}", file=sys.stderr)
