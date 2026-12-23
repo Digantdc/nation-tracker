@@ -1,0 +1,112 @@
+{
+ "_about": "Taiwan is not covered by the World Bank's development indicators. These are the island's own official figures, read by hand from the pages named; update them when a new yearbook or accounts release appears.",
+ "read_on": "2026-12-23",
+ "data": {
+  "pop": {
+   "v": 23299000,
+   "t": "2025",
+   "src": "DGBAS Statistical Yearbook 2025",
+   "url": "https://ws.dgbas.gov.tw/001/Upload/466/relfile/11503/236729/yearbook2025.pdf"
+  },
+  "tfr": {
+   "v": 0.695,
+   "t": "2025",
+   "src": "DGBAS Statistical Yearbook 2025",
+   "url": "https://ws.dgbas.gov.tw/001/Upload/466/relfile/11503/236729/yearbook2025.pdf"
+  },
+  "age65": {
+   "v": 20.06,
+   "t": "2025",
+   "src": "DGBAS Statistical Yearbook 2025",
+   "url": "https://ws.dgbas.gov.tw/001/Upload/466/relfile/11503/236729/yearbook2025.pdf",
+   "note": "4,673 of 23,299 thousand people"
+  },
+  "young": {
+   "v": 11.51,
+   "t": "2025",
+   "src": "DGBAS Statistical Yearbook 2025",
+   "url": "https://ws.dgbas.gov.tw/001/Upload/466/relfile/11503/236729/yearbook2025.pdf"
+  },
+  "working": {
+   "v": 68.43,
+   "t": "2025",
+   "src": "DGBAS Statistical Yearbook 2025",
+   "url": "https://ws.dgbas.gov.tw/001/Upload/466/relfile/11503/236729/yearbook2025.pdf",
+   "note": "15,944 of 23,299 thousand people"
+  },
+  "life": {
+   "v": 81.27,
+   "t": "2025",
+   "src": "Ministry of the Interior, reported by Focus Taiwan",
+   "url": "https://focustaiwan.tw/society/202608240009"
+  },
+  "manuf": {
+   "v": 38.49,
+   "t": "2025",
+   "src": "DGBAS national accounts release, 27 Nov 2026",
+   "url": "https://ws.dgbas.gov.tw/001/Upload/464/relfile/10854/236907/enewstotal11511.pdf"
+  },
+  "industry": {
+   "v": 43.47,
+   "t": "2025",
+   "src": "DGBAS national accounts release, 27 Nov 2026",
+   "url": "https://ws.dgbas.gov.tw/001/Upload/464/relfile/10854/236907/enewstotal11511.pdf"
+  },
+  "services": {
+   "v": 55.19,
+   "t": "2025",
+   "src": "DGBAS national accounts release, 27 Nov 2026",
+   "url": "https://ws.dgbas.gov.tw/001/Upload/464/relfile/10854/236907/enewstotal11511.pdf"
+  },
+  "agri": {
+   "v": 1.35,
+   "t": "2025",
+   "src": "DGBAS national accounts release, 27 Nov 2026",
+   "url": "https://ws.dgbas.gov.tw/001/Upload/464/relfile/10854/236907/enewstotal11511.pdf"
+  },
+  "exports": {
+   "v": 73.49,
+   "t": "2025",
+   "src": "DGBAS national accounts release, 27 Nov 2026",
+   "url": "https://ws.dgbas.gov.tw/001/Upload/464/relfile/10854/236907/enewstotal11511.pdf"
+  },
+  "imports": {
+   "v": 54.35,
+   "t": "2025",
+   "src": "DGBAS national accounts release, 27 Nov 2026",
+   "url": "https://ws.dgbas.gov.tw/001/Upload/464/relfile/10854/236907/enewstotal11511.pdf"
+  },
+  "trade": {
+   "v": 127.84,
+   "t": "2025",
+   "src": "DGBAS national accounts release, 27 Nov 2026",
+   "url": "https://ws.dgbas.gov.tw/001/Upload/464/relfile/10854/236907/enewstotal11511.pdf",
+   "note": "exports plus imports"
+  },
+  "energy": {
+   "v": 94.6,
+   "t": "2025",
+   "src": "Ministry of Environment, citing the Energy Administration",
+   "url": "https://energy.moenv.gov.tw/energy/global-dynamics/policies-and-trends/13125.html"
+  },
+  "rnd": {
+   "v": 4.08,
+   "t": "2024",
+   "src": "DGBAS Statistical Yearbook 2025",
+   "url": "https://ws.dgbas.gov.tw/001/Upload/466/relfile/11503/236729/yearbook2025.pdf"
+  },
+  "military": {
+   "v": 1.75,
+   "t": "2025",
+   "src": "DGBAS Statistical Yearbook 2025",
+   "url": "https://ws.dgbas.gov.tw/001/Upload/466/relfile/11503/236729/yearbook2025.pdf",
+   "note": "national defence, final accounts, over GDP; narrower than the NATO definition"
+  },
+  "gdppc": {
+   "v": 103743,
+   "t": "2026 forecast",
+   "src": "IMF forecast reported by Liberty Times",
+   "url": "https://ec.ltn.com.tw/article/breakingnews/5665240"
+  }
+ }
+}
