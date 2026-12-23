@@ -27,35 +27,75 @@ def fuel_net(fx, fm, gx, gm, gdp):
 
 
 # ---------------------------------------------------------------- where a number sits against its public yardstick
-def status(k, v):
-    """good · ok · watch · bad, or None where no public yardstick exists. The cuts are listed in the guide drawer."""
-    if v is None:
-        return None
-    cut = CUTS.get(k)
-    if not cut:
-        return None
-    for test, word in cut:
-        if test(v):
-            return word
-    return "ok"
-
-
+# Bands per measure: (from, to, word), None = open. The page tints cells, shades charts and writes its guide from this table.
 CUTS = {
-    "cpi": [(lambda v: v < 0 or v > 5, "bad"), (lambda v: v > 3 or v < 1, "watch"), (lambda v: True, "good")],
-    "debt": [(lambda v: v > 100, "bad"), (lambda v: v > 60, "watch"), (lambda v: True, "good")],
-    "budget": [(lambda v: v < -6, "bad"), (lambda v: v < -3, "watch"), (lambda v: True, "good")],
-    "drift": [(lambda v: v > 1, "bad"), (lambda v: v > 0, "watch"), (lambda v: True, "good")],
-    "room": [(lambda v: v < 0, "bad"), (lambda v: v < 1, "watch"), (lambda v: True, "good")],
-    "ca": [(lambda v: v < -4, "bad"), (lambda v: v < 0, "watch"), (lambda v: True, "good")],
-    "growth": [(lambda v: v < 0, "bad"), (lambda v: v < 1, "watch"), (lambda v: v >= 3, "good")],
-    "unemp": [(lambda v: v > 10, "bad"), (lambda v: v > 7, "watch"), (lambda v: v < 5, "good")],
-    "tfr": [(lambda v: v < 1.3, "bad"), (lambda v: v < 2.1, "watch"), (lambda v: True, "good")],
-    "age65": [(lambda v: v > 20, "bad"), (lambda v: v > 14, "watch"), (lambda v: True, "good")],
-    "fuelnet": [(lambda v: v < -3, "bad"), (lambda v: v < 0, "watch"), (lambda v: True, "good")],
-    "energy": [(lambda v: v > 80, "bad"), (lambda v: v > 40, "watch"), (lambda v: v < 0, "good")],
-    "rnd": [(lambda v: v < 1, "watch"), (lambda v: v >= 3, "good")],
-    "law": [(lambda v: v < 50, "bad"), (lambda v: v < 60, "watch"), (lambda v: v >= 75, "good")],
-    "stable": [(lambda v: v < 50, "bad"), (lambda v: v < 60, "watch"), (lambda v: v >= 75, "good")],
+    "cpi": [(None, 0, "bad"), (0, 1, "watch"), (1, 3, "good"), (3, 5, "watch"), (5, None, "bad")],
+    "debt": [(None, 60, "good"), (60, 100, "watch"), (100, None, "bad")],
+    "budget": [(None, -6, "bad"), (-6, -3, "watch"), (-3, None, "good")],
+    "drift": [(None, 0, "good"), (0, 1, "watch"), (1, None, "bad")],
+    "room": [(None, 0, "bad"), (0, 1, "watch"), (1, None, "good")],
+    "ca": [(None, -4, "bad"), (-4, 0, "watch"), (0, None, "good")],
+    "growth": [(None, 0, "bad"), (0, 1, "watch"), (1, 3, "ok"), (3, None, "good")],
+    "unemp": [(None, 5, "good"), (5, 7, "ok"), (7, 10, "watch"), (10, None, "bad")],
+    "tfr": [(None, 1.3, "bad"), (1.3, 2.1, "watch"), (2.1, None, "good")],
+    "age65": [(None, 14, "good"), (14, 20, "watch"), (20, None, "bad")],
+    "fuelnet": [(None, -3, "bad"), (-3, 0, "watch"), (0, None, "good")],
+    "energy": [(None, 0, "good"), (0, 40, "ok"), (40, 80, "watch"), (80, None, "bad")],
+    "rnd": [(None, 1, "watch"), (1, 3, "ok"), (3, None, "good")],
+    "law": [(None, 50, "bad"), (50, 60, "watch"), (60, 75, "ok"), (75, None, "good")],
+    "stable": [(None, 50, "bad"), (50, 60, "watch"), (60, 75, "ok"), (75, None, "good")],
+}
+BEST_FIRST = ("good", "ok", "watch", "bad")
+
+
+def status(k, v):
+    """good · ok · watch · bad, or None where no public yardstick exists. On a boundary the kinder word wins."""
+    if v is None or k not in CUTS:
+        return None
+    fits = {w for lo, hi, w in CUTS[k] if (lo is None or v >= lo) and (hi is None or v <= hi)}
+    return next(w for w in BEST_FIRST if w in fits)
+
+
+# ---------------------------------------------------------------- lines crossed since the year before
+# measure · the line · what it means to have gone above it · to have dropped below it · which way is worse (1 up, -1 down) ·
+# smallest move that counts (a wobble across a line is not news)
+LINES = [
+    ("debt", 100, "Government debt passed 100% of GDP", "Government debt fell back under 100% of GDP", 1, 0.5),
+    ("debt", 60, "Government debt passed 60% of GDP", "Government debt fell back under 60% of GDP", 1, 0.5),
+    ("budget", -3, "Budget gap back inside 3% of GDP", "Budget gap widened past 3% of GDP", -1, 0.3),
+    ("ca", 0, "Now earns more abroad than it spends", "Now spends more abroad than it earns", -1, 0.3),
+    ("ca", -4, "Gap with the world back inside 4% of GDP", "Gap with the world passed 4% of GDP", -1, 0.3),
+    ("cpi", 3, "Inflation is above 3%", "Inflation is back under 3%", 1, 0.3),
+    ("cpi", 1, "Inflation is back above 1%", "Inflation is under 1%", -1, 0.3),
+    ("growth", 1, "Growth is back above 1%", "Growth has slipped under 1%", -1, 0.3),
+    ("room", 0, "Growth has overtaken borrowing costs", "Borrowing costs have overtaken growth", -1, 0.3),
+    ("tfr", 1.3, "Births back above 1.3 per woman", "Births fell under 1.3 per woman", -1, 0.01),
+    ("age65", 20, "Now super-aged: a fifth are over 65", "No longer super-aged", 1, 0.1),
+    ("age65", 14, "Now an aged society: 14% are over 65", "No longer an aged society", 1, 0.1),
+]
+
+
+def crossed(k, was, now):
+    """(line, sentence, 'worse'|'better') for the last line of measure k passed between the two readings, or None."""
+    hit = None
+    for key, line, above, below, worse, least in LINES:
+        if key != k or was is None or now is None or abs(now - was) < least or (was - line) * (now - line) >= 0:
+            continue
+        up = now > line
+        if hit is None or abs(now - line) < abs(now - hit[0]):         # two lines passed at once: the nearer one is the news
+            hit = (line, above if up else below, "worse" if (worse > 0) == up else "better")
+    return hit
+
+
+# ---------------------------------------------------------------- the count each question opens with
+# question: (measure, test, "<n> of 30 ..." wording). us = the United States' own figure where the test needs it.
+COUNTS = {
+    "income": ("catchup", lambda v, us: v > us["catchup"], "raise income per head faster than the US"),
+    "money": ("cpi", lambda v, us: v > 3, "have inflation above 3%"),
+    "state": ("budget", lambda v, us: v < -3, "run a budget gap over 3% of GDP"),
+    "world": ("ca", lambda v, us: v < 0, "spend more abroad than they earn"),
+    "people": ("tfr", lambda v, us: v < 2.1, "have too few births to hold steady"),
+    "staying": ("energy", lambda v, us: v > 50, "import over half of their energy"),
 }
 
 

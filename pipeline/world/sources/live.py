@@ -170,6 +170,21 @@ def index_pe():
     return out
 
 
+def bond_pages():
+    """Countries with a page on Bonds & Credit > Invest, and the state's rating shown there (S&P, else Fitch, else Moody's)."""
+    try:
+        m = json.load(open(os.path.join(os.path.dirname(COCKPIT), "bonds-dashboard", "web", "data", "invest", "world.json")))["markets"]
+    except (OSError, ValueError, KeyError):
+        return {}
+    out = {}
+    for c in spec.COUNTRIES:
+        row = m.get(c["iso2"])
+        if row:
+            by = next(((n, row["rating"][k]) for k, n in (("snp", "S&P"), ("fitch", "Fitch"), ("moodys", "Moody's")) if (row.get("rating") or {}).get(k)), None)
+            out[c["id"]] = {"c": c["iso2"], **({"r": by[1].get("r"), "o": by[1].get("o"), "by": by[0], "d": by[1].get("d")} if by else {})}
+    return out
+
+
 def newest(*cands):
     """The newest-dated of several [value, date] readings; earlier arguments win ties and undated ones lose to dated ones."""
     c = [x for x in cands if x and x[0] is not None]
@@ -201,7 +216,7 @@ def main():
         print("  note:", n)
     if len(now) < 25:
         sys.exit(f"only {len(now)} of {len(spec.COUNTRIES)} countries have live figures")
-    C.save_raw("live", {"now": now, "hist": hist, "pe": index_pe() or old.get("pe") or {}, "cockpit_asof": stamp, "hist_pulled_on": pulled_on},
+    C.save_raw("live", {"now": now, "hist": hist, "pe": index_pe() or old.get("pe") or {}, "bond": bond_pages() or old.get("bond") or {}, "cockpit_asof": stamp, "hist_pulled_on": pulled_on},
                sources=[{"name": "TradingView economics and government-bond series", "url": "https://www.tradingview.com/markets/world-economy/"}], notes=notes)
 
 

@@ -97,7 +97,7 @@ QUESTIONS = [
     {"k": "state", "q": "Can the state pay its way?", "s": "State", "lead": "debt", "more": ["budget", "drift", "interest"],
      "pic": ["debt", "budget"], "home": "budget"},
     {"k": "world", "q": "Does it earn its way in the world?", "s": "Trade", "lead": "ca", "more": ["trade", "fuelnet", "reserves"],
-     "pic": ["energy", "ca"], "home": "ca"},
+     "pic": ["fuelnet", "ca"], "home": "ca"},
     {"k": "people", "q": "Will there be enough workers?", "s": "People", "lead": "tfr", "more": ["age65", "support", "migr1000"],
      "pic": ["age65", "tfr"], "home": "tfr"},
     {"k": "staying", "q": "What keeps it going?", "s": "Staying power", "lead": "rnd", "more": ["law", "energy", "hitech"],
@@ -170,13 +170,15 @@ CAVEATS = {
     ("hk", "energy"): {"t": "Over 100% because ships and planes refuel here: the fuel counts as imported but not as used.", "src": "World Bank", "url": "https://data.worldbank.org/indicator/EG.IMP.CONS.ZS"},
     ("tw", "catchup"): {"t": "Whole-economy growth, because no per-head series is on file; the population is shrinking slightly, so the per-head figure would be a touch higher.",
                         "src": "TradingView economics series", "url": "https://www.tradingview.com/symbols/ECONOMICS-TWGDPYY/"},
-    ("cn", "debt"): {"t": "A wide count that adds borrowing by local-government companies. Bonds on the state's own books come to about 69% of GDP.",
+    ("cn", "debt"): {"t": "A wide count that adds borrowing by local-government companies. Bonds on the state's own books come to about {cn_debt}% of GDP.",
                      "src": "China's balance sheet on this site", "url": "#cn/balance"},
-    ("cn", "budget"): {"t": "A wider count than the headline deficit the legislature votes, which was about 4% of GDP.", "src": "China's fiscal accounts on this site", "url": "#cn/pnl"},
+    ("cn", "budget"): {"t": "A wider count than the headline deficit the legislature votes, which was about {cn_deficit}% of GDP.", "src": "China's fiscal accounts on this site", "url": "#cn/pnl"},
     ("tw", "gdppc"): {"t": "IMF forecast for 2026 as reported by the press; the World Bank does not cover Taiwan, so this is not on the same footing as the others.",
                       "src": "Liberty Times, 7 Dec 2026", "url": "https://ec.ltn.com.tw/article/breakingnews/5665240"},
 }
 # Measures a caveat takes out of the strengths / pressure lists (the number itself still shows, with its note).
 # A product of two series that are counted on different bases for this country, so it is not shown at all.
 DROP = {("ae", "fuelnet"): "the fuel share leaves out re-exports and the export total includes them"}
+# order of the "crossed a line" list: what moves markets first
+MOVE_ORDER = ["room", "budget", "debt", "ca", "cpi", "growth", "tfr", "age65"]
 MUTED = {("sg", "debt"), ("sg", "drift"), ("ie", "gdppc"), ("tw", "gdppc")}
