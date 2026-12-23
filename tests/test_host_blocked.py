@@ -195,7 +195,7 @@ class RefreshHostBlocking(unittest.TestCase):
     def test_host_blocked_fetcher_is_skipped_not_retried(self):
         p = self.run_wrapper(STUB_BLOCKED="c")
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)          # still partial: nothing is hidden
-        self.assertEqual(self.calls_made(), ["", "--country cn"])       # no retry, no rebuild
+        self.assertEqual(self.calls_made(), ["", "--country cn", "--country world"])   # no retry, no rebuild
         st = self.status()
         self.assertFalse(st["ok"])
         self.assertEqual((st["sg_skipped"], st["sg_failed"], st["cn_skipped"]), ("c", "", ""))

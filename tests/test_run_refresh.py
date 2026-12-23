@@ -100,11 +100,12 @@ class RunRefresh(unittest.TestCase):
         p = self.run_wrapper()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         calls = self.call_lines()
-        self.assertEqual(calls, ["", "--country cn"])       # SG then CN, one pass each, nothing else
+        self.assertEqual(calls, ["", "--country cn", "--country world"])       # SG, CN, then the 30 countries: one pass each, nothing else
         self.assertNotIn("--fresh", " ".join(calls))
         st = self.status()
         self.assertTrue(st["ok"])
-        self.assertEqual((st["sg_failed"], st["cn_failed"], st["sg_skipped"]), ("", "", ""))
+        self.assertEqual({k: st[k] for k in st if k.count("_")},
+                         {f"{lane}_{what}": "" for lane in ("sg", "cn", "world") for what in ("failed", "skipped", "restored")})
 
     def test_failed_fetcher_is_retried_alone_then_tabs_rebuilt(self):
         p = self.run_wrapper(STUB_FAIL="b", STUB_FAIL_TIMES="1")
@@ -113,7 +114,7 @@ class RunRefresh(unittest.TestCase):
         self.assertIn("--only b --fetch-only", calls)
         self.assertIn("--build-only", calls)
         self.assertLess(calls.index("--only b --fetch-only"), calls.index("--build-only"))
-        self.assertEqual(calls[-1].split()[0], "--country")  # CN still ran after SG's retry
+        self.assertEqual(calls[-2:], ["--country cn", "--country world"])  # the other lanes still ran after SG's retry
         self.assertTrue(self.status()["ok"])
 
     def test_persistent_failure_sets_exit_1_and_names_the_fetcher(self):
@@ -133,7 +134,7 @@ class RunRefresh(unittest.TestCase):
     def test_no_cooldown_means_the_data_gov_sg_fetchers_run_with_everything_else(self):
         p = self.run_wrapper(NT_DGS_BLOCKED="auto")                  # the real client reads its (absent) state file
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertEqual(self.call_lines(), ["", "--country cn"])    # one full pass: nothing skipped
+        self.assertEqual(self.call_lines(), ["", "--country cn", "--country world"])    # one full pass: nothing skipped
         self.assertEqual(self.status()["sg_skipped"], "")
 
     def test_an_active_cooldown_skips_exactly_the_data_gov_sg_fetchers(self):
@@ -151,7 +152,7 @@ class RunRefresh(unittest.TestCase):
         self.write_cooldown(-5)
         p = self.run_wrapper(NT_DGS_BLOCKED="auto")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertEqual(self.call_lines(), ["", "--country cn"])
+        self.assertEqual(self.call_lines(), ["", "--country cn", "--country world"])
 
     def test_a_stop_in_the_middle_of_the_pass_is_skipped_not_retried(self):
         p = self.run_wrapper(NT_DGS_BLOCKED="auto", STUB_FAIL="a", STUB_TRIP_FILE=self.state_file)
@@ -248,7 +249,7 @@ class RunRefresh(unittest.TestCase):
         raw = self.make_raw()
         p = self.run_wrapper(STUB_RAW=raw, STUB_RAW_BAD_TIMES="0")   # every write is 5200 bytes, up from 5000
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertEqual(self.call_lines(), ["", "--country cn"])
+        self.assertEqual(self.call_lines(), ["", "--country cn", "--country world"])
 
     def test_dropped_block_with_small_byte_change_is_caught_by_the_value_count(self):
         d = os.path.join(self.d, "data", "raw")
@@ -280,7 +281,7 @@ class RunRefresh(unittest.TestCase):
     def test_reachable_network_lets_the_refresh_run(self):
         p = self.run_wrapper(NT_SKIP_NET_CHECK="0", NT_CURL="/usr/bin/true")      # curl gets an answer
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertEqual(self.call_lines(), ["", "--country cn"])
+        self.assertEqual(self.call_lines(), ["", "--country cn", "--country world"])
 
     def test_second_refresh_is_refused_while_one_runs(self):
         lock = os.path.join(self.d, "logs", ".refresh.lock")
@@ -311,6 +312,14 @@ class RunRefresh(unittest.TestCase):
         calls = self.call_lines()
         self.assertEqual(len(calls), 1)
         self.assertTrue(calls[0].startswith("--country cn"))
+
+    def test_single_lane_world(self):
+        p = self.run_wrapper("--lane", "world")
+        self.assertEqual((p.returncode, self.call_lines()), (0, ["--country world"]), p.stdout + p.stderr)
+
+    def test_unknown_lane_is_refused(self):
+        self.assertEqual(self.run_wrapper("--lane", "xx").returncode, 64)
+        self.assertEqual(self.call_lines(), [])
 
 
 class RawGuard(unittest.TestCase):

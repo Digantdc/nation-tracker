@@ -1,8 +1,9 @@
 #!/bin/zsh
-# Nation Tracker — weekly refresh: Singapore, then China. Run by the scheduler (README step 7); safe by hand.
+# Nation Tracker — weekly refresh: Singapore, China, then the 30-country lane (last: its topic cards are cut from the other two
+# lanes' pages). Run by the scheduler (README step 7); safe by hand.
 # NEVER passes --fresh.
-#   ./run_refresh.sh                   refresh SG then CN, retry failed fetchers once, rebuild, write a status file
-#   ./run_refresh.sh --lane sg|cn      one lane only
+#   ./run_refresh.sh                       refresh every lane, retry failed fetchers once, rebuild, write a status file
+#   ./run_refresh.sh --lane sg|cn|world    one lane only
 #   ./run_refresh.sh --dry-run         print the plan, run nothing
 # Exit status: 0 = every stage ok · 1 = partial (a fetcher or builder still failing after the retry pass, a raw file
 # restored, or fetchers skipped because their host is blocking us; every tab keeps its last good data) · 2 = already running ·
@@ -41,12 +42,12 @@ LEAF_PCT="${NT_LEAF_PCT:-97}"
 SOFT_PCT="${NT_SOFT_PCT:-99.8}"
 CURL="${NT_CURL:-/usr/bin/curl}"
 UA='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36'
-LANES=(sg cn); DRY=0
+LANES=(sg cn world); DRY=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run) DRY=1; shift;;
-    --lane) [[ "${2:-}" == sg || "${2:-}" == cn ]] || { echo "--lane takes sg or cn"; exit 64; }; LANES=("$2"); shift 2;;
-    *) echo "usage: run_refresh.sh [--dry-run] [--lane sg|cn]"; exit 64;;
+    --lane) [[ "${2:-}" == (sg|cn|world) ]] || { echo "--lane takes sg, cn or world"; exit 64; }; LANES=("$2"); shift 2;;
+    *) echo "usage: run_refresh.sh [--dry-run] [--lane sg|cn|world]"; exit 64;;
   esac
 done
 mkdir -p "$DIR/logs"
@@ -55,7 +56,7 @@ stamp() { date '+%Y-%m-%d %H:%M:%S'; }
 
 if [[ $DRY -eq 1 ]]; then
   for lane in "${LANES[@]}"; do
-    a=(); [[ "$lane" == "cn" ]] && a=(--country cn)
+    a=(); [[ "$lane" != "sg" ]] && a=(--country "$lane")
     note=""; [[ "$lane" == "sg" ]] && note="   (while the data.gov.sg download client is in a cool-down after a 429 or bot challenge, the fetchers that need it are skipped and the rest run one by one)"
     echo "[$lane] ${RUN_ALL:t} ${a[*]}${note}"
     echo "[$lane] then: raw files below ${SHRINK_PCT}% of their old size (or ${LEAF_PCT}% of their old values) count as failed; if any fetcher FAILed: wait ${RETRY_WAIT}s, ${RUN_ALL:t} ${a[*]} --only <name> --fetch-only (each); still-thin raw files are restored; ${RUN_ALL:t} ${a[*]} --build-only"
@@ -108,7 +109,7 @@ net_ok() {        # any HTTP answer (even a 403) from one of two hosts means the
   return 1
 }
 # --- raw-file guard -------------------------------------------------------------------------------------------
-raw_dir() { [[ "$1" == "cn" ]] && print -r -- "$DIR/data/cn/raw" || print -r -- "$DIR/data/raw"; }
+raw_dir() { [[ "$1" == "sg" ]] && print -r -- "$DIR/data/raw" || print -r -- "$DIR/data/$1/raw"; }
 snap_raw() {      # clone the lane's raw JSON files (top level only); APFS clones are instant and free
   local d s; d="$(raw_dir "$1")"; s="$TMP/$1.raw0"; mkdir -p "$s"
   cp -c "$d"/*.json "$s"/ 2>/dev/null || cp "$d"/*.json "$s"/ 2>/dev/null
@@ -123,15 +124,15 @@ shrunk_slugs() {  # shrunk_slugs <lane> [soft]: raw files thinner than their pre
   return 0
 }
 fetcher_for() {   # fetcher_for <lane> <raw slug>: the longest fetcher name that is a prefix of the slug
-  local sd best="" f b; sd="$DIR/pipeline/sources"; [[ "$1" == "cn" ]] && sd="$DIR/pipeline/cn/sources"
+  local sd best="" f b; sd="$DIR/pipeline/sources"; [[ "$1" != "sg" ]] && sd="$DIR/pipeline/$1/sources"
   for f in "$sd"/*.py(N); do b="${f:t:r}"; [[ "$2" == "$b"* && ${#b} -gt ${#best} ]] && best="$b"; done
   print -r -- "$best"
 }
 
-refresh_lane() {   # refresh_lane <sg|cn>  -> sets FAILED_<lane>, SKIPPED_<lane>, RESTORED_<lane> (space-separated names)
+refresh_lane() {   # refresh_lane <sg|cn|world>  -> sets FAILED_<lane>, SKIPPED_<lane>, RESTORED_<lane> (space-separated names)
   local lane="$1" out="$TMP/$1.out" rc=0 n f b s clash
   local -a args skipped src_fail bld_fail still thin restored
-  args=(); [[ "$lane" == "cn" ]] && args=(--country cn)
+  args=(); [[ "$lane" != "sg" ]] && args=(--country "$lane")
   skipped=(); still=(); restored=(); : > "$out"
   snap_raw "$lane"
   if [[ "$lane" == "sg" ]] && dgs_blocked; then
@@ -224,13 +225,16 @@ if ! net_ok; then
   printf '{"started":"%s","finished":"%s","ok":false,"error":"network unreachable"}\n' "$T0" "$(stamp)" > "$STATUS"
   exit 3
 fi
-FAILED_sg=""; FAILED_cn=""; SKIPPED_sg=""; SKIPPED_cn=""; RESTORED_sg=""; RESTORED_cn=""
-for lane in "${LANES[@]}"; do refresh_lane "$lane"; done      # a failed SG lane never stops CN
-FAILED_sg="$(trim "$FAILED_sg")"; FAILED_cn="$(trim "$FAILED_cn")"
-SKIPPED_sg="$(trim "$SKIPPED_sg")"; SKIPPED_cn="$(trim "$SKIPPED_cn")"
-RESTORED_sg="$(trim "$RESTORED_sg")"; RESTORED_cn="$(trim "$RESTORED_cn")"
-OK=true; [[ -n "$FAILED_sg$FAILED_cn$SKIPPED_sg$SKIPPED_cn$RESTORED_sg$RESTORED_cn" ]] && OK=false
-printf '{"started":"%s","finished":"%s","ok":%s,"sg_failed":"%s","cn_failed":"%s","sg_skipped":"%s","cn_skipped":"%s","sg_restored":"%s","cn_restored":"%s"}\n' \
-  "$T0" "$(stamp)" "$OK" "$FAILED_sg" "$FAILED_cn" "$SKIPPED_sg" "$SKIPPED_cn" "$RESTORED_sg" "$RESTORED_cn" > "$STATUS"
-echo; echo "[$(stamp)] REFRESH $([[ "$OK" == true ]] && echo OK || echo PARTIAL) — failed: sg [$FAILED_sg] cn [$FAILED_cn] · skipped (host blocking): sg [$SKIPPED_sg] cn [$SKIPPED_cn] · raw restored: sg [$RESTORED_sg] cn [$RESTORED_cn] · status file logs/refresh_last.json"
+for lane in "${LANES[@]}"; do refresh_lane "$lane"; done      # a failed SG lane never stops the next one
+OK=true; json=""; say=""
+for what in FAILED SKIPPED RESTORED; do                       # one status key per lane: sg_failed, cn_failed, world_failed, ...
+  case $what in FAILED) say+=" · failed:";; SKIPPED) say+=" · skipped (host blocking):";; RESTORED) say+=" · raw restored:";; esac
+  for lane in sg cn world; do
+    v="${what}_${lane}"; v="$(trim "${(P)v:-}")"
+    [[ -n "$v" ]] && OK=false
+    json+=",\"${lane}_${(L)what}\":\"$v\""; say+=" $lane [$v]"
+  done
+done
+printf '{"started":"%s","finished":"%s","ok":%s%s}\n' "$T0" "$(stamp)" "$OK" "$json" > "$STATUS"
+echo; echo "[$(stamp)] REFRESH $([[ "$OK" == true ]] && echo OK || echo PARTIAL)$say · status file logs/refresh_last.json"
 [[ "$OK" == true ]]

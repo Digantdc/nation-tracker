@@ -14,6 +14,8 @@ import json, os, time, hashlib, csv, io, re, sys, datetime as _dt
 from typing import Any, Iterable
 import urllib.request, urllib.parse, urllib.error
 import ssl
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import wb360                                                          # noqa: E402
 try:                                   # macOS python.org builds ship no system CA chain
     import certifi
     SSL_CTX = ssl.create_default_context(cafile=certifi.where())
@@ -87,6 +89,14 @@ def fetch(url: str, *, headers: dict | None = None, body: bytes | None = None,
     if ttl and os.path.exists(cp) and os.path.getsize(cp) and (time.time() - os.path.getmtime(cp)) < ttl:
         with open(cp, "rb") as f:
             return f.read()
+    if body is None and wb360.asks(url):                          # the older World Bank address hangs: ask Data360 first
+        try:
+            data = wb360.answer(url, lambda u: json.loads(fetch(u, ttl=ttl, retries=retries, timeout=timeout, verbose=verbose)))
+            if data:
+                return data
+        except Exception as e:                                    # noqa: BLE001
+            print(f"  Data360 could not answer ({str(e)[:90]}); trying the older address", file=sys.stderr)
+        retries, timeout = 1, min(timeout, 20)
     hdrs = {"User-Agent": UA, "Accept": "*/*"}
     if headers:
         hdrs.update(headers)
