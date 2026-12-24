@@ -2,8 +2,8 @@
    picking, camera modes, search, clock, status, quality profiles, the hash deep-link API and the coverage board.
    Modules live in one file each (see config.js); every module hook runs inside try/catch with a per-module error counter,
    so a failing module can never take the page down. */
-import cfg, { DEV } from "./config.js?v=2";
-import { throttle, debounce, esc, clamp, deg, rad, offsetM, bearing, fmtNum } from "./util.js?v=2";
+import cfg, { DEV } from "./config.js?v=3";
+import { throttle, debounce, esc, clamp, deg, rad, offsetM, bearing, fmtNum } from "./util.js?v=3";
 
 const C = window.Cesium;
 const $ = s => document.querySelector(s);
@@ -637,7 +637,8 @@ T.camera = {
 const ssc = () => scene.screenSpaceCameraController;
 function leaveMode(m) {
   if (m === "underground") {
-    T.state.underground = false; scene.globe.translucency.enabled = false; scene.globe.translucency.frontFaceAlpha = 1; ssc().enableCollisionDetection = true;
+    T.state.underground = false; scene.globe.translucency.enabled = false; scene.globe.translucency.frontFaceAlpha = 1; scene.globe.translucency.backFaceAlpha = 1; ssc().enableCollisionDetection = true;
+    T.modules.get("buildings")?.setXray?.(false);
     const c = T.geo.cameraCarto(), g = T.geo.groundHeight(c.lon, c.lat); if (c.height - g < 2) camera.setView({ destination: C.Cartesian3.fromDegrees(c.lon, c.lat, g + 40), orientation: { heading: camera.heading, pitch: rad(-25), roll: 0 } });
     T.status.set("depth", ""); T.emit("underground", false);
   }
@@ -657,8 +658,12 @@ function enterMode(m, prev) {
   }
   else if (m === "fly") { ssc().enableInputs = false; ui.hint("Fly: W A S D move · R/F up/down · shift ×5 · drag to look"); }
   else if (m === "underground") {
-    T.state.underground = true; ssc().enableCollisionDetection = false; scene.globe.translucency.enabled = true; scene.globe.translucency.frontFaceAlpha = 1;
-    ui.hint("Underground: wheel / F to descend (to −80 m) · drag to turn · the surface fades near the ground"); T.emit("underground", true);
+    T.state.underground = true; ssc().enableCollisionDetection = false; scene.globe.translucency.enabled = true;
+    const ug = cfg.underground || {}, bandNow = lastCam?.band || (T.camera.info().height >= 12000 ? "island" : "district");
+    scene.globe.translucency.frontFaceAlpha = ug.xray?.[bandNow] ?? 0.3; scene.globe.translucency.backFaceAlpha = 0.6;
+    T.modules.get("buildings")?.setXray?.(true);
+    if (bandNow === "island" && ug.overview) camera.flyTo({ destination: C.Cartesian3.fromDegrees(ug.overview.lon, ug.overview.lat, ug.overview.height), orientation: { heading: rad(ug.overview.heading || 0), pitch: rad(ug.overview.pitch ?? -50), roll: 0 }, duration: 2.2 });
+    ui.hint("Underground x-ray: the surface is see-through · tunnels drawn at depth · wheel / F to dive below ground (to −80 m) · click a tunnel for depth and source"); T.emit("underground", true);
   }
   else if (m === "drive") { ssc().enableInputs = false; try { driveFn(T); } catch (e) { console.error("[twin] drive", e); ui.toast("Drive failed to start"); } ui.hint("Drive: riding a simulated vehicle · 1 returns to orbit"); }
 }
@@ -763,7 +768,8 @@ function stepUnderground() {
   if (!T.state.underground) return;
   const c = T.geo.cameraCarto(); const ground = T.geo.groundHeight(c.lon, c.lat);
   const tr = scene.globe.translucency; const near = c.height - ground < cfg.underground.nearGround;
-  tr.frontFaceAlpha = near ? cfg.underground.frontFaceAlpha : 1; tr.backFaceAlpha = near ? 0.6 : 1;
+  const xray = cfg.underground.xray?.[lastCam?.band || "district"] ?? 0.3;
+  tr.frontFaceAlpha = near ? cfg.underground.frontFaceAlpha : xray; tr.backFaceAlpha = 0.6;
   const floor = ground + cfg.underground.minHeight;
   if (c.height < floor) camera.setView({ destination: C.Cartesian3.fromDegrees(c.lon, c.lat, floor), orientation: { heading: camera.heading, pitch: camera.pitch, roll: 0 } });
   const depth = ground - c.height; T.status.set("depth", depth > 0.5 ? `depth ${depth.toFixed(1)} m` : (near ? "surface" : ""));

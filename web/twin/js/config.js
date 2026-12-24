@@ -9,7 +9,7 @@ export const DEV = q.get("dev") === "1";
 const CESIUM_VERSION = "1.148";
 
 export default {
-  version: 2,
+  version: 3,
   grid: { lon0: 103.55, lat0: 1.10, cell: 0.02, txMax: 27, tyMax: 19 },
   tileRadius: 2,              // grid cells streamed around the camera footprint (eye-level views) — overridden by the quality profile
   tileRadiusByHeight: [[3000, 2], [10000, 3], [Infinity, 4]],   // [maxCameraHeightM, radius]: wider ring from higher up (quality "high")
@@ -36,7 +36,7 @@ export default {
      tickEvery = per-band frame skipping for per-frame modules (dt is accumulated, so the simulation keeps its pace). */
   lod: { streetH: 2500, islandH: 12000,
     gate: { utilities: "district", utilities_water: "district", utilities_pipelines: "district", aero_ports: "district", nature: "district",
-            roads: "district", underground: "district", underground_rail: "district", signs: "street" },
+            roads: "street", signs: "street" },   // underground + underground_tools draw at every band (cheap; the x-ray view needs them from the island)
     lazy: ["utilities", "aero_ports", "nature", "roads", "signs"],
     tickEvery: { island: { trains: 3, vehicles: 2, flights: 2 }, district: { trains: 2 } } },
   perfGuard: { fps: 20, seconds: 10, repeatAfterS: 180 },   // fps below `fps` for `seconds` → hint "try quality: low" (at most once per repeatAfterS)
@@ -52,7 +52,7 @@ export default {
 
   /* One file per layer module (§4). Missing files are tolerated: main.js logs console.info and moves on. */
   modules: ["./buildings.js", "./areas.js", "./rail.js", "./roads.js", "./underground.js", "./utilities.js", "./nature.js",
-            "./pois.js", "./aero_ports.js", "./live.js", "./flights.js", "./vehicles.js", "./trains.js", "./signs.js"],
+            "./pois.js", "./aero_ports.js", "./live.js", "./flights.js", "./vehicles.js", "./trains.js", "./signs.js", "./underground_tools.js"],
   groups: ["City", "Transport", "Underground", "Utilities", "Nature", "Places", "Live", "Sim"],
 
   /* Orbit default: the whole island from the south, city centre ahead. */
@@ -94,7 +94,11 @@ export default {
   speeds: [1, 10, 60, 600],
   walk: { eye: 1.7, speed: 1.5, run: 4, minEye: 1.2, maxEye: 3.0, lookSensitivity: 0.0028 },
   fly: { speed: 20, boost: 5 },
-  underground: { minHeight: -80, frontFaceAlpha: 0.35, nearGround: 30 },
+  /* Underground mode = x-ray: the globe is see-through from above (xray alpha per camera band), buildings are ghosted (buildingAlpha),
+     the surface fades further (frontFaceAlpha) once the camera is within nearGround metres of the ground or below it; entered from the
+     island view the camera first flies to `overview` (city centre, every CBD line in one picture). */
+  underground: { minHeight: -80, frontFaceAlpha: 0.35, nearGround: 30, xray: { island: 0.4, district: 0.3, street: 0.22 }, buildingAlpha: 0.16,
+                 overview: { lon: 103.852, lat: 1.262, height: 5200, heading: 0, pitch: -50 } },
   live: { statusEvery: 30 },
 
   /* Coverage board ("What's in this twin"): manifests read for data dates, plus the honest list of what is NOT here yet. */

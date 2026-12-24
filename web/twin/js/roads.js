@@ -2,8 +2,8 @@
    width/colour by class, tunnels (tn=1) at depth (underground/road_tunnels.json by way id, else layer×−10), bridges at +6 m.
    OFF by default in orbit (the basemap already draws roads) and AUTO-ON in underground mode. Name labels within 600 m.
    "Traffic density" sub-toggle colours ways by the simulated load from vehicles.js (TWIN "sim:load", SIM). */
-import cfg from "./config.js?v=1";
-import { esc, distM, title, LRU } from "./util.js?v=1";
+import cfg from "./config.js?v=3";
+import { esc, distM, title, LRU } from "./util.js?v=3";
 
 const C = window.Cesium;
 const DEFAULT_SPEED = { motorway: 90, motorway_link: 60, trunk: 70, trunk_link: 50, primary: 60, secondary: 50, tertiary: 50, residential: 40, service: 20, living_street: 30, unclassified: 50, busway: 50 };

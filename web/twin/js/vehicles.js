@@ -3,7 +3,7 @@
    at 10 Hz; this thread extrapolates positions (p + v·dt in ECEF) and moves PointPrimitives (far) / Billboard sprites (near).
    Pick → card with Ride along · Track · Stop; TWIN.sim.registerDrive makes the core's Drive button ride a vehicle.
    Emits TWIN "sim:load" {wayId: vehiclesNow} and "sim:flow" {wayId: vehiclesPerMin} every 5 s for roads.js. */
-import { esc, deg, clamp } from "./util.js?v=1";
+import { esc, deg, clamp } from "./util.js?v=3";
 
 const C = window.Cesium;
 const STRIDE = 10;
@@ -56,7 +56,7 @@ const tintOf = (v, kind) => {
 
 /* ---------- worker ---------- */
 function startWorker() {
-  worker = new Worker(new URL("./sim_worker.js?v=1", import.meta.url));
+  worker = new Worker(new URL("./sim_worker.js?v=3", import.meta.url));
   worker.onmessage = ev => {
     const m = ev.data;
     if (m.type === "ready") { ready = true; info = m; graphBytes = m.bytes; N = m.n; buildPrimitives(); if (m.reloaded) T.ui.toast("Traffic sim: road graph reloaded"); console.info("[twin] vehicles worker ready", m.n, "vehicles ·", m.component, "nodes in the largest component"); }

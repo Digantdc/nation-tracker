@@ -8,8 +8,8 @@
      API is licensed under the CC-BY-SA 3.0 and GFDL licenses" → one interactive request per card: OK, attributed in the strip.
    · MediaWiki action API (geosearch, wbgetentities), origin=* CORS, "Set an informative User-Agent string" → Api-User-Agent header set.
    · Wikidata: "All that data is licensed CC0" (wikidata.org/wiki/Wikidata:Data_access) → OK. */
-import cfg from "./config.js?v=2";
-import { esc, fmtNum, title, ringCentroid, distM, offsetM, bearing, deg, pointInRing } from "./util.js?v=2";
+import cfg from "./config.js?v=3";
+import { esc, fmtNum, title, ringCentroid, distM, offsetM, bearing, deg, pointInRing } from "./util.js?v=3";
 
 const C = window.Cesium;
 const WP_SUMMARY = "https://en.wikipedia.org/api/rest_v1/page/summary/";
@@ -24,6 +24,7 @@ let queue = [], inflight = 0, visible = true, lastCam = null, pendingSelect = nu
 let hover = null, selected = null;   // { attr, prev }
 const histCache = new Map(), colorCache = new Map();
 let neighboursOn = false; try { neighboursOn = localStorage.getItem("sgtwin-bld-neighbours") === "1"; } catch {}
+let xray = false;             // Underground mode: ghosted translucent buildings (cfg.underground.buildingAlpha) so tunnels show through the city
 
 const colorOf = b => {
   const hex = cfg.classColors[b.c] || cfg.classColors.other;
@@ -61,7 +62,8 @@ function instanceFor(b, o, key, alpha) {
     hierarchy = new C.PolygonHierarchy(C.Cartesian3.fromDegreesArray(outer), holes);
   } catch { return null; }
   const id = { module: "buildings", key: b.i, tile: key, tip: b.n || b.a || label(b), nb: alpha < 1 || undefined };
-  const color = alpha < 1 ? colorOf(b).withAlpha(alpha) : colorOf(b);
+  const a = alpha < 1 ? alpha : (xray ? (cfg.underground?.buildingAlpha ?? 0.16) : 1);
+  const color = a < 1 ? colorOf(b).withAlpha(a) : colorOf(b);
   const inst = new C.GeometryInstance({
     geometry: new C.PolygonGeometry({ polygonHierarchy: hierarchy, height: mh > 0 ? z + mh : base, extrudedHeight: z + h, vertexFormat: C.PerInstanceColorAppearance.VERTEX_FORMAT }),
     attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(color) }, id });
@@ -85,7 +87,7 @@ function buildTile(key, doc) {
   }
   let primitive = null;
   if (instances.length) {
-    primitive = new C.Primitive({ geometryInstances: instances, appearance: new C.PerInstanceColorAppearance({ translucent: false, closed: true }),
+    primitive = new C.Primitive({ geometryInstances: instances, appearance: new C.PerInstanceColorAppearance({ translucent: xray, closed: true }),
       asynchronous: true, allowPicking: true, releaseGeometryInstances: true, show: visible });
     prims.add(primitive);
   }
@@ -358,6 +360,7 @@ const mod = {
     lastCam = cam; if (!visible || !index) return;
     const p = prof();
     curLod = (cam.band === "island" || cam.height >= (p.islandHeight ?? 12000)) ? 2 : cam.height >= (p.lodHeight ?? 6000) ? 1 : 0;   // 2 = island, 1 = district, 0 = full
+    if (xray && cam.band !== "street" && cam.height >= 2500) curLod = 2;   // x-ray (Underground mode): ghosted buildings are context only — towers, big footprints, named
     const list = cam.island && Array.isArray(cam.tilesAll) ? cam.tilesAll : cam.tiles;
     const want = list.filter(k => index.tiles[k]).slice(0, p.maxTilesInView ?? cfg.maxTilesLoaded);
     const wantSet = new Set(want);
@@ -385,6 +388,8 @@ const mod = {
     out.sort((a, b) => a.score - b.score); return out.slice(0, 10);
   },
   featureAt, nearestOpen, findFeature, setNeighbours,
+  /* Underground x-ray: rebuild the loaded tiles ghosted (or solid again). Called by main.js on entering / leaving Underground mode. */
+  setXray(on) { on = !!on; if (on === xray) return; xray = on; for (const k of [...tiles.keys()]) unload(k); if (lastCam && visible) mod.onCamera(lastCam); },
   hasTile: (lon, lat) => tiles.has(T.geo.tileKey(lon, lat)),     // true once the footprints around lon/lat are loaded (featureAt is only meaningful then)
   stats() {
     const c = counts();

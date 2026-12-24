@@ -6,9 +6,9 @@
    E2; until they exist the module falls back to the same official geometry in ../geo/mrt_lines.geojson, mrt_stations.geojson,
    mrt_future.geojson (depth −20 m default, APPROX) and underground/stations_depth.json (lane R2). Exits come from
    stations.json or, in fallback, OSM subway_entrance nodes in rail/osm_rail.json (loaded on the first station card). */
-import cfg from "./config.js?v=1";
-import { esc, fmtNum, distM, bearing, offsetM, ringCentroid, bboxOf, title } from "./util.js?v=1";
-import * as K from "./icons.js?v=1";
+import cfg from "./config.js?v=3";
+import { esc, fmtNum, distM, bearing, offsetM, ringCentroid, bboxOf, title } from "./util.js?v=3";
+import * as K from "./icons.js?v=3";
 
 const C = window.Cesium;
 const DEPTH_DEFAULT = -20, STN_H = 8, TUBE_R = 3, LABEL_FAR = 22000, TUBE_NEAR = 3000;

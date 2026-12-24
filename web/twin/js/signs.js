@@ -6,9 +6,9 @@
    (f) zebra / marked pedestrian crossings (roads/crossings.json) as striped ground patches.
    Everything is pooled around the camera: only what is within a few hundred metres exists as a billboard. Official tiles
    are written by lane E2 while this runs — their presence is re-checked every 60 s (official_manifest.json + index.json). */
-import cfg from "./config.js?v=1";
-import { esc, fmtNum, title, bearing, offsetM } from "./util.js?v=1";
-import { bladeSign, exitBoard, trafficSignFace, signBack, signalHead, pedSignalHead, lampPost, spriteCacheSize } from "./sign_canvas.js?v=1";
+import cfg from "./config.js?v=3";
+import { esc, fmtNum, title, bearing, offsetM } from "./util.js?v=3";
+import { bladeSign, exitBoard, trafficSignFace, signBack, signalHead, pedSignalHead, lampPost, spriteCacheSize } from "./sign_canvas.js?v=3";
 
 const C = window.Cesium;
 let T, scene, labelsOn = true, lastCam = null, night = false, officialTimer = null;

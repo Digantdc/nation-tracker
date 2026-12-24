@@ -5,8 +5,8 @@
    Follow / Stop. Neither ADS-B aggregator sends CORS headers, so there is no browser fallback: without the daemon the
    row says "no feed". Terms (docs/twin/SOURCES_TWIN.md §1 rows 3a/3b): adsb.fi "personal, non-commercial use only"
    — fits localhost; re-read before any public publish. adsb.lol: ODbL. */
-import cfg from "./config.js?v=1";
-import { esc, fmtNum, offsetM } from "./util.js?v=1";
+import cfg from "./config.js?v=3";
+import { esc, fmtNum, offsetM } from "./util.js?v=3";
 
 const C = window.Cesium;
 const EVERY_S = 10, STALE_S = 3 * EVERY_S, DR_CAP_S = 30, LABEL_KM = 45;
