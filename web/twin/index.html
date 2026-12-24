@@ -8,7 +8,7 @@
 (()=>{try{const t=localStorage.getItem("sgnt-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}})();
 window.CESIUM_BASE_URL="https://cesium.com/downloads/cesiumjs/releases/1.148/Build/Cesium/";</script>
 <link rel="stylesheet" href="https://cesium.com/downloads/cesiumjs/releases/1.148/Build/Cesium/Widgets/widgets.css">
-<link rel="stylesheet" href="./twin.css?v=1">
+<link rel="stylesheet" href="./twin.css?v=2">
 <script src="https://cesium.com/downloads/cesiumjs/releases/1.148/Build/Cesium/Cesium.js"></script>
 </head>
 <body>
@@ -33,6 +33,8 @@ window.CESIUM_BASE_URL="https://cesium.com/downloads/cesiumjs/releases/1.148/Bui
     <button class="tw-ib mono" id="speed" title="Clock speed: 1× · 10× · 60× · 600×">1×</button>
     <button class="tw-ib" id="sun" title="Sun lighting from the scene clock (off = fixed studio light)">☀</button>
   </div>
+  <select class="tw-sel tw-q" id="quality" aria-label="Render quality" title="Render quality: tile ring, anti-aliasing, terrain detail (persisted)"></select>
+  <button class="tw-ib tw-covbtn" id="coverageBtn" title="Every layer with its source badges and live counts, plus what is not in this twin yet (i)">What's in this twin</button>
   <button class="tw-ib" id="theme" title="Light / dark (shared with the Nation Tracker)">◐</button>
   <button class="tw-ib" id="helpBtn" title="Keyboard help (?)">?</button>
 </header>
@@ -58,6 +60,8 @@ window.CESIUM_BASE_URL="https://cesium.com/downloads/cesiumjs/releases/1.148/Bui
 <div class="tw-tip" id="tooltip" role="tooltip"></div>
 <div class="tw-toast" id="toast" role="status"></div>
 
+<div class="tw-cov" id="coverage" role="dialog" aria-label="What's in this twin"><div class="box" id="coverageBox"></div></div>
+
 <div class="tw-help" id="help">
   <div class="box">
     <button class="tw-ib close" id="helpClose" title="Close">✕</button>
@@ -75,6 +79,9 @@ window.CESIUM_BASE_URL="https://cesium.com/downloads/cesiumjs/releases/1.148/Bui
       <tr><td><kbd>/</kbd></td><td>Search buildings and places</td></tr>
       <tr><td><kbd>space</kbd></td><td>Pause / play the scene clock · <kbd>.</kbd> cycles the clock speed</td></tr>
       <tr><td><kbd>L</kbd></td><td>Toggle the layer panel · <kbd>esc</kbd> closes cards and this help</td></tr>
+      <tr><td><kbd>i</kbd></td><td>“What's in this twin”: every layer, its badges and live counts, data dates, and the honest list of what is not here yet</td></tr>
+      <tr><td>Quality</td><td>Header selector: <b>Low</b> = small tile ring, no anti-aliasing, coarser terrain · <b>Medium</b> · <b>High</b> = the island view streams every Singapore tile. A hint appears when the frame rate stays under 20 fps for 10 s.</td></tr>
+      <tr><td>Deep links</td><td>The URL hash follows you: <code>#vp=mbs</code> (viewpoint) · <code>#mode=walk</code> · <code>#at=lon,lat,height,heading,pitch</code> · <code>#layers=buildings,rail</code> · <code>#quality=low</code>, joined with <code>&amp;</code>. Copy the address bar to share a view.</td></tr>
       <tr><td><kbd>?</kbd></td><td>This help</td></tr>
     </table>
     <h3>Honesty</h3>
@@ -82,5 +89,5 @@ window.CESIUM_BASE_URL="https://cesium.com/downloads/cesiumjs/releases/1.148/Bui
   </div>
 </div>
 
-<script type="module" src="./js/main.js?v=1"></script>
+<script type="module" src="./js/main.js?v=2"></script>
 </body></html>

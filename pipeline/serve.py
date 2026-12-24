@@ -8,6 +8,7 @@ WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 
 
 
 class H(SimpleHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"   # keep-alive: the 3D twin fetches hundreds of tiles; one connection per file was resetting sockets
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
@@ -17,6 +18,8 @@ class H(SimpleHTTPRequestHandler):
             super().log_message(fmt, *a)
 
 
+ThreadingHTTPServer.request_queue_size = 128   # accept backlog (stdlib default 5) — bursts of tile requests were refused with connection resets
+ThreadingHTTPServer.daemon_threads = True
 srv = ThreadingHTTPServer(("127.0.0.1", PORT), functools.partial(H, directory=WEB))
 print(f"Serving {WEB} on http://localhost:{PORT}", flush=True)
 srv.serve_forever()

@@ -1,19 +1,45 @@
 /* Singapore twin — configuration (lane V1 owns this file). CONTRACT.md §2 grid, §4 module list.
    Paths are relative to web/twin/ ; data/ is a symlink to ../../data/twin. */
 const q = new URLSearchParams(location.search);
+/* ?dev=1 only adds console detail and a "dev" tag in the header — it never changes which data is loaded. */
 export const DEV = q.get("dev") === "1";
 
+/* One Cesium release for the whole page: index.html's two <link>/<script> tags and CESIUM_BASE_URL carry the same string.
+   1.148 is live and verified (curl HEAD 200 on Cesium.js + widgets.css, 2026-12-24). Change it HERE and in index.html together. */
 const CESIUM_VERSION = "1.148";
 
 export default {
-  version: 1,
+  version: 2,
   grid: { lon0: 103.55, lat0: 1.10, cell: 0.02, txMax: 27, tyMax: 19 },
-  tileRadius: 2,              // grid cells streamed around the camera footprint (eye-level views)
-  tileRadiusByHeight: [[3000, 2], [10000, 3], [Infinity, 4]],   // [maxCameraHeightM, radius]: wider ring from higher up
+  tileRadius: 2,              // grid cells streamed around the camera footprint (eye-level views) — overridden by the quality profile
+  tileRadiusByHeight: [[3000, 2], [10000, 3], [Infinity, 4]],   // [maxCameraHeightM, radius]: wider ring from higher up (quality "high")
   unloadMargin: 2,            // unload tiles beyond radius + margin
   maxConcurrentFetch: 4,          // the local python server resets sockets beyond a handful of parallel requests
-  maxTilesLoaded: 100,
+  maxTilesLoaded: 100,        // overridden by the quality profile
   cameraEventHz: 4,
+
+  /* Render-quality profiles (TWIN.state.quality, persisted as localStorage "sgtwin-quality"; header selector; event "quality").
+     tileRadiusByHeight = ring streamed around the camera at eye level; above islandHeight the ring is replaced by every grid
+     cell the view rectangle touches (nearest first) capped at maxTilesInView, so the island view at "high" streams all of
+     Singapore. lodHeight = camera height above which buildings.js skips unnamed buildings under lodMinH metres. */
+  quality: {
+    low:    { label: "Low",    resolutionScale: 0.7,  msaa: 1, fxaa: false, sse: 4,   tileRadiusByHeight: [[3000, 1], [10000, 2], [Infinity, 2]], maxTilesLoaded: 320, maxTilesInView: 320, islandHeight: 12000, lodHeight: 4000, lodMinH: 12, islandMinH: 30, islandMinExt: 80, fogDensity: 0.00018 },
+    medium: { label: "Medium", resolutionScale: 0.85, msaa: 2, fxaa: true,  sse: 2.5, tileRadiusByHeight: [[3000, 2], [10000, 3], [Infinity, 3]], maxTilesLoaded: 320, maxTilesInView: 320, islandHeight: 12000, lodHeight: 6000, lodMinH: 10, islandMinH: 22, islandMinExt: 60, fogDensity: 0.00014 },
+    high:   { label: "High",   resolutionScale: 1.0,  msaa: 4, fxaa: true,  sse: 2,   tileRadiusByHeight: [[3000, 2], [10000, 3], [Infinity, 4]], maxTilesLoaded: 320, maxTilesInView: 320, islandHeight: 12000, lodHeight: 8000, lodMinH: 9,  islandMinH: 18, islandMinExt: 50, fogDensity: 0.00012 },
+  },
+  qualityDefault: "medium",
+  /* Camera-height level of detail (main.js applyLod; 2026-12-24 perf pass). band = street (< streetH) / district / island (>= islandHeight).
+     gate = coarsest band at which a module is drawn: gated out, it keeps the user's on/off choice and its row says "zoom in".
+     lazy = init() (and its data fetch) waits until the camera first enters an allowed band, so the island view boots with buildings,
+     areas, rail, places and the live layers only. islandMinH / islandMinExt (quality profiles) = what buildings.js still draws from
+     the island: named buildings, anything at least islandMinH m tall, or footprints at least islandMinExt m across.
+     tickEvery = per-band frame skipping for per-frame modules (dt is accumulated, so the simulation keeps its pace). */
+  lod: { streetH: 2500, islandH: 12000,
+    gate: { utilities: "district", utilities_water: "district", utilities_pipelines: "district", aero_ports: "district", nature: "district",
+            roads: "district", underground: "district", underground_rail: "district", signs: "street" },
+    lazy: ["utilities", "aero_ports", "nature", "roads", "signs"],
+    tickEvery: { island: { trains: 3, vehicles: 2, flights: 2 }, district: { trains: 2 } } },
+  perfGuard: { fps: 20, seconds: 10, repeatAfterS: 180 },   // fps below `fps` for `seconds` → hint "try quality: low" (at most once per repeatAfterS)
 
   cesium: { version: CESIUM_VERSION, base: `https://cesium.com/downloads/cesiumjs/releases/${CESIUM_VERSION}/Build/Cesium/` },
   /* OneMap raster basemap (SLA) — the same styles web/map.js uses, so the twin follows the tracker's theme. */
@@ -21,7 +47,7 @@ export default {
             url: style => `https://www.onemap.gov.sg/maps/tiles/${style}/{z}/{x}/{y}.png`,
             credit: "OneMap © Singapore Land Authority" },
 
-  paths: { bld: DEV ? "bld_dev" : "bld", roads: "roads", rail: "rail", underground: "underground", utilities: "utilities",
+  paths: { bld: "bld", roads: "roads", rail: "rail", underground: "underground", utilities: "utilities",
            nature: "nature", pois: "pois", aero: "aero", ports: "ports", live: "live", terrain: "terrain" },
 
   /* One file per layer module (§4). Missing files are tolerated: main.js logs console.info and moves on. */
@@ -32,32 +58,66 @@ export default {
   /* Orbit default: the whole island from the south, city centre ahead. */
   home: { lon: 103.84, lat: 1.15, height: 28000, heading: 0, pitch: -55 },
 
-  /* Viewpoints: height = metres above the ellipsoid (flat terrain → ground ≈ 0). stand:true = eye-level views. */
+  /* Viewpoints: height = metres above the ellipsoid (flat terrain). agl = metres above the TERRAIN at lon/lat — used instead of
+     height whenever data/twin/terrain is loaded (so the eye stays 1.7 m above a roof or a summit whatever the DEM says there).
+     stand:true = eye-level views (free camera, drag to look). */
   viewpoints: [
     /* SkyPark deck = OSM roof of the three towers (193 m); the eye stands 1.7 m above it at the deck's bay-side edge */
-    { id: "mbs",      label: "MBS SkyPark → skyline",  lon: 103.86042, lat: 1.28358, height: 196.5, heading: 285, pitch: -5, stand: true,
+    { id: "mbs",      label: "MBS SkyPark → skyline",  lon: 103.86042, lat: 1.28358, height: 196.5, agl: 196.5, heading: 285, pitch: -5, stand: true,
       note: "Standing on the SkyPark, 195 m up: Marina Bay and the CBD skyline ahead, the sea and Sentosa to the left." },
-    { id: "mbs_sea",  label: "MBS SkyPark → sea",      lon: 103.86015, lat: 1.28240, height: 196.5, heading: 160, pitch: -6, stand: true,
+    { id: "mbs_sea",  label: "MBS SkyPark → sea",      lon: 103.86015, lat: 1.28240, height: 196.5, agl: 196.5, heading: 160, pitch: -6, stand: true,
       note: "South end of the deck, facing the Singapore Strait anchorage and Marina Barrage." },
-    { id: "merlion",  label: "Merlion",                lon: 103.8545, lat: 1.2868, height: 8,   heading: 112, pitch: -3,  stand: true },
-    { id: "changi",   label: "Changi control tower",   lon: 103.9915, lat: 1.3644, height: 85,  heading: 35,  pitch: -18, stand: true },
+    { id: "merlion",  label: "Merlion",                lon: 103.8545, lat: 1.2868, height: 8,   agl: 8,   heading: 112, pitch: -3,  stand: true },
+    { id: "changi",   label: "Changi control tower",   lon: 103.9915, lat: 1.3644, height: 85,  agl: 85,  heading: 35,  pitch: -18, stand: true },
+    { id: "changi_02l", label: "Changi runway 02L threshold", lon: 103.97746, lat: 1.34895, height: 3, agl: 3, heading: 23, pitch: -2, stand: true,
+      note: "Eye level at the 02L threshold — the runway, taxiways and aprons are OpenStreetMap geometry." },
     { id: "tuas",     label: "Tuas Port",              lon: 103.6263, lat: 1.2446, height: 420, heading: 200, pitch: -32 },
+    { id: "tuas_gantry", label: "Tuas Port gantry",    lon: 103.61303, lat: 1.24502, height: 55, agl: 55, heading: 337, pitch: -15, stand: true,
+      note: "55 m up a quay crane (schematic model) at Tuas Port, looking back along the berths." },
     { id: "jurong",   label: "Jurong Island",          lon: 103.7000, lat: 1.2667, height: 900, heading: 180, pitch: -38 },
-    { id: "bktimah",  label: "Bukit Timah summit",     lon: 103.7763, lat: 1.3547, height: 170, heading: 135, pitch: -8,  stand: true,
-      note: "Summit 164 m: with flat terrain the eye hovers at the true summit height." },
+    { id: "bktimah",  label: "Bukit Timah summit",     lon: 103.7763, lat: 1.3547, height: 170, agl: 6, heading: 135, pitch: -8,  stand: true,
+      note: "Summit 164 m. The DEM is a surface model (canopy reads ~15 m high), so the eye stands a little above the trees." },
     { id: "causeway", label: "Woodlands Causeway",     lon: 103.7692, lat: 1.4480, height: 180, heading: 350, pitch: -22 },
     { id: "sentosa",  label: "Sentosa",                lon: 103.8303, lat: 1.2494, height: 450, heading: 20,  pitch: -32 },
     { id: "ubin",     label: "Pulau Ubin",             lon: 103.9620, lat: 1.4120, height: 600, heading: 90,  pitch: -36 },
-    { id: "barrage",  label: "Marina Barrage",         lon: 103.8710, lat: 1.2805, height: 60,  heading: 300, pitch: -10, stand: true },
+    { id: "barrage",  label: "Marina Barrage",         lon: 103.8710, lat: 1.2805, height: 60,  agl: 60,  heading: 300, pitch: -10, stand: true },
     { id: "punggol",  label: "Punggol",                lon: 103.9020, lat: 1.4050, height: 550, heading: 0,   pitch: -40 },
     { id: "orchard",  label: "Orchard",                lon: 103.8318, lat: 1.3040, height: 260, heading: 90,  pitch: -34 },
   ],
+  /* Where a hash #mode=… lands when the URL carries no #at / #vp (Raffles Place: the densest underground junction). */
+  modeDefaults: {
+    walk:        { lon: 103.85145, lat: 1.28395, heading: 330, pitch: -2 },
+    underground: { lon: 103.85145, lat: 1.28395, height: -28, heading: 300, pitch: -8 },
+    fly:         { lon: 103.8530, lat: 1.2790, height: 260, heading: 320, pitch: -14 },
+  },
 
   speeds: [1, 10, 60, 600],
   walk: { eye: 1.7, speed: 1.5, run: 4, minEye: 1.2, maxEye: 3.0, lookSensitivity: 0.0028 },
   fly: { speed: 20, boost: 5 },
   underground: { minHeight: -80, frontFaceAlpha: 0.35, nearGround: 30 },
   live: { statusEvery: 30 },
+
+  /* Coverage board ("What's in this twin"): manifests read for data dates, plus the honest list of what is NOT here yet. */
+  coverage: {
+    manifests: { osm: "manifest.json", official: "official_manifest.json", live: "live/status.json", terrain: "terrain/terrain.json" },
+    notYet: [
+      { what: "Ships (AIS)",                         why: "needs an aisstream.io key (owner action; free)",                              phase: 2 },
+      { what: "Buses (routes, arrivals → simulated buses)", why: "needs an LTA DataMall key (owner action; free)",                    phase: 2 },
+      { what: "Real-time traffic speeds / incidents", why: "needs an LTA DataMall key; the traffic shown today is simulated (SIM)",    phase: 2 },
+      { what: "Real train positions",                why: "not published by SMRT / SBS Transit — trains here are simulated (SIM)",     phase: null },
+      { what: "Underground pipe networks (PUB water + sewer, SP Group cables, City Energy gas)", why: "not published; only published tunnels are drawn, schematic (APPROX)", phase: 3 },
+      { what: "NParks Trees.SG (every street tree)", why: "terms require NParks consent for bulk use; OSM tree sample + Heritage Trees only", phase: null },
+      { what: "Building textures / roof shapes / real 3D Tiles", why: "phase 2 (client-side extrusion today: flat roofs, class colours)", phase: 2 },
+      { what: "Bare-earth terrain",                  why: "the DEM is an SRTM surface model (canopy and tall-building clusters read high); own terrain in phase 2", phase: 2 },
+      { what: "Public site /nation/twin/",           why: "localhost-first; publishes only on the owner's word (phase 4)",             phase: 4 },
+    ],
+    phases: [
+      ["1", "Cesium page; OSM buildings (clickable, Wikipedia history), roads + graph, official rail with depths, tunnels, utilities, parks + trees, POIs, airports + ports, live taxis / cameras / weather / flights, simulated traffic + trains (SIM), walk / drive / fly / underground, viewpoints, search", "in progress"],
+      ["2", "LTA DataMall (live speed bands drive the sim, incidents, buses, train alerts); AIS ships; own terrain; 3D Tiles with LOD; textures", "planned"],
+      ["3", "History depth: NHB / URA conservation, HDB BTO timelines, Wikipedia per planning area, street-name origins; utility corridors from public EIA / URA documents; CRL / JRL / TEL5 construction sites", "planned"],
+      ["4", "Publish to /nation/twin/ (static mirror + Worker for live proxies), performance pass (LOD, workers), mobile", "planned"],
+    ],
+  },
 
   /* Building classes (§3.1 c) → muted palette. */
   classColors: {
@@ -71,6 +131,7 @@ export default {
     retail: "Retail", hotel: "Hotel", industrial: "Industrial", warehouse: "Warehouse", civic: "Civic / government", education: "Education",
     health: "Health", religious: "Religious", transport: "Transport", military: "Military", utility: "Utility", parking: "Car park", other: "Other",
   },
+  neighbourAlpha: 0.35,       // JB / Batam buildings (tile flag x:1) when the "Neighbouring JB / Batam" sub-row is on
 
   /* Master Plan land-use palette — identical to web/map.js so the two maps read alike. */
   landUse: { "RESIDENTIAL": "#f0a832", "COMMERCIAL": "#ef3340", "COMMERCIAL & RESIDENTIAL": "#f0716f",
