@@ -160,7 +160,7 @@
     var u = m[3].toLowerCase(), unit = u === 'trillion' ? 'tn' : u === 'billion' || u === 'bn' ? 'b' : u;
     return { sym: m[1], unit: unit, x: num(m[2]) * SCALE[u], asof: '', d: dp(m[2]) };
   }
-  function isHome() { return /^#(?:[a-z]{2}\/)?home$/.test(tab()) || !location.hash; }
+  function isHome() { return /^#[a-z]{2}\/sources$/.test(tab()); }      // the older home pages, since 2026-12-24
 
   IG.pass('nation-home', '#main > .kpis + h2', function (h2) {
     if (!isHome()) return true;

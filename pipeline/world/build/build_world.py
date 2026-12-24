@@ -161,7 +161,7 @@ def main():
             "st": {k: s for k in spec.METRICS if k in x and (s := rules.status(k, x[k]))},
             "rk": {k: r[cid] for k, r in rk.items() if cid in r},
             "note": {k: v for (i, k), v in notes.items() if i == cid}, "pe": live.get("pe", {}).get(cid),
-            "bond": live.get("bond", {}).get(cid)})
+            "bond": live.get("bond", {}).get(cid), "mute": [k for i, k in spec.MUTED if i == cid]})
     counts = {q: {"k": k, "n": sum(1 for m in val.values() if m.get(k) and test(m[k][0], us)), "of": sum(1 for m in val.values() if m.get(k)), "t": t}
               for q, (k, test, t) in rules.COUNTS.items()}
     headline = (f"{counts['people']['n']} of {len(rows)} countries have too few births to hold steady, {counts['state']['n']} run a budget gap over 3% of GDP, "
@@ -169,7 +169,7 @@ def main():
     moves.sort(key=lambda r: (r["side"] != "worse", spec.MOVE_ORDER.index(r["k"]), -abs(r["to"] - r["was"])))
     doc = {
         "meta": {"generated": C.now_sgt(), "n": len(rows), "headline": headline, "live_asof": C.load_raw("live")["_meta"]["retrieved"][:16],
-                 "cuts": rules.CUTS, "kinds": [{"k": k, "t": t, "why": w} for k, t, w, _ in rules.TYPES],
+                 "cuts": rules.CUTS, "lines": [{"k": r[0], "v": r[1], "worse": r[4]} for r in rules.LINES], "kinds": [{"k": k, "t": t, "why": w} for k, t, w, _ in rules.TYPES],
                  "sources": C.raw_sources("wdi", "live") + [{"name": d["src"], "url": d["url"]} for d in {v["src"]: v for v in tw["data"].values()}.values()]},
         "questions": [{**q, "count": counts[q["k"]]} for q in spec.QUESTIONS], "moves": moves, "metrics": {k: {**v, "n": len(rk[k])} for k, v in spec.METRICS.items()}, "countries": rows}
     write("world.json", doc)

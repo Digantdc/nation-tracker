@@ -1,18 +1,18 @@
-/* app.js — tab router + generic block renderer.
-   Every tab JSON follows the envelope in SPEC.md §7 and describes its own layout in `blocks`,
-   so adding a tab means writing a builder, not touching this file. */
+/* app.js — router + generic block renderer.
+   Two halves since 2026-12-24. The light front (all countries, one country, compare, topic cards) is world.js. The older pages on
+   Singapore and China are drawn here: every tab JSON follows the envelope in SPEC.md §7 and describes its own layout in `blocks`,
+   so adding a page means writing a builder and a card (pipeline/world/build/zz_build_chapters.py), not touching this file. */
 import { lineChart, barChart, waterfall, donut, rankBars, spark, fmt, pal, themeChanged, scatterChart } from "./charts.js?v=45";
+import * as world from "./world.js?v=1";
 
 /* ---------------------------------------------------------------- countries
-   One shell, several countries. Each country has its own data tree, tab list, map module and
-   currency. Singapore keeps the original paths; others live under data/<cc>/. Tab lists for
+   The two countries with older, deeper pages. Each has its own data tree, page list, map module and
+   currency. Singapore keeps the original paths; others live under data/<cc>/. Page lists for
    non-Singapore countries come from data/<cc>/_tabs.json, written by that country's home builder,
-   so adding a tab there still means writing a builder, not touching this file. */
+   so adding a page there still means writing a builder, not touching this file. */
 const COUNTRIES = {
-  sg: { name: "Singapore", flag: "🇸🇬", base: "data/", currency: "S$", map: "./map.js?v=45",
-        tagline: "the Republic, read as a company", tabs: null },
-  cn: { name: "China", flag: "🇨🇳", base: "data/cn/", currency: "CN¥", map: "./map_cn.js?v=45",
-        tagline: "the People's Republic, read as a company", tabs: null },
+  sg: { name: "Singapore", flag: "🇸🇬", base: "data/", currency: "S$", map: "./map.js?v=45", tabs: null },
+  cn: { name: "China", flag: "🇨🇳", base: "data/cn/", currency: "CN¥", map: "./map_cn.js?v=45", tabs: null },
 };
 let country = "sg";
 const cur = () => COUNTRIES[country].currency;
@@ -46,7 +46,9 @@ COUNTRIES.sg.tabs = TABS_SG;
 let TABS = TABS_SG;
 
 const cache = new Map();
-let current = null;
+let current = null;                   // the older page on screen, or null while the light front is up
+let front = null;                     // the light address on screen, or null while an older page is up
+const redraw = () => { if (current) show(current); else if (front != null) showFront(front); };
 
 /* ---------------------------------------------------------------- theme */
 const THEMES = ["auto", "light", "dark"];
@@ -67,7 +69,7 @@ function applyTheme(t) {
 function cycleTheme() {
   const next = THEMES[(THEMES.indexOf(readTheme()) + 1) % THEMES.length];
   applyTheme(next);
-  if (current) { cache.delete("__none__"); show(current); }   // redraw charts + map in the new palette
+  if (current) redraw();              // older charts + map carry their colours in the drawing; the light front follows the CSS
 }
 
 async function load(id, cc = country) {
@@ -256,8 +258,34 @@ function kpiHTML(items) {
   }).join("")}</div>`;
 }
 
+/* An older page opens on its verdict, its numbers and its first section. The other sections are one line each and are drawn when
+   opened: the longest page held 27 charts, and most visits are for one of them. */
+const openAll = v => { try { if (v === undefined) return localStorage.getItem("sgnt-sections") === "all"; localStorage.setItem("sgnt-sections", v ? "all" : "first"); } catch { /* private window */ } return false; };
+const countOf = list => { const n = list.filter(b => b.type !== "table" && !["verdict", "kpis", "html"].includes(b.type)).length, t = list.filter(b => b.type === "table").length;
+  return [n && `${n} chart${n > 1 ? "s" : ""}`, t && `${t} table${t > 1 ? "s" : ""}`].filter(Boolean).join(" · ") || "notes"; };
+function section(host, b, list, open, draw) {
+  const h = document.createElement("h2"), body = document.createElement("div"); h.className = "sec"; body.className = "w-body"; body.hidden = !open;
+  h.innerHTML = `<button type="button" class="w-fold" aria-expanded="${open}" data-n="${countOf(list)}"><span class="car" aria-hidden="true">${open ? "▾" : "▸"}</span> ${esc(b.title)}</button>`;
+  host.append(h, body);
+  let drawn = false;
+  const set = on => {
+    body.hidden = !on; h.firstChild.setAttribute("aria-expanded", on); h.querySelector(".car").textContent = on ? "▾" : "▸";
+    if (on && !drawn) { drawn = true; if (b.note) { const p = document.createElement("div"); p.className = "sub"; p.innerHTML = b.note; body.appendChild(p); } draw(body, list); wireSorting(body); }
+  };
+  if (open) set(true);
+  h.firstChild.addEventListener("click", () => set(body.hidden));
+  h._set = set;
+}
+
 function renderBlocks(host, doc) {
   host.innerHTML = "";
+  const top = document.createElement("div"); top.className = "w-crumb"; host.appendChild(top);
+  world.crumbs(top, country, current).then(() => {
+    const folds = [...host.querySelectorAll("h2.sec")].filter(h => h._set); if (folds.length < 2) return;
+    const b = document.createElement("button"), say = () => { b.textContent = openAll() ? "Fold sections" : `Open all ${folds.length} sections`; };
+    b.type = "button"; b.className = "chip"; b.style.marginLeft = "auto"; say(); top.appendChild(b);
+    b.addEventListener("click", () => { openAll(!openAll()); folds.forEach((h, i) => h._set(openAll() || i === 0)); say(); });
+  }).catch(() => { top.remove(); });                     // the trail is a help, never a reason to lose the page
   const blocks = doc.blocks || [];
   // a cross-section's own year may run ahead of the statistics (FY2026 budget, 2025 population),
   // so fall back to the latest year the basis tables all cover
@@ -279,12 +307,14 @@ function renderBlocks(host, doc) {
     host.appendChild(bar);
   }
   if (!blocks.length) { host.innerHTML = `<div class="err">No blocks in this dataset yet — run its builder.</div>`; return; }
+  const cut = blocks.map((b, i) => b.type === "section" ? i : -1).filter(i => i >= 0);
+  drawBlocks(host, blocks.slice(0, cut[0] ?? blocks.length));
+  cut.forEach((at, n) => section(host, blocks[at], blocks.slice(at + 1, cut[n + 1] ?? blocks.length), n === 0 || openAll(), drawBlocks));
+
+  function drawBlocks(host, list) {
   let grid = null;
   const flush = () => { grid = null; };
-
-  for (const b of blocks) {
-    if (b.type === "section") { flush(); const h = document.createElement("h2"); h.className = "sec"; h.textContent = b.title; host.appendChild(h);
-      if (b.note) { const p = document.createElement("div"); p.className = "sub"; p.innerHTML = b.note; host.appendChild(p); } continue; }
+  for (const b of list) {
     if (b.type === "verdict") { flush(); const d = document.createElement("div"); d.className = "verdict";
       d.innerHTML = `<h1>${esc(b.title)}</h1><p>${b.text}</p>`; host.appendChild(d); continue; }
     if (b.type === "kpis") { flush();
@@ -362,6 +392,7 @@ function renderBlocks(host, doc) {
              : notRestated ? `<span class="dim">Not shown ${BASES[picked].short}: this series is a money level (a price, income or per-unit value), not a national aggregate${mode === "real" ? " — it is deflated only" : ""}.</span>` : "";
     if (b.foot || bn) card.insertAdjacentHTML("beforeend", `<div class="src">${b.foot || ""}${b.foot && bn ? " " : ""}${bn}</div>`);
   }
+  }
   // provenance
   const m = doc.meta || {};
   if (m.sources?.length || m.notes?.length) {
@@ -372,7 +403,6 @@ function renderBlocks(host, doc) {
       (m.generated ? ` <span class="dim">· built ${esc(String(m.generated).slice(0, 16).replace("T", " "))} SGT</span>` : "") + `</div>`;
     host.appendChild(d);
   }
-  wireSorting(host);
 }
 
 function pickFmt(unit) {
@@ -407,19 +437,64 @@ function wireSorting(host) {
   });
 }
 
-/* ------------------------------------------------------------ routing */
-const hashFor = id => "#" + (country === "sg" ? id : `${country}/${id}`);
+/* ------------------------------------------------------------ routing
+   #all[/question][/view] · #c/<country>[/topic] · #compare/a,b,c        the light front (world.js)
+   #pnl · #cn/pnl · #map                                                 older pages, addresses unchanged
+   #sg/sources · #cn/sources                                             the older home pages: sources and known gaps
+   nothing · #home                                                       all countries */
+const hashFor = id => "#" + (id === "home" ? `${country}/sources` : country === "sg" ? id : `${country}/${id}`);
+const hashText = () => { const h = location.hash.slice(1); try { return decodeURIComponent(h); } catch { return h; } };
 function parseHash() {
-  const h = location.hash.slice(1);
-  const m = h.match(/^([a-z]{2})\/(.*)$/);
-  if (m && COUNTRIES[m[1]]) return { cc: m[1], id: m[2] || "home" };
-  // also accept ?c=cn#tab, the form people type when they know the tab but not the route
-  let q = null;
+  const h = hashText(), m = h.match(/^([a-z]{2})\/(.*)$/);
+  let q = null;                       // also accept ?c=cn#tab, the form people type when they know the page but not the route
   try { q = new URLSearchParams(location.search).get("c"); } catch { /* no search */ }
-  if (q && COUNTRIES[q]) return { cc: q, id: h || "home" };
-  return { cc: "sg", id: h || "home" };
+  if (world.LITE.test(h)) return { light: h || (q ? `c/${q}` : "all") };
+  const [cc, id] = m && COUNTRIES[m[1]] ? [m[1], m[2]] : [COUNTRIES[q] ? q : "sg", h];
+  return { cc, id: id === "sources" ? "home" : id };
+}
+async function route() {
+  const { light, cc, id } = parseHash();
+  if (light != null) return showFront(light);
+  if (!(await tabsFor(cc)).some(t => t.id === id)) return showFront("all");          // an address nobody knows
+  if (cc !== country || current == null || !BASIS) await switchCountry(cc, id); else if (id !== current) await show(id);
+}
+
+/* the header around a page: tabs, picker, title, badge */
+const NAV = [["all", "All countries"], ["compare", "Compare"], ["c/sg", "Singapore", "🇸🇬"], ["c/cn", "China", "🇨🇳"]];
+function frame({ title, id = "", nav, badge }) {
+  document.title = `Nation Tracker — ${title}`;
+  const flag = id && document.querySelector(`#countrySel option[value="${id}"]`)?.dataset.flag;
+  const tabs = id && !NAV.some(t => t[0] === "c/" + id) ? [...NAV, ["c/" + id, title, flag || ""]] : NAV;
+  const n = document.getElementById("nav");
+  n.innerHTML = tabs.map(([h, t, f]) => `<button type="button" data-go="#${h}" class="${h === nav ? "on" : ""}">${f ? `<span class="fl">${f}</span>` : ""}${esc(t)}</button>`).join("");
+  n.dispatchEvent(new Event("scroll"));
+  const cs = document.getElementById("countrySel"); if (cs) cs.value = id;
+  const fb = document.getElementById("freshBadge"); if (fb && badge) { fb.textContent = badge; fb.className = "badge ok"; }
+}
+let asof = "";
+async function showFront(h) {
+  if (current === "map") destroyLiveMap();
+  current = null; front = h;
+  const main = document.getElementById("main");
+  try { const p = await world.show(main, h); if (p) frame({ ...p, badge: asof }); }
+  catch (e) { main.innerHTML = `<div class="err">Could not read the country files (${esc(e.message)}). Reload to try again.</div>`; }
+}
+
+/* the map engine weighs more than the rest of the site together, so it loads when a map opens and not before
+   (deck.gl, 1.2 MB, loaded on every page until 2026-12-24 although no map used it: gone) */
+const CDN = "https://unpkg.com/";
+let engines = null;
+function mapEngines() {
+  if (window.maplibregl) return Promise.resolve();
+  const script = src => new Promise((ok, no) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => no(new Error(`${src} did not load`)); document.head.appendChild(s); });
+  if (!engines) {
+    const css = document.createElement("link"); css.rel = "stylesheet"; css.href = CDN + "maplibre-gl@4.7.1/dist/maplibre-gl.css"; document.head.prepend(css);   // before styles.css, which restyles parts of it
+    engines = script(CDN + "maplibre-gl@4.7.1/dist/maplibre-gl.js").catch(e => { engines = null; throw e; });
+  }
+  return engines;
 }
 async function mapModule() {
+  await mapEngines();
   if (!MAPS[country]) MAPS[country] = await import(COUNTRIES[country].map);
   return MAPS[country];
 }
@@ -427,21 +502,26 @@ function destroyLiveMap() { try { mapMod?.destroyMap(); } catch { /* already gon
 
 async function show(id) {
   if (current === "map" && id !== "map") destroyLiveMap();   // free the WebGL context on the way out
-  current = id;
-  document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("on", b.dataset.id === id));
-  const main = document.getElementById("main");
+  current = id; front = null;
+  const cc = country, main = document.getElementById("main"), gone = () => current !== id || country !== cc;   // the reader moved on while a file loaded
+  world.leave(main);
   main.innerHTML = `<div class="loading">Loading ${esc(id)}…</div>`;
   history.replaceState(null, "", hashFor(id));
 
-  const tab = TABS.find(t => t.id === id);
+  const tab = TABS.find(t => t.id === id), page = { title: `${COUNTRIES[cc].name}: ${id === "home" ? "sources and gaps" : tab?.label || id}`, id: cc, nav: "c/" + cc };
   if (tab?.special === "map") {
-    main.innerHTML = "";
-    try { const mod = await mapModule(); mapMod = mod; await mod.initMap(main); }
-    catch (e) { main.innerHTML = `<div class="err">map module failed: ${esc(e.message)}</div>`; }
+    frame({ ...page, badge: asof });
+    main.innerHTML = `<div class="w-crumb"></div><div id="w-map"><div class="loading">Loading the map engine…</div></div>`;
+    world.crumbs(main.firstChild, cc, id).catch(() => {});
+    const box = main.lastChild;
+    try { const mod = await mapModule(); if (gone()) return; mapMod = mod; box.innerHTML = ""; await mod.initMap(box); }
+    catch (e) { if (!gone()) box.innerHTML = `<div class="err">map module failed: ${esc(e.message)}</div>`; }
     return;
   }
 
   const doc = await load(id);
+  if (gone()) return;
+  frame({ ...page, badge: doc?.meta?.generated ? "built " + String(doc.meta.generated).slice(0, 10) : "" });
   if (!doc) {
     const c = COUNTRIES[country];
     main.innerHTML = `<div class="verdict"><h1>${esc(tab?.label || id)} — not built yet</h1>
@@ -462,28 +542,12 @@ async function tabsFor(cc) {
   return list;
 }
 
-async function switchCountry(cc, startId) {
-  if (!COUNTRIES[cc]) cc = "sg";
+async function switchCountry(cc, id) {
   if (current === "map") destroyLiveMap();
   country = cc;
-  const c = COUNTRIES[cc];
   document.documentElement.dataset.country = cc;
-  document.title = `Nation Tracker — ${c.name}`;
-  const tg = document.getElementById("tagline"); if (tg) tg.textContent = c.tagline;
-  const cs = document.getElementById("countrySel"); if (cs && cs.value !== cc) cs.value = cc;
   TABS = await tabsFor(cc);
-  const nav = document.getElementById("nav");
-  nav.innerHTML = TABS.map(t => `<button data-id="${t.id}">${t.label}</button>`).join("");
-  nav.dispatchEvent(new Event("scroll"));
   BASIS = await load("_basis");
-  const home = await load("home");
-  const fb = document.getElementById("freshBadge"), sb = document.getElementById("srcBadge");
-  if (home?.meta) {
-    fb.textContent = "built " + String(home.meta.generated || "").slice(0, 10);
-    fb.className = "badge ok";
-    sb.textContent = home.meta.stats || "";
-  } else { fb.textContent = "pipeline not run"; fb.className = "badge warn"; sb.textContent = ""; }
-  const id = startId && TABS.some(t => t.id === startId) ? startId : "home";
   current = null;
   await show(id);
 }
@@ -493,28 +557,29 @@ async function boot() {
   document.getElementById("themeBtn")?.addEventListener("click", cycleTheme);
   // follow the OS while in auto
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-    if (readTheme() === "auto") { themeChanged(); if (current) show(current); }
+    if (readTheme() === "auto") { themeChanged(); if (current) redraw(); }
   });
   // a skin (skins.js, the button beside the theme button) re-tints the page: redraw as a theme switch does
-  window.addEventListener("dash-skin-change", () => { themeChanged(); if (current) show(current); });
+  window.addEventListener("dash-skin-change", () => { themeChanged(); if (current) redraw(); });
 
   const nav = document.getElementById("nav");
-  nav.addEventListener("click", e => { const b = e.target.closest("button"); if (b) show(b.dataset.id); });
+  nav.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; if (location.hash === b.dataset.go) route(); else location.hash = b.dataset.go; });
+  // the sticky table headings sit right under the page header, whatever its height
+  const bar = document.querySelector("header"), measure = () => document.documentElement.style.setProperty("--hh", bar.offsetHeight + "px");
+  if (bar) { measure(); new ResizeObserver(measure).observe(bar); }
   const cs = document.getElementById("countrySel");
-  if (cs) {
-    cs.innerHTML = Object.entries(COUNTRIES).map(([k, c]) => `<option value="${k}">${c.flag} ${c.name}</option>`).join("");
-    cs.addEventListener("change", () => switchCountry(cs.value, "home"));
-  }
+  if (cs) cs.addEventListener("change", () => { location.hash = cs.value ? "#c/" + cs.value : "#all"; });
+  try {
+    const w = await world.countries();
+    asof = "figures " + new Date(w.asof).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+    if (cs) cs.innerHTML = `<option value="">All countries</option>` + w.regions.map(r => `<optgroup label="${r}">${w.list.filter(c => c.region === r).map(c => `<option value="${c.id}" data-flag="${c.flag}">${c.flag} ${esc(c.name)}</option>`).join("")}</optgroup>`).join("");
+    const sb = document.getElementById("srcBadge"); if (sb) sb.textContent = `${w.list.length} countries · ${w.measures} measures`;
+  } catch { /* the older pages still open without the country files */ }
   // fade the right edge while more tabs sit off-screen (narrow viewports)
   const navMore = () => nav.classList.toggle("more", nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 4);
   navMore(); window.addEventListener("resize", navMore); nav.addEventListener("scroll", navMore);
 
-  const { cc, id } = parseHash();
-  await switchCountry(cc, id);
+  await route();
 }
-window.addEventListener("hashchange", () => {
-  const { cc, id } = parseHash();
-  if (cc !== country) switchCountry(cc, id);
-  else if (id && id !== current) show(id);
-});
+window.addEventListener("hashchange", () => { route(); window.scrollTo(0, 0); });
 boot();
