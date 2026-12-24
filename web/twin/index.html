@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Singapore twin · Nation Tracker</title>
+<meta name="description" content="Singapore 3D digital twin: every building, rail line, tunnel, utility, park and live feed on one CesiumJS scene, above and below ground.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='16' fill='%23ef3340'/><rect y='16' width='32' height='16' fill='%23fff'/></svg>">
+<script>/* theme before first paint — the same key the Nation Tracker writes */
+(()=>{try{const t=localStorage.getItem("sgnt-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}})();
+window.CESIUM_BASE_URL="https://cesium.com/downloads/cesiumjs/releases/1.148/Build/Cesium/";</script>
+<link rel="stylesheet" href="https://cesium.com/downloads/cesiumjs/releases/1.148/Build/Cesium/Widgets/widgets.css">
+<link rel="stylesheet" href="./twin.css?v=1">
+<script src="https://cesium.com/downloads/cesiumjs/releases/1.148/Build/Cesium/Cesium.js"></script>
+</head>
+<body>
+<div id="cesiumContainer"></div>
+<div class="tw-splash" id="splash"><div>Loading the Singapore twin…</div><div class="bar"><i></i></div><small id="splashMsg">CesiumJS · OneMap basemap</small></div>
+
+<header class="tw-hdr">
+  <a class="tw-brand" href="../" title="Back to the Nation Tracker"><span class="flag"></span>Singapore twin <small id="phase">phase 1</small></a>
+  <a class="tw-back" href="../" title="Back to the Nation Tracker">← Nation Tracker</a>
+  <div class="tw-modes" id="modes" role="group" aria-label="Camera mode">
+    <button data-mode="orbit" class="on" title="Orbit the scene (1)">Orbit</button>
+    <button data-mode="walk" title="Walk at street level (2)">Walk</button>
+    <button data-mode="fly" title="Free camera (3)">Fly</button>
+    <button data-mode="underground" title="See below the surface (4)">Underground</button>
+    <button data-mode="drive" disabled title="Ride a simulated vehicle — enabled once the traffic simulation module loads">Drive</button>
+  </div>
+  <select class="tw-sel" id="viewpoints" aria-label="Viewpoints"><option value="">Viewpoints…</option></select>
+  <div class="tw-search"><input id="search" type="search" placeholder="Search a building or place…  ( / )" autocomplete="off" spellcheck="false"><div class="tw-results" id="searchResults"></div></div>
+  <div class="tw-spacer"></div>
+  <div class="tw-time" title="Scene clock (Singapore time)"><small>SGT</small><b id="timeDisplay">--:--:--</b>
+    <button class="tw-ib" id="playPause" title="Pause / play the clock (space)">❚❚</button>
+    <button class="tw-ib mono" id="speed" title="Clock speed: 1× · 10× · 60× · 600×">1×</button>
+    <button class="tw-ib" id="sun" title="Sun lighting from the scene clock (off = fixed studio light)">☀</button>
+  </div>
+  <button class="tw-ib" id="theme" title="Light / dark (shared with the Nation Tracker)">◐</button>
+  <button class="tw-ib" id="helpBtn" title="Keyboard help (?)">?</button>
+</header>
+
+<aside class="tw-layers" id="layers">
+  <header>Layers <span id="layersMeta"></span><button class="tw-ib" id="layersHide" title="Hide the layer panel">‹</button></header>
+  <div class="body" id="layerGroups"></div>
+  <div class="foot">
+    <label><input type="checkbox" id="shadows"> Shadows</label>
+    <label><input type="checkbox" id="labels" checked> Labels</label>
+    <span id="dataNote"></span>
+  </div>
+</aside>
+<button class="tw-ib tw-handle" id="layersShow" title="Show the layer panel">☰ Layers</button>
+
+<aside class="tw-card" id="card" aria-live="polite"></aside>
+
+<div class="tw-status" id="status" title="fps · basemap tiles · buildings drawn · live sources">
+  <span id="stFps">— fps</span><span id="stTiles">tiles —</span><span id="stBld">bld —</span><span id="stLive">live —</span><span id="stDepth" class="tw-depth"></span>
+</div>
+<div class="tw-help-hint" id="hint"></div>
+<footer class="tw-attrib" id="attrib"><span id="credits"></span></footer>
+<div class="tw-tip" id="tooltip" role="tooltip"></div>
+<div class="tw-toast" id="toast" role="status"></div>
+
+<div class="tw-help" id="help">
+  <div class="box">
+    <button class="tw-ib close" id="helpClose" title="Close">✕</button>
+    <h2>Singapore twin — controls</h2>
+    <h3>Modes</h3>
+    <table>
+      <tr><td><kbd>1</kbd> Orbit</td><td>Left-drag turns · right-drag / wheel zooms · middle-drag tilts. Click anything for its card; <kbd>shift</kbd>-click picks through overlapping objects.</td></tr>
+      <tr><td><kbd>2</kbd> Walk</td><td>Eye 1.7 m above ground where you were looking. <kbd>W A S D</kbd> / arrows move at 1.5 m/s, <kbd>shift</kbd> runs ×4, left-drag looks around, <kbd>Q</kbd>/<kbd>E</kbd> or wheel changes eye height (1.2–3 m). Cannot sink below ground.</td></tr>
+      <tr><td><kbd>3</kbd> Fly</td><td>Free camera: <kbd>W A S D</kbd> move 20 m/s, <kbd>R</kbd>/<kbd>F</kbd> (or <kbd>E</kbd>/<kbd>Q</kbd>) up/down, <kbd>shift</kbd> ×5, drag looks.</td></tr>
+      <tr><td><kbd>4</kbd> Underground</td><td>The surface fades to 35 % near the ground; wheel or <kbd>F</kbd> takes the camera down to −80 m. Depth shows bottom-right. Leaving restores the surface.</td></tr>
+      <tr><td>Drive</td><td>Rides a simulated vehicle; available once the traffic simulation module is loaded.</td></tr>
+    </table>
+    <h3>Everything else</h3>
+    <table>
+      <tr><td><kbd>/</kbd></td><td>Search buildings and places</td></tr>
+      <tr><td><kbd>space</kbd></td><td>Pause / play the scene clock · <kbd>.</kbd> cycles the clock speed</td></tr>
+      <tr><td><kbd>L</kbd></td><td>Toggle the layer panel · <kbd>esc</kbd> closes cards and this help</td></tr>
+      <tr><td><kbd>?</kbd></td><td>This help</td></tr>
+    </table>
+    <h3>Honesty</h3>
+    <p style="font-size:12px;line-height:1.5;margin:4px 0">Every layer carries its source: <span class="tw-b official">official</span> Singapore government data, <span class="tw-b osm">OSM</span> OpenStreetMap, <span class="tw-b live">live</span> real-time feeds, <span class="tw-b sim">sim</span> synthetic motion, <span class="tw-b approx">approx</span> hand-digitised alignments. Estimated heights say “est.”; unknown fields are left out.</p>
+  </div>
+</div>
+
+<script type="module" src="./js/main.js?v=1"></script>
+</body></html>
