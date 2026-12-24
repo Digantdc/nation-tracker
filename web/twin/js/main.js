@@ -639,12 +639,24 @@ function leaveMode(m) {
   if (m === "underground") {
     T.state.underground = false; scene.globe.translucency.enabled = false; scene.globe.translucency.frontFaceAlpha = 1; scene.globe.translucency.backFaceAlpha = 1; ssc().enableCollisionDetection = true;
     T.modules.get("buildings")?.setXray?.(false);
+    xrayRestore();
     const c = T.geo.cameraCarto(), g = T.geo.groundHeight(c.lon, c.lat); if (c.height - g < 2) camera.setView({ destination: C.Cartesian3.fromDegrees(c.lon, c.lat, g + 40), orientation: { heading: camera.heading, pitch: rad(-25), roll: 0 } });
     T.status.set("depth", ""); T.emit("underground", false);
   }
   if (m === "drive") { T.camera.follow(null); }
   ssc().enableInputs = true; keys.clear();
 }
+
+/* Underground x-ray focus: surface-only layers (cfg.underground.hideLayers) are switched off while the mode is on — not persisted —
+   and put back on leaving, so the tunnels are not read through 4,000 cars, POI chips and area labels. Switching one back on in the
+   panel during the x-ray is respected (restore only re-enables what this code hid). */
+let xrayHidden = [];
+function xrayHide() {
+  xrayHidden = [];
+  for (const id of cfg.underground?.hideLayers || []) { const m = T.modules.get(id); if (m && m._on) { xrayHidden.push(id); setLayer(id, false, { persist: false }); } }
+  if (xrayHidden.length) ui.toast(`X-ray: ${xrayHidden.length} surface layers hidden — switch any back on in the panel`);
+}
+function xrayRestore() { for (const id of xrayHidden) { const m = T.modules.get(id); if (m && !m._on) setLayer(id, true, { persist: false }); } xrayHidden = []; }
 function enterMode(m, prev) {
   if (m === "orbit") { ssc().enableCollisionDetection = true; ui.hint("Orbit: drag to turn · wheel to zoom · click for details"); }
   else if (m === "walk") {
@@ -662,6 +674,7 @@ function enterMode(m, prev) {
     const ug = cfg.underground || {}, bandNow = lastCam?.band || (T.camera.info().height >= 12000 ? "island" : "district");
     scene.globe.translucency.frontFaceAlpha = ug.xray?.[bandNow] ?? 0.3; scene.globe.translucency.backFaceAlpha = 0.6;
     T.modules.get("buildings")?.setXray?.(true);
+    xrayHide();
     if (bandNow === "island" && ug.overview) camera.flyTo({ destination: C.Cartesian3.fromDegrees(ug.overview.lon, ug.overview.lat, ug.overview.height), orientation: { heading: rad(ug.overview.heading || 0), pitch: rad(ug.overview.pitch ?? -50), roll: 0 }, duration: 2.2 });
     ui.hint("Underground x-ray: the surface is see-through · tunnels drawn at depth · wheel / F to dive below ground (to −80 m) · click a tunnel for depth and source"); T.emit("underground", true);
   }

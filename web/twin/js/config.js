@@ -98,7 +98,8 @@ export default {
      the surface fades further (frontFaceAlpha) once the camera is within nearGround metres of the ground or below it; entered from the
      island view the camera first flies to `overview` (city centre, every CBD line in one picture). */
   underground: { minHeight: -80, frontFaceAlpha: 0.35, nearGround: 30, xray: { island: 0.4, district: 0.3, street: 0.22 }, buildingAlpha: 0.16,
-                 overview: { lon: 103.852, lat: 1.262, height: 5200, heading: 0, pitch: -50 } },
+                 overview: { lon: 103.852, lat: 1.262, height: 5200, heading: 0, pitch: -50 },
+                 hideLayers: ["pois", "live", "vehicles", "areas", "nature", "signs", "aero_ports", "flights", "utilities", "utilities_water", "utilities_pipelines", "subzones", "landuse"] },
   live: { statusEvery: 30 },
 
   /* Coverage board ("What's in this twin"): manifests read for data dates, plus the honest list of what is NOT here yet. */

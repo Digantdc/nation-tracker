@@ -6,6 +6,7 @@ Owner lane: R2. Files this lane writes (and no others):
 |---|---|
 | `data/twin/underground/known.json` | 151 hand-researched underground / utility items, array per CONTRACT §3.4 (gitignored data) |
 | `data/twin/underground/stations_depth.json` | `{station name as in data/geo/mrt_stations.geojson: {depth_m, source, note, confidence, ...}}` — 46 entries, 34 with a depth figure |
+| `data/twin/underground/depths_research.json` | R2b (2026-12-24): 41 per-line station depth rows, 19 structure depth facts, 39 published vertical relations, `source_terms` host register (gitignored data) |
 | `docs/twin/UNDERGROUND_SOURCES.md` | this register |
 
 Geometry for road tunnels and pedestrian links is lane E1's (`data/twin/underground/road_tunnels.json`, `pedestrian.json`, OpenStreetMap);
@@ -112,3 +113,38 @@ Also low: `sub_mayroad`, `sub_gambas` (shaft sites located by road name only), `
 - The official `data/geo/roads.geojson` is a sparse km-marker reconstruction (CTE has no points in either tunnel; MCE 3 points) — do not clip it for tunnel geometry; use E1's OSM file.
 - CRL under-CCNR waypoints, Johor pipeline onshore route, gas corridors, Indonesia cable landing are schematic placeholders (`approx:true`, confidence low); render them with the APPROX badge.
 - Circle Line 6 / TEL5 / DTL3e statuses say "2026" — confirm opening dates before labelling as open.
+
+## R2b depth research (2026-12-24) — source + terms register for `depths_research.json`
+
+Lane R2b added `data/twin/underground/depths_research.json` (41 per-line station depths with a `measure`, 19 structure depth facts, 39 published
+vertical orderings) without extending this register (critic finding F5). Everything below was taken as **numbers and orderings only** — no text,
+drawing or photo was copied — and `pipeline/twin/underground_compile.py` carries each row's `source` URL into `structures.json` `sources[]`
+and `crossings.json` `relations[]`, so the cards' "Notes & sources" section shows the URL as a hostname link (underground.js `sourcesHtml`,
+underground_tools.js `sourceItems`); Wikipedia rows keep the CC BY-SA 4.0 line and the attribution strip is unchanged. Terms were read on
+2026-12-24 with plain fetches (no browser); quotes are one clause each. Hosts already in the register above (Wikipedia, LTA, MOT, SP Group, SGTrains,
+BiblioAsia, NAS, Herrenknecht, Arup) keep their earlier verdicts. `source_terms` in the JSON mirrors this table for machine readers.
+
+| Host | Taken (figures only) | Terms / licence · status | Verdict · attribution on the cards | `depths_research.json` rows |
+|---|---|---|---|---|
+| landtransportguru.net (fan site) | basement-level order of platforms at 13 interchanges (B-numbers = order, never metres) | **read** — https://landtransportguru.net/terms/ : service "provided on an AS IS and AS AVAILABLE basis"; footer "Copyright © 2026 Land Transport Guru. All rights reserved."; About page: photos reproducible with credit, non-commercial | facts only (orderings), confidence capped medium as set; hostname link. Compiler: orderings only ever yield **derived** levels (`depth_source default`, `level_basis derived`), never `published` | relations rel18–rel30 (Promenade, Dhoby Ghaut ×2, Outram Park, Chinatown, Little India, Newton, Botanic Gardens, Serangoon, MacPherson, Caldecott, Bugis, Marina Bay) → 9 station boxes (default) + 36 tunnel segments cite it |
+| tucss.org.sg (Tunnelling and Underground Construction Society, Singapore; two engineer papers `hulme19_1.pdf`, `hulme19_2.pdf`) | Marina Bay TEL lower tunnel 40 m, upper 20 m; two readings off a cross-section (CCL box ≈ 2–9.6 m, NSL box ≈ 9.3–14.7 m, both **low**); six orderings (Outram Park TEL/EWL parallel 365 m, TEL/NEL; Marina Bay CCL-on-NSL, TEL under both, TEL stacked) | **read** — https://www.tucss.org.sg/terms-conditions : users may not "reproduce, duplicate, copy, sell, resell, or otherwise exploit for any commercial purposes, any portion of … the Site"; "Graphics and images on this Website are protected by copyright and may not be reproduced … without the written permission of TUCSS" | facts only; the cross-section is not copied and the two readings are badged low; hostname link. The two text figures are `depth_source published` (TEL high / medium) | stations: Marina Bay TEL −40, TEL −20, CCL −6, NSL −12; relations rel05, rel06, rel14–rel17 → 5 station boxes + 18 TEL tunnel segments cite it |
+| taylorfrancis.com (two open-access chapters, CRC Press, *Connecting Communities Through Underground Infrastructure*, 2026) | West Jurong Channel subsea tunnel reached 56 m (low; identity with the Jacobs tunnel assumed); TEL stacked bored tunnels along Tanjong Rhu Road (low) | **read** — Crossref licence records https://api.crossref.org/works/10.1201/9781042001064-17 and …-615: `http://creativecommons.org/licenses/by-nc-nd/4.0` (version of record); the site's own /terms-and-conditions is the institutional e-book licence, not relevant | OK — CC BY-NC-ND 4.0: attribution by chapter URL (shown), no derivative of the text (none made), non-commercial | structures: West Jurong Channel subsea water tunnel; relation rel39 |
+| mottmac.com (Mott MacDonald project page) | NSC 12.5 km two-level stacked tunnel; passes over the CCL at the south end of contract N101 | **read** — https://www.mottmac.com/en/about-us/governance-and-policies/legal-notices/website-terms/ : "You may view, download and print pages of the Site for your own personal, non-commercial use"; "Any other use of the Content without our prior written permission is strictly prohibited" | facts only; hostname link (the project URL answers 405 to HEAD, 200 in a browser) | structures: North-South Corridor; relation rel11 |
+| mothership.sg (news report) | TEL cut-and-cover box 3 m below ground over the KPE; 0.37–2.6 m clearance | **not read** — /terms-of-use/, /terms-and-conditions/, /about/ answer 404; the homepage is script-rendered, no terms link in its HTML (2026-12-24) | two numeric facts, attributed by article URL (same rule as the Torque/tunnelbuilder row above); re-check before any quotation | structures: TEL Tanjong Rhu to Katong Park cut-and-cover (→ 2 tunnel segments `published`, medium); relation rel08 |
+| researchgate.net (publication listing) | TEL passes 10.2 m under the live CCL, Upper Thomson → Caldecott (low) | **not read** — https://www.researchgate.net/terms-of-service answers 403 to non-browser clients (2026-12-24) | one numeric fact, attributed by listing URL (opens in a browser only); re-check before any quotation | relation rel07 (a `crossings.json` statement; sets no depth) |
+| irbnet.de (Fraunhofer IRB ICONDA database; the PDF is a CIB conference paper) | Marina Bay CST: main box 13.7 m wide, branches 8.7 × 4.8 m, minor 4 × 4 m, 3–20 m deep (low) | **read** — https://irb.fraunhofer.de/de/impressum.html (irbnet.de redirects there): "Ein Download oder Ausdruck dieser Veröffentlichungen ist ausschließlich für den persönlichen Gebrauch gestattet" (download/print for personal use only; commercial use and distribution need written permission) | facts only; PDF URL link; the low-confidence range leaves R2's depth as set (`default`) | structures: Marina Bay Common Services Tunnel |
+
+**Status 2026-12-24:** no host is pending. The finding proposed parking landtransportguru.net and tucss.org.sg as "pending" until the owner
+clears them; their terms were read instead (rows above) and judged under the same facts-only rule as the LTA, SP Group and JTC rows, so their
+figures stay live — a dry run of the recipe below (tucss parked, compiled to a scratch folder) puts Marina Bay's NSL box at −29.5 m (derived: one
+assumed 6 m level under the CCL) and the CCL box at −23.5 m (line default) against the ≈ −12 / −6 m the papers show, and the TEL box falls back
+to Wikipedia's −40 m, losing its 20 m upper level. The owner may still veto either host (one line to R2b or the main session).
+
+**Parking recipe (owner veto, no compiler change):** add the host to `source_terms.pending_hosts`; for each of its station/structure rows move
+`depth_m` → `depth_m_pending` (set `depth_m: null`); move its relation rows from `relations` to `relations_pending`; re-run
+`python3 -I pipeline/twin/underground_compile.py`. The compiler ignores rows without a numeric `depth_m` and never reads `relations_pending`, so the
+station falls back to `stations_depth.json` or the line default (`depth_source default`), and relation ids (`relNN`) renumber. A compiler-side gate
+that reads `source_terms.hosts[host].status == "pending"` directly would belong to the data lane (`underground_compile.py`, not R2's file).
+
+Still unverified from this lane: mothership.sg and researchgate.net terms (above); whether TUCSS treats numbers quoted from its hosted papers as
+"use of the Contents for any other purpose" — if the owner reads it that way, park tucss.org.sg with the recipe.
