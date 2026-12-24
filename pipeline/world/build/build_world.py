@@ -158,7 +158,7 @@ def main():
             "id": cid, "iso3": c["iso3"], "flag": c["flag"], "name": c["name"], "short": c["short"], "region": c["region"], "ccy": c["ccy"],
             "cockpit": c["cockpit"], "kind": kind, "line": rules.sentence(strong, weak), "strong": strong, "weak": weak,
             "m": {k: [rnd(v[0]), v[1]] for k, v in m.items() if v and k in SHOW},
-            "st": {k: s for k in spec.METRICS if k in x and (s := rules.status(k, x[k]))},
+            "st": {k: s for k in spec.METRICS if k in x and k not in muted and (s := rules.status(k, x[k]))},   # a muted number has a note instead of a verdict
             "rk": {k: r[cid] for k, r in rk.items() if cid in r},
             "note": {k: v for (i, k), v in notes.items() if i == cid}, "pe": live.get("pe", {}).get(cid),
             "bond": live.get("bond", {}).get(cid), "mute": [k for i, k in spec.MUTED if i == cid]})

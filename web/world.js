@@ -33,6 +33,9 @@ function txt(k, v, dp) {
   const m = K[k], s = num(k, v, dp);
   return s.replace(/^([−+]?)/, `$1${m.pre || ""}`).replace(/\+$/, "") + (k === "energy" && v > 100 ? "%+" : m.u);
 }
+/* one more decimal where rounding would hide which side of a line the number is on */
+const exact = (k, v, line) => txt(k, v, v !== line && +num(k, v).replace(/[−+,]/g, "") === Math.abs(line) ? K[k].d + 1 : undefined);
+const yard = (k, v) => txt(k, v).replace(/^\+/, "").replace(/\.0+(?!\d)/, "");             // a yardstick, without a needless ".0" or "+"
 const v0 = (c, k) => c.m[k]?.[0] ?? null;
 const vals = (k, set = W.countries) => set.map(c => v0(c, k)).filter(v => v != null).sort((a, b) => a - b);
 const mid = a => a.length ? (a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2) : null;
@@ -46,13 +49,13 @@ function dom(k, wide = 2) {
 }
 /* bands of a measure: public yardsticks where they exist, plain steps where they do not */
 const NEUTRAL = {
-  gdppc: () => { const u = v0(BY.us, "gdppc"); return [[null, u / 2, "under half the US"], [u / 2, u, "half to all of the US"], [u, null, "above the US"]]; },
+  gdppc: () => { const u = v0(BY.us, "gdppc"); return [[null, u / 2, "under half the US"], [u / 2, u, "half to all of it"], [u, null, "above the US"]]; },
   catchup: () => { const u = v0(BY.us, "catchup"); return [[null, u, "slower than the US"], [u, null, "faster than the US"]]; },
   y10: () => [[null, 2], [2, 4], [4, 6], [6, null]], real10: () => [[null, 0, "below zero"], [0, 2], [2, null]],
   trade: () => [[null, 60], [60, 120], [120, null]], migr1000: () => [[null, 0, "people leave"], [0, 5], [5, null]],
 };
 function bands(k) {
-  const edge = v => txt(k, v).replace(/^\+/, "").replace(/\.0+(?!\d)/, ""), cut = W.meta.cuts[k];
+  const edge = v => yard(k, v), cut = W.meta.cuts[k];
   const say = (lo, hi) => lo == null ? `under ${edge(hi)}` : hi == null ? `over ${edge(lo)}` : `${edge(lo).replace(/[^\d.]+$/, "")} to ${edge(hi)}`;
   return (cut || NEUTRAL[k]?.() || []).map(([lo, hi, w], i) => ({ lo, hi, st: cut ? w : "n" + i, w: cut ? WORD[w] : "", t: !cut && w ? w : say(lo, hi) }));
 }
@@ -235,7 +238,7 @@ function drawShock(box) {
 }
 
 /* lines crossed since the year before the latest reading; one more decimal where rounding would hide the crossing */
-const near = (m, v) => txt(m.k, v, +num(m.k, v).replace(/[−+,]/g, "") === Math.abs(m.line) ? K[m.k].d + 1 : undefined);
+const near = (m, v) => exact(m.k, v, m.line);
 function drawMoves(box) {
   const set = new Set(shown().map(c => c.id)), side = s => W.moves.filter(m => m.side === s && set.has(m.id));
   box.innerHTML = `<div class="w-two">${[["worse", "Crossed a line the wrong way", "bad"], ["better", "Crossed back to the right side", "good"]].map(([s, t, st]) => `<div class="card"><h3><i class="k st-${st}"></i>${t}<em>${side(s).length}</em></h3>${side(s).map(m => { const c = BY[m.id]; return `<a class="w-mv" href="#c/${m.id}" data-m="${m.id}:${m.k}"><span class="n">${flagged(c)}</span><span class="t">${esc(m.t)}</span><span class="v"><s>${esc(near(m, m.was))}</s> → <b>${esc(near(m, m.to))}</b></span></a>`; }).join("") || `<p class="w-none">None here</p>`}</div>`).join("")}</div>
@@ -248,8 +251,8 @@ function guide(on) {
   const d = document.createElement("aside"); d.className = "w-drawer"; d.setAttribute("role", "dialog"); d.setAttribute("aria-label", "Guide");
   d.innerHTML = `<div class="in"><button type="button" class="x" data-x aria-label="Close">✕</button><h2>How to read this</h2>
     <p>Six questions, the same for every country. Colour compares a number with a public yardstick, never with an opinion: <i class="k st-good"></i>healthy <i class="k st-ok"></i>fine <i class="k st-watch"></i>watch <i class="k st-bad"></i>strain. Measures with no public yardstick stay uncoloured. There is no overall score, because the six answers do not add up.</p>
-    ${W.questions.map(q => `<h3>${esc(q.q)}</h3>${Object.keys(K).filter(k => K[k].q === q.k && (K[k].why || W.meta.cuts[k])).map(k => `<div class="g"><b>${esc(K[k].l)}</b>${K[k].why ? `<p>${esc(K[k].why)}</p>` : ""}${W.meta.cuts[k] ? `<div class="w-bands sm">${bands(k).map(b => `<span class="st-${b.st}">${esc(b.t)}</span>`).join("")}</div>` : ""}${K[k].ref ? `<a href="${esc(K[k].ref.url)}" target="_blank" rel="noopener">${esc(K[k].ref.name)}</a>` : ""}</div>`).join("")}`).join("")}
-    <h3>Types of economy</h3>${W.meta.kinds.map(x => `<div class="g"><b>${esc(x.t)}</b><p>${esc(x.why)}. The first type that fits, reading down, is the one shown.</p></div>`).join("").replace(/\. The first type that fits, reading down, is the one shown\.(?=[\s\S]*The first type)/g, ".")}
+    ${W.questions.map(q => `<h3>${esc(q.q)}</h3>${Object.keys(K).filter(k => K[k].q === q.k && (K[k].why || W.meta.cuts[k])).map(k => `<div class="g"><b>${esc(K[k].l)}</b>${K[k].why ? `<p>${esc(K[k].why)}</p>` : ""}${K[k].how ? `<p class="how">${esc(K[k].how)}</p>` : ""}${W.meta.cuts[k] ? `<div class="w-bands sm">${bands(k).map(b => `<span class="st-${b.st}">${esc(b.t)}</span>`).join("")}</div>` : ""}${K[k].ref ? `<a href="${esc(K[k].ref.url)}" target="_blank" rel="noopener">${esc(K[k].ref.name)}</a>` : ""}</div>`).join("")}`).join("")}
+    <h3>Types of economy</h3><p>Reading down, the first type that fits is the one shown.</p>${W.meta.kinds.map(x => `<div class="g"><b>${esc(x.t)}</b><p>${esc(x.why)}.</p></div>`).join("")}
     <h3>Sources</h3><p>${W.meta.sources.map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a>`).join(" · ")}</p></div>`;
   document.body.appendChild(d);
   d.addEventListener("click", e => { if (e.target === d || e.target.closest("[data-x]")) guide(false); });
@@ -268,7 +271,11 @@ function middle(k) {
   return MED[k] ??= H.years.map((_, i) => { const a = IDS.map(id => hist(k, id)[i]).filter(v => v != null).sort((x, y) => x - y); return a.length >= 15 ? mid(a) : null; });
 }
 const xs = k => LIVE_K.has(k) ? [...H.years, "now"] : H.years;
-const line = (k, id) => LIVE_K.has(k) ? [...hist(k, id), v0(BY[id], k)] : hist(k, id);
+function line(k, id) {
+  const h = hist(k, id), now = v0(BY[id], k); if (LIVE_K.has(k)) return [...h, now];
+  if (now == null || h.some(v => v != null)) return h;                                    // only the latest value on file: one dot in its own year
+  const i = H.years.indexOf(/\d{4}/.exec(BY[id].m[k][1])?.[0]); return h.map((v, j) => j === (i < 0 ? h.length - 1 : i) ? now : null);
+}
 const midline = k => LIVE_K.has(k) ? [...middle(k), mid(vals(k))] : middle(k);
 
 /* ------------------------------------------------------------ ONE COUNTRY */
@@ -301,22 +308,24 @@ function wires(c) {
     const yr = String(+String(c.m[k][1] || H.years.at(-1)).slice(0, 4) - 1), was = s[H.years.indexOf(yr)] ?? null;
     out.push({ k, now, was, move, l, far: Math.abs(l.v - now) / move, past: (now - l.v) * l.worse > 0 });
   }
-  return out.sort((a, b) => a.far - b.far).slice(0, 4);
+  return out.sort((a, b) => a.far - b.far).slice(0, 6);
 }
-const reach = t => `${t.past ? "past" : "clear of"} ${txt(t.k, t.l.v).replace(/^\+/, "").replace(/\.0+(?!\d)/, "")} · ${t.far <= 1 ? "within one normal year" : t.far <= 9 ? `about ${Math.max(2, Math.round(t.far))} normal years off` : "far off"}`;
+const reach = t => `${t.past ? "past" : "clear of"} ${yard(t.k, t.l.v)} · ${t.far <= 1 ? "within one normal year" : t.far <= 9 ? `about ${Math.max(2, Math.round(t.far))} normal years off` : "far off"}`;
 
 function countryPage(main, id) {
   const c = BY[id], tw = wires(c);
   main.innerHTML = `${head(c)}
     <div class="w-tiles">${TILES.map(k => { const s = c.st[k]; return `<div class="w-tile" data-m="${id}:${k}"><span class="k">${esc(K[k].s)}${c.note[k] ? "<sup>*</sup>" : ""}</span><span class="v">${esc(txt(k, v0(c, k)))}${s ? `<i class="k st-${s}" title="${WORD[s]}"></i>` : ""}</span><span class="s" data-tick="${k}"></span><span class="q">${rankTxt(c, k) || esc(per(c.m[k]?.[1]))}</span></div>`; }).join("")}</div>
     <div class="w-three w-sides"><div class="w-col">${side(c, c.strong, "good", "What is strong")}${living(c)}</div><div class="w-col">${side(c, c.weak, "bad", "Where the pressure is")}${pushes(c)}</div>
-      <div class="w-col"><div class="card w-side w-wires"><h3>Lines it is closest to crossing</h3>${tw.map((t, i) => `<details><summary><span class="t">${esc(K[t.k].s)} <small class="${t.far <= 1 ? "near" : ""}">${esc(reach(t))}</small></span><span class="v">${esc(txt(t.k, t.now))}</span><span class="s" data-wire="${i}"></span></summary><p>A normal year moves this by ${esc(txt(t.k, t.move).replace(/^\+/, ""))} (the bar around the dot). The shaded side of the line is the strained one; the ring is the year before.</p></details>`).join("") || `<p class="w-none">Not enough history</p>`}</div>${next(c)}</div></div>
-    <div class="w-three w-six">${W.questions.map(q => { const k = q.lead, s = c.st[k]; return `<div class="card"><h3>${esc(q.q)}</h3><div class="w-lead" data-m="${id}:${k}"><b>${esc(txt(k, v0(c, k)))}</b><span>${esc(K[k].l)}</span>${s ? `<em><i class="k st-${s}"></i>${WORD[s]}</em>` : ""}</div><div class="w-plot" data-line-k="${k}"></div>
+      <div class="w-col"><div class="card w-side w-wires"><h3>Lines it is closest to crossing</h3>${tw.map((t, i) => `<details><summary><span class="t">${esc(K[t.k].s)} <small class="${t.far <= 1 ? "near" : ""}">${esc(reach(t))}</small></span><span class="v">${esc(exact(t.k, t.now, t.l.v))}</span><span class="s" data-wire="${i}"></span></summary><p>A normal year moves this by ${esc(txt(t.k, t.move).replace(/^\+/, ""))} (the bar around the dot). The shaded side of the line is the strained one; the ring is the year before.</p></details>`).join("") || `<p class="w-none">Not enough history</p>`}</div></div></div>
+    ${next(c)}
+    <div class="w-three w-six">${W.questions.map(q => { const k = q.lead, s = c.st[k]; return `<div class="card"><h3>${esc(q.q)}</h3><div class="w-lead" data-m="${id}:${k}"><b>${esc(txt(k, v0(c, k)))}</b><span>${esc(K[k].l)}</span>${s ? `<em><i class="k st-${s}"></i>${WORD[s]}</em>` : ""}</div>${c.note[k] ? `<p class="w-cap w-note">${esc(c.note[k].t)}</p>` : ""}<div class="w-plot" data-line-k="${k}"></div>
       <div class="w-more">${q.more.map(m => `<div data-m="${id}:${m}"><span>${esc(K[m].s)}</span><b>${esc(txt(m, v0(c, m)))}${c.st[m] ? `<i class="k st-${c.st[m]}"></i>` : ""}</b><small>${rankTxt(c, m)}</small></div>`).join("")}</div>
-      <details class="w-why"><summary>What these mean</summary>${[k, ...q.more].filter(m => K[m].why || c.note[m]).map(m => `<p><b>${esc(K[m].s)}</b> ${esc(K[m].why || "")}${c.note[m] ? ` <span class="q">${esc(c.note[m].t)} <a href="${esc(c.note[m].url)}"${/^http/.test(c.note[m].url) ? ' target="_blank" rel="noopener"' : ""}>${esc(c.note[m].src)}</a></span>` : ""}</p>`).join("")}</details></div>`; }).join("")}</div>
+      <details class="w-why"><summary>What these mean</summary>${[k, ...q.more].filter(m => K[m].why || c.note[m]).map(m => `<p><b>${esc(K[m].s)}</b> ${esc(K[m].why || "")}${K[m].how ? ` <span class="q">${esc(K[m].how)}</span>` : ""}${c.note[m] ? ` <span class="q">${esc(c.note[m].t)} <a href="${esc(c.note[m].url)}"${/^http/.test(c.note[m].url) ? ' target="_blank" rel="noopener"' : ""}>${esc(c.note[m].src)}</a></span>` : ""}</p>`).join("")}</details></div>`; }).join("")}</div>
     <p class="w-foot">Blue: ${esc(c.short)} · orange dashes: the middle of the 30 countries · ticks: all 30 · tap a line for the reason · figures ${per(W.meta.live_asof)}</p>`;
   main.querySelectorAll("[data-tick]").forEach(el => { const k = el.dataset.tick, a = vals(k); live(el, w => tickrow(w, { vals: a, me: v0(c, k), med: mid(a), dom: dom(k, 3), label: `${K[k].l}: ${rankTxt(c, k)}` })); });
-  main.querySelectorAll("[data-wire]").forEach(el => { const t = tw[+el.dataset.wire]; live(el, w => gauge(w, { now: t.now, was: t.was, line: t.l.v, worse: t.l.worse, move: t.move, f: v => txt(t.k, v) })); });
+  main.querySelectorAll("[data-shock]").forEach(el => { const s = SHOCKS.find(x => x.k === el.dataset.shock), a = shockRows(s, W.countries).map(x => x.v), lo = a[Math.floor(a.length * 0.04)], hi = a[Math.ceil(a.length * 0.96) - 1]; live(el, w => tickrow(w, { vals: a, me: s.f(c), med: mid(a), dom: [lo, Math.max(hi, 0)], label: s.t })); });
+  main.querySelectorAll("[data-wire]").forEach(el => { const t = tw[+el.dataset.wire]; live(el, w => gauge(w, { now: t.now, was: t.was, line: t.l.v, worse: t.l.worse, move: t.move, f: v => yard(t.k, v) })); });
   main.querySelectorAll("[data-line-k]").forEach(el => { const k = el.dataset.lineK; live(el, w => lines(w, { x: xs(k), h: 128, f: v => txt(k, v), marks: K[k].marks || [], label: K[k].l, series: [{ n: c.short, v: line(k, id), c: "s1" }, { n: "middle", v: midline(k), c: "ref" }] })); });
 }
 const pc = v => `${Math.abs(v) < 1 ? v.toFixed(1) : v.toFixed(0)}%`;
@@ -324,22 +333,22 @@ function living(c) {
   const g = k => v0(c, k), make = g("services") == null ? [] : [{ k: "Services", v: g("services"), c: "s1" }, { k: "Factories", v: g("manuf") || 0, c: "s2" }, { k: "Building, mining, power", v: Math.max(0, (g("industry") || 0) - (g("manuf") || 0)), c: "s3" }, { k: "Farming", v: g("agri") || 0, c: "s4" }];
   const net = g("exports") == null || g("imports") == null ? null : g("exports") - g("imports");
   const buy = g("cons") == null ? [] : [{ k: "Households", v: g("cons"), c: "s1" }, { k: "Government", v: g("gov") || 0, c: "s2" }, { k: "Investment", v: g("invest") || 0, c: "s3" }, { k: "Sold abroad, net", v: Math.max(0, net || 0), c: "s4" }];
-  return `<div class="card"><h3>How it earns its living</h3>${make.length ? `<p class="w-cap">What it makes, share of GDP</p>${mix(make, pc)}` : ""}${buy.length ? `<p class="w-cap">Who buys it, share of GDP</p>${mix(buy, pc)}${net < 0 ? `<p class="w-cap">It also buys ${pc(-net)} of GDP more from abroad than it sells.</p>` : ""}` : ""}${make.length || buy.length ? "" : `<p class="w-none">Not published</p>`}</div>`;
+  return `<div class="card w-liv"><h3>How it earns its living</h3>${make.length ? `<p class="w-cap">What it makes, share of GDP</p>${mix(make, pc)}` : ""}${buy.length ? `<p class="w-cap">Who buys it, share of GDP</p>${mix(buy, pc)}${net < 0 ? `<p class="w-cap">It also buys ${pc(-net)} of GDP more from abroad than it sells.</p>` : ""}` : ""}${make.length || buy.length ? "" : `<p class="w-none">Not published</p>`}</div>`;
 }
 function pushes(c) {
-  return `<div class="card"><h3>If something gives <small>first-round sums, all else equal</small></h3>${SHOCKS.map(s => {
+  return `<div class="card w-psh"><h3>If something gives <small>first-round sums, all else equal</small></h3>${SHOCKS.map(s => {
     const all = shockRows(s, W.countries), i = all.findIndex(x => x.c.id === c.id); if (i < 0) return `<div class="w-push1"><span class="t">${esc(s.t)}</span><b>—</b><small>not published</small></div>`;
-    const v = all[i].v; return `<div class="w-push1" data-t="${esc(`<b>${esc(s.t)}</b><div>${esc(s.s)}</div><div class="q">${esc(s.how)}</div>${c.note[s.need] ? `<div class="nt">${esc(c.note[s.need].t)}</div>` : ""}`)}"><span class="t">${esc(s.t)}${c.note[s.need] ? "<sup>*</sup>" : ""}</span><b class="${v < 0 ? "dn" : "up"}">${s.u(v)}</b><small>${v < 0 ? `${i ? nth(i + 1) + " " : ""}hardest hit of ${all.length}` : "gains"}</small></div>`;
+    const v = all[i].v; return `<div class="w-push1" data-t="${esc(`<b>${esc(s.t)}</b><div>${esc(s.s)}</div><div class="q">${esc(s.how)}</div>${c.note[s.need] ? `<div class="nt">${esc(c.note[s.need].t)}</div>` : ""}`)}"><span class="t">${esc(s.t)}${c.note[s.need] ? "<sup>*</sup>" : ""}</span><b class="${v < 0 ? "dn" : "up"}">${s.u(v)}</b><span class="s" data-shock="${s.k}"></span><small>${v < 0 ? `${i ? nth(i + 1) + " " : ""}hardest hit of ${all.length}` : `gains, ${nth(all.length - i)} most of ${all.length}`}</small></div>`;
   }).join("")}</div>`;
 }
 function next(c) {
   const r = [], pe = c.pe, b = c.bond;
   if (pe) r.push([here("cockpit") + "#macro/indexval", `${esc(pe.name)}: P/E ${pe.pe}`, pe.pct == null ? "against its own ten years" : pe.pct >= 60 ? `dearer than ${pe.pct}% of its own last ten years` : pe.pct <= 40 ? `cheaper than ${100 - pe.pct}% of its own last ten years` : "middle of its own ten-year range"]);
-  if (b) r.push([here("bonds") + `#tab=invest&c=${b.c}`, "Its bonds: yields, spreads, when to buy", b.r ? `rated ${esc(b.r)}, ${esc(String(b.o || "").toLowerCase())} (${esc(b.by)})` : "government and company bonds"]);
+  if (b) r.push([here("bonds") + `#tab=invest&c=${b.c}`, "Its bonds: yields and spreads", b.r ? `rated ${esc(b.r)}, ${esc(String(b.o || "").toLowerCase())} (${esc(b.by)})` : "government and company bonds"]);
   r.push([here("bonds") + `#tab=sovereign&p=country&c=${c.iso3}`, "Who holds its debt", "owners, maturities, interest"]);
   r.push([here("cockpit") + "#macro/countries", "Its economy, month by month", "macro board on the Cockpit"]);
   r.push([`#compare/${[c.id, ...alike(c.id)].join(",")}`, `Beside ${alike(c.id).map(i => BY[i].short).join(", ")}`, "the most alike: type, income, region"]);
-  return `<div class="card"><h3>Where to look next</h3>${r.map(([u, t, s]) => `<a class="w-next" href="${esc(u)}"${u[0] === "#" ? "" : ' target="_blank" rel="noopener"'}><b>${t}</b><small>${s}</small><i>→</i></a>`).join("")}</div>`;
+  return `<div class="w-nexts" role="navigation" aria-label="Where to look next">${r.map(([u, t, s]) => `<a class="w-next" href="${esc(u)}"${u[0] === "#" ? "" : ' target="_blank" rel="noopener"'}><b>${t}</b><small>${s}</small><i>→</i></a>`).join("")}</div>`;
 }
 
 /* ------------------------------------------------------------ topic cards: the older pages, one card each */
@@ -354,20 +363,26 @@ function unitFmt(u) {
 }
 function topicPage(main, id, topic, D) {
   const c = BY[id], t = D.topics.find(x => x.k === topic), cards = D.cards[id].filter(x => x.topic === topic), M = D.maps[id];
-  main.innerHTML = `${head(c, topic)}<h2 class="sec">${esc(t.q)}</h2><div class="w-three">${cards.map((k, i) => `<div class="card w-ch${k.c ? "" : " tall"}"><h3><a href="${esc(k.href)}">${esc(k.q)}</a></h3><p class="w-cap">${esc(k.name)}</p>${
+  const card = (k, i) => `<div class="card w-ch"><h3><a href="${esc(k.href)}">${esc(k.q)}</a></h3><p class="w-cap">${esc(k.name)}</p>${
     k.note ? `<p class="w-cap">${esc(k.note)}</p>` : `<div class="w-more">${k.k.slice(0, 3).map(n => `<div><span>${esc(n.l)}</span><b>${esc(n.v)}<u>${esc(n.u)}</u></b><small>${esc(n.t)}</small></div>`).join("")}</div>`}
     ${k.c ? `<p class="w-cap w-ct">${esc(k.c.t)}</p><div data-card="${i}"></div>${k.c.how === "cols" ? legend(k.c.s) : ""}` : k.note ? "" : `<div class="w-chips sm">${M.m.map((m, j) => `<button type="button" class="chip${j ? "" : " on"}" data-shade="${j}">${esc(m)}</button>`).join("")}</div><div data-map></div>`}
-    <a class="w-open" href="${esc(k.href)}">Open the full page →</a></div>`).join("")}${twin(id, topic)}</div>`;
+    <a class="w-open" href="${esc(k.href)}">Open the full page →</a></div>`;
+  const at = cards.findIndex(k => !k.c && !k.note), rest = cards.map((k, i) => i === at ? "" : card(k, i)).join("") + twin(id, topic);
+  main.innerHTML = `${head(c, topic)}<h2 class="sec">${esc(t.q)}</h2>${at < 0 ? `<div class="w-three">${rest}</div>` : `<div class="w-places">${card(cards[at], at)}<div class="w-col"><div class="card" data-top></div>${rest}</div></div>`}`;
   cards.forEach((k, i) => {
     const el = main.querySelector(`[data-card="${i}"]`); if (!el) return;
     const f = unitFmt(k.c.u);
     if (k.c.how === "rank") el.innerHTML = bars(k.c.rows.map(r => ({ k: esc(r.n), v: r.v, lab: f(r.v), t: `<b>${esc(r.n)}</b>${esc(f(r.v))}` })), { cls: "slim" }) + (k.c.of > k.c.rows.length ? `<p class="w-cap">top ${k.c.rows.length} of ${k.c.of}</p>` : "");
     else if (k.c.how === "cols") live(el, w => columns(w, { x: k.c.x, series: k.c.s, f, label: k.c.t }));
-    else { live(el, w => lines(w, { x: k.c.x, h: 150, f, label: k.c.t, names: false, series: k.c.s.map((s, j) => ({ ...s, c: "s" + (j + 1) })) })); el.insertAdjacentHTML("afterend", legend(k.c.s)); }
+    else { live(el, w => lines(w, { x: k.c.x, h: 150, f, label: k.c.t, named: false, series: k.c.s.map((s, j) => ({ ...s, c: "s" + (j + 1) })) })); el.insertAdjacentHTML("afterend", legend(k.c.s)); }
   });
   const box = main.querySelector("[data-map]");
   if (box) {
-    const paint = j => live(box, w => outline(w, { map: M, i: j, f: mapFmt(M.m[j]), name: M.m[j] }));
+    const paint = j => {
+      const f = mapFmt(M.m[j]), by = M.shapes.filter(s => s.v[j] != null).sort((a, b) => b.v[j] - a.v[j]), row = s => ({ k: esc(s.n), v: s.v[j], lab: f(s.v[j]) }), two = by.at(-1).v[j] < 0;
+      live(box, w => outline(w, { map: M, i: j, f, name: M.m[j] }));
+      main.querySelector("[data-top]").innerHTML = `<h3>Highest and lowest</h3><p class="w-cap">${esc(M.m[j])}</p>${bars([...by.slice(0, 7), ...by.slice(-4)].map(row), { cls: "slim gap7", two })}<p class="w-cap">${by.length} places</p>`;
+    };
     paint(0);
     main.querySelectorAll("[data-shade]").forEach(b => b.addEventListener("click", () => { main.querySelectorAll("[data-shade]").forEach(x => x.classList.toggle("on", x === b)); paint(+b.dataset.shade); }));
   }
@@ -393,13 +408,13 @@ function comparePage(main, ids) {
   main.innerHTML = `<div class="w-top"><p class="w-head">${cs.length > 1 ? `What sets them apart: ${apart.map(a => `<b>${esc(K[a.k].s.toLowerCase().replace(/^gdp/, "GDP").replace(/r&d/, "R&D").replace(/10y/, "10Y"))}</b> (${a.hi.flag} ${esc(txt(a.k, v0(a.hi, a.k)))} against ${a.lo.flag} ${esc(txt(a.k, v0(a.lo, a.k)))})`).join(", ")}.` : "Add a second country to compare."}</p><button class="w-i" data-guide type="button">ⓘ Guide</button></div>
     <div class="w-chips">${cs.map((c, i) => `<a class="chip w-who s${i + 1}" href="${url(set.filter(x => x !== c.id))}" title="Remove ${esc(c.name)}"><i class="k s${i + 1}"></i>${flagged(c)} ✕</a>`).join("")}${set.length < 4 ? `<select class="countrysel" data-add aria-label="Add a country"><option value="">+ Add a country</option>${W.countries.filter(c => !set.includes(c.id)).sort((a, b) => a.name.localeCompare(b.name)).map(c => `<option value="${c.id}">${c.flag} ${esc(c.name)}</option>`).join("")}</select>` : ""}
       <span class="w-push"></span>${SETS.map(([t, v]) => `<a class="chip${v === set.join(",") ? " on" : ""}" href="#compare/${v}">${esc(t)}</a>`).join("")}</div>
-    <div class="w-cmp"><div class="card w-cmpt"><table><thead><tr><th></th>${cs.map((c, i) => `<th><a href="#c/${c.id}"><i class="k s${i + 1}"></i>${flagged(c)}</a><small>${esc(c.kind.t)}</small></th>`).join("")}</tr></thead><tbody>${W.questions.map(q => `<tr class="gr"><td colspan="${cs.length + 1}">${esc(q.q)}</td></tr>${[...new Set([...COLS[q.k], q.lead, ...q.more])].map(k => {
+    <div class="w-cmp"><div class="card w-cmpt"><table><thead><tr><th></th>${cs.map((c, i) => `<th><a href="#c/${c.id}"><i class="k s${i + 1}"></i>${c.flag} <span class="lg">${esc(c.short)}</span><span class="sm">${c.iso3}</span></a><small>${esc(c.kind.t)}</small></th>`).join("")}</tr></thead><tbody>${W.questions.map(q => `<tr class="gr"><td colspan="${cs.length + 1}">${esc(q.q)}</td></tr>${[...new Set([...COLS[q.k], q.lead, ...q.more])].map(k => {
       const [a, b] = dom(k, 3), D = K[k].sign || a < 0 ? [Math.min(0, a), Math.max(0, b)] : [0, b], X = x => (Math.min(D[1], Math.max(D[0], x)) - D[0]) / (D[1] - D[0]) * 100, z = X(0);
       const fair = cs.filter(c => v0(c, k) != null && !c.mute.includes(k)), best = K[k].up && fair.length > 1 ? order(fair, k, -K[k].up)[0] : null;
       return `<tr><td data-t="${esc(`<b>${esc(K[k].l)}</b><div>${esc(K[k].why || "")}</div>`)}">${esc(K[k].s)}</td>${cs.map((c, i) => { const v = v0(c, k), x = v == null ? 0 : X(v); return `<td data-m="${c.id}:${k}" class="${best === c ? "best" : ""}"><span class="n">${esc(txt(k, v))}${c.note[k] ? "<sup>*</sup>" : ""}</span><span class="r">${c.rk[k] ? nth(c.rk[k]) : ""}</span>${v == null ? "" : `<i class="b s${i + 1}" style="left:${Math.min(z, x).toFixed(1)}%;width:${Math.max(1.5, Math.abs(x - z)).toFixed(1)}%"></i>`}</td>`; }).join("")}</tr>`; }).join("")}`).join("")}</tbody></table></div>
       <div class="w-cmpc">${W.questions.map(q => `<div class="card"><h3>${esc(K[q.lead].l)}</h3><div class="w-plot" data-cmp="${q.lead}"></div></div>`).join("")}</div></div>
     <p class="w-foot">Bold: best of these on that line · small number: rank of 30 · * has a note · figures ${per(W.meta.live_asof)}</p>`;
-  main.querySelectorAll("[data-cmp]").forEach(el => { const k = el.dataset.cmp; live(el, w => lines(w, { x: xs(k), h: 158, f: v => txt(k, v), marks: K[k].marks || [], names: true, label: K[k].l, series: cs.map((c, i) => ({ n: c.short.length > 11 ? c.iso3 : c.short, v: line(k, c.id), c: "s" + (i + 1) })) })); });
+  main.querySelectorAll("[data-cmp]").forEach(el => { const k = el.dataset.cmp; live(el, w => lines(w, { x: xs(k), h: 158, f: v => txt(k, v), marks: K[k].marks || [], named: true, label: K[k].l, series: cs.map((c, i) => ({ n: c.short.length > 11 ? c.iso3 : c.short, v: line(k, c.id), c: "s" + (i + 1) })) })); });
 }
 
 /* ------------------------------------------------------------ routes and clicks */

@@ -84,7 +84,9 @@ export function tickrow(w, { vals, me, med, dom, h = 16, label = "" }) {
 
 /* ------------------------------------------------------------ lines over time */
 /** x: labels · series: [{n, v, c}] (c = colour class s1..s4, "ref" = the orange comparison line) · f: value → text */
-export function lines(w, { x, series, f, h = 150, marks = [], bands = null, zero = false, end = true, label = "", names = null }) {
+/* axis numbers share their decimals: "2.0% 4.0%" reads "2% 4%", "1.50 2.00" stays */
+const even = a => a.some(t => /\.\d*[1-9]/.test(t)) ? a : a.map(t => t.replace(/\.0+(?!\d)/, ""));
+export function lines(w, { x, series, f, h = 150, marks = [], bands = null, zero = false, end = true, label = "", named = null }) {
   const S = series.filter(s => s.v.some(v => v != null));
   if (!S.length) return `<div class="w-none">No history on file</div>`;
   let i0 = Infinity, i1 = -1;
@@ -94,13 +96,24 @@ export function lines(w, { x, series, f, h = 150, marks = [], bands = null, zero
   for (const m of marks) if (m.v > lo - span * 0.6 && m.v < hi + span * 0.6) { lo = Math.min(lo, m.v); hi = Math.max(hi, m.v); }
   if (zero) { lo = Math.min(0, lo); hi = Math.max(0, hi); }
   const air = (hi - lo || 1) * 0.08; if (!(zero && lo === 0)) lo -= air; hi += air;
-  const tk = ticks(lo, hi, h < 110 ? 2 : 3), lab = tk.map(v => f(v)), L = Math.max(...lab.map(t => t.length)) * 6 + 8;
-  const nm = names ?? S.length > 1, ends = S.map(s => { let i = s.v.length - 1; while (s.v[i] == null) i--; return { s, i, v: s.v[i] }; });
+  const tk = ticks(lo, hi, h < 110 ? 2 : 3), lab = even(tk.map(v => f(v))), L = Math.max(...lab.map(t => t.length)) * 6 + 8;
+  const nm = named ?? series.length > 1, ends = S.map(s => { let i = s.v.length - 1; while (s.v[i] == null) i--; return { s, i, v: s.v[i] }; });
   const rw = end ? Math.max(...ends.map(e => (f(e.v) + (nm && e.s.n ? " " + e.s.n : "")).length)) * 6.1 + 12 : 8;
   const T = 8, B = 18, X = i => L + (i1 === i0 ? 0.5 : (i - i0) / (i1 - i0)) * (w - L - rw), Y = v => T + (hi - v) / (hi - lo) * (h - T - B);
   const shade = (bands || []).filter(b => b[2] === "bad").map(([a, b]) => { const y1 = Y(Math.min(hi, b ?? hi)), y2 = Y(Math.max(lo, a ?? lo)); return y2 - y1 > 1 ? `<rect class="w-badband" x="${L}" y="${n1(y1)}" width="${n1(w - L - rw)}" height="${n1(y2 - y1)}"/>` : ""; }).join("");
   const grid = tk.map((v, i) => `<line class="w-grid${v === 0 ? " zero" : ""}" x1="${L}" x2="${n1(w - rw)}" y1="${n1(Y(v))}" y2="${n1(Y(v))}"/><text class="w-ax" x="${L - 5}" y="${n1(Y(v) + 3.5)}" text-anchor="end">${esc(lab[i])}</text>`).join("");
-  const mk = marks.filter(m => m.v >= lo && m.v <= hi).map(m => `<line class="w-mark dash" x1="${L}" x2="${n1(w - rw)}" y1="${n1(Y(m.v))}" y2="${n1(Y(m.v))}"/><text class="w-marktx" x="${L + 3}" y="${n1(Y(m.v) - 3)}">${esc(m.t)}</text>`).join("");
+  // a yardstick's name goes where the lines leave most room: left, middle or right, above its line or below it
+  const room = (x0, x1, y) => {
+    let hit = 0, gap = 60;
+    for (const s of S) s.v.forEach((v, i) => { const p = s.v[i - 1]; if (v == null || X(i) < x0 - 8 || X(i - (p == null ? 0 : 1)) > x1 + 8) return; const a = Y(v), b = p == null ? a : Y(p); if (y > Math.min(a, b) - 8 && y < Math.max(a, b) + 8) hit++; else gap = Math.min(gap, Math.abs(a - y), Math.abs(b - y)); });
+    return hit ? -10 * hit : gap;
+  };
+  const names = [], mk = marks.filter(m => m.v >= lo && m.v <= hi).map(m => {
+    const y = Y(m.v), wt = m.t.length * 5.4, R = w - rw, spots = [L + 3, R - wt - 3, (L + R - wt) / 2].flatMap(x0 => [[x0, y - 3], [x0, y + 11]]).filter(p => p[1] > 9 && p[1] < h - B - 1);
+    const [bx, by] = spots.map((p, i) => [...p, room(p[0], p[0] + wt, p[1] - 3.5) - i * 0.6]).sort((a, b) => b[2] - a[2])[0] || [L + 3, y - 3];
+    names.push(`<text class="w-marktx" x="${n1(bx)}" y="${n1(by)}">${esc(m.t)}</text>`);
+    return `<line class="w-mark dash" x1="${L}" x2="${n1(R)}" y1="${n1(y)}" y2="${n1(y)}"/>`;
+  }).join("");
   const path = s => { let d = "", pen = false; s.v.forEach((v, i) => { if (v == null) { pen = false; return; } d += (pen ? "L" : "M") + n1(X(i)) + " " + n1(Y(v)); pen = true; }); return d; };
   // a missing year is bridged by dots, never by a drawn value
   const holes = s => { let d = "", p = -1; s.v.forEach((v, i) => { if (v == null) return; if (p >= 0 && i - p > 1) d += `M${n1(X(p))} ${n1(Y(s.v[p]))}L${n1(X(i))} ${n1(Y(v))}`; p = i; }); return d ? `<path class="w-line hole ${s.c}" d="${d}"/>` : ""; };
@@ -113,8 +126,9 @@ export function lines(w, { x, series, f, h = 150, marks = [], bands = null, zero
   const tail = put.map(e => `<circle class="w-dot ${e.s.c}" cx="${n1(X(e.i))}" cy="${n1(e.y)}" r="3.2"/>` + (end ? `<text class="w-end" x="${n1(w - rw + 7)}" y="${n1(e.ly + 3.5)}"><tspan class="b">${esc(f(e.v))}</tspan>${nm && e.s.n ? ` <tspan class="q">${esc(e.s.n)}</tspan>` : ""}</text>` : "")).join("");
   const xs = [i0, Math.round((i0 + i1) / 2), i1].filter((v, i, a) => a.indexOf(v) === i && (i === 0 || w > 210 || i === a.length - 1));
   const xl = xs.map((i, k) => `<text class="w-ax" x="${n1(X(i))}" y="${h - 4}" text-anchor="${k === 0 && xs.length > 1 ? "start" : k === xs.length - 1 && xs.length > 1 ? "end" : "middle"}">${esc(short(x[i]))}</text>`).join("");
+  const thin = series.filter(s => s.n && s.v.filter(v => v != null).length < 2).map(s => s.n), blank = thin.length ? `<text class="w-marktx" x="${L + 3}" y="${h - B - 6}">no earlier years for ${esc(thin.join(", "))}</text>` : "";
   const data = esc(JSON.stringify({ x: x.slice(i0, i1 + 1), i0, L, W: w - L - rw, s: S.map(s => ({ n: s.n, c: s.c, v: s.v.slice(i0, i1 + 1).map(v => v == null ? null : f(v)) })) }));
-  return `<svg class="w-svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" data-line="${data}" role="img" aria-label="${esc(label)}">${shade}${grid}${mk}<line class="w-cross" y1="${T}" y2="${h - B}" visibility="hidden"/>${body}${tail}${xl}</svg>`;
+  return `<svg class="w-svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" data-line="${data}" role="img" aria-label="${esc(label)}">${shade}${grid}${mk}<line class="w-cross" y1="${T}" y2="${h - B}" visibility="hidden"/>${body}${names.join("")}${blank}${tail}${xl}</svg>`;
 }
 const short = t => { const s = String(t), m = s.match(/^(\d{4})-(\d\d)/); return m ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m[2] - 1] + " " + m[1] : s; };
 function lineTip(svg, e) {
@@ -156,7 +170,7 @@ export function scatter(w, { pts, dx, dy, fx, fy, tx, ty, mx = [], my = [], corn
 /* ------------------------------------------------------------ columns (one series, or up to four stacked) */
 export function columns(w, { x, series, f, h = 150, label = "" }) {
   const n = x.length, pos = x.map((_, i) => series.reduce((a, s) => a + Math.max(0, s.v[i] || 0), 0)), neg = x.map((_, i) => series.reduce((a, s) => a + Math.min(0, s.v[i] || 0), 0));
-  const hi = Math.max(0, ...pos) * 1.06 || 1, lo = Math.min(0, ...neg) * 1.12, tk = ticks(lo, hi, 3), lab = tk.map(v => f(v)), L = Math.max(...lab.map(t => t.length)) * 6 + 8, T = 6, B = 18;
+  const hi = Math.max(0, ...pos) * 1.06 || 1, lo = Math.min(0, ...neg) * 1.12, tk = ticks(lo, hi, 3), lab = even(tk.map(v => f(v))), L = Math.max(...lab.map(t => t.length)) * 6 + 8, T = 6, B = 18;
   const bw = (w - L - 4) / n, Y = v => T + (hi - v) / (hi - lo) * (h - T - B), gap = bw > 7 ? 2 : bw > 4 ? 1 : 0.4;
   const grid = tk.map((v, i) => `<line class="w-grid${v === 0 ? " zero" : ""}" x1="${L}" x2="${w}" y1="${n1(Y(v))}" y2="${n1(Y(v))}"/><text class="w-ax" x="${L - 5}" y="${n1(Y(v) + 3.5)}" text-anchor="end">${esc(lab[i])}</text>`).join("");
   let bars = "";
@@ -207,7 +221,7 @@ export function gauge(w, { now, was, line, worse, move, f, h = 30 }) {
 /* a country cut into its regions, shaded in five steps */
 export function outline(w, { map, i, f, name }) {
   const v = map.shapes.map(s => s.v[i]).filter(x => x != null).sort((a, b) => a - b), q = p => v[Math.min(v.length - 1, Math.floor(p * v.length))], cut = [q(0.2), q(0.4), q(0.6), q(0.8)];
-  const h = Math.round(w * map.h / map.w), step = x => x == null ? "x" : cut.filter(c => x >= c).length;
+  const h = Math.round(Math.min(w * map.h / map.w, 520)), step = x => x == null ? "x" : cut.filter(c => x >= c).length;
   return `<svg class="w-svg w-map" width="${w}" height="${h}" viewBox="0 0 ${map.w} ${map.h}" role="img" aria-label="${esc(name)}">${map.shapes.map(s => `<path class="q${step(s.v[i])}" d="${s.d}" data-t="<b>${esc(s.n)}</b>${s.v[i] == null ? "too few residents" : esc(f(s.v[i]))}"/>`).join("")}</svg>
     <div class="w-ramp"><span>${esc(f(v[0]))}</span>${[0, 1, 2, 3, 4].map(k => `<i class="q${k}"></i>`).join("")}<span>${esc(f(v.at(-1)))}</span></div>`;
 }

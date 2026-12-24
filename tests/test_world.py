@@ -91,6 +91,13 @@ class Built(unittest.TestCase):
             for k, s in c["st"].items():
                 self.assertEqual(s, rules.status(k, c["m"][k][0]), (c["id"], k))
 
+    def test_a_number_the_yardstick_misreads_gets_a_note_not_a_verdict(self):
+        by = {c["id"]: c for c in self.w["countries"]}
+        for cid, k in spec.MUTED:
+            self.assertNotIn(k, by[cid]["st"], (cid, k))
+            self.assertIn(k, by[cid]["mute"])
+        self.assertIn("invested", by["sg"]["note"]["debt"]["t"])
+
     def test_counts_and_headline_agree_with_the_rows(self):
         have = [c["m"]["tfr"][0] for c in self.w["countries"] if c["m"].get("tfr")]
         q = {x["k"]: x["count"] for x in self.w["questions"]}
