@@ -4,6 +4,13 @@
    (headway departures 05:30–00:30 SGT, dwell 30 s, cruise 70 km/h MRT / 55 LRT / 45 monorail, accel 1 m/s²), so pausing or
    speeding the clock just works; above 60× the trains freeze (said in the layer row). Depths: stations_depth.json (OBJECTS,
    `.depth_m`), else the line default −20 m (APPROX).
+   Heights (terrain contract, 2026-12-25): a route vertex carries its RAIL LEVEL relative to the local ground — 0 at grade (+LIFT),
+   elev_m on viaducts (rail/lines.json, +12 m default where OSM tags a bridge, as rail.js reads it), depth_m in tunnels (negative, the
+   published platform depth; the train sits TUNNEL_SEAT lower so its floor is at track level inside underground.js's 5.8 m bores and
+   station boxes). Every render-table sample stands at T.geo.groundHeight(lon, lat) + rail level, whatever grid main.js serves
+   (surface DEM or bare-earth estimate — never assumed here, only reported from T.terrain). The tables are re-seated in REHEIGHT_CHUNK
+   slices per tick when the core's "terrain" event fires or a 1 s poll (≤ 60 s) sees T.terrain appear or change; a finished route
+   re-lerps its trains. Tunnel trains are hidden by the opaque globe outside underground (x-ray) mode and visible inside it.
    Rendering tiers (2026-12-24 perf pass): every train in service is a 6 px point in one PointPrimitiveCollection; at the street
    and district bands trains within SPRITE_R of the view centre become line-coloured sprites; at the street band trains within
    BOX_R of the camera (plus the ridden train) become 6-car box primitives, nearest first, at most nearCap (8 · 4 at quality low),
@@ -12,7 +19,7 @@
    train moved more than ~¼ px at its distance; the tiers are recomputed when onCamera sees a view change, when underground mode or
    the ridden train changes, and at least once a second (trains move while the camera rests). Pick → card with next station + ETA,
    Ride (camera in the front car). */
-import { esc, rad, clamp, distM, bearing, offsetM, ringCentroid } from "./util.js?v=4";
+import { esc, rad, clamp, distM, bearing, offsetM, ringCentroid } from "./util.js?v=5";
 
 const C = window.Cesium;
 const VMAX = { MRT: 70 / 3.6, LRT: 55 / 3.6, monorail: 45 / 3.6 }, ACCEL = 1.0, DWELL = 30;
@@ -25,6 +32,8 @@ const STREET_H = 2500, ISLAND_H = 12000;            // band fallbacks when cam.b
 const SPRITE_R = 6000, BOX_R = 1500, LIFT = 1.8;    // sprite radius from the view centre · box radius from the camera · point/sprite height above the rail
 const PX_FRAC = 0.00025, RECLASS_MS = 1000;         // skip a point/sprite rewrite while the move is under ~¼ px at its distance · tier refresh period
 const DENSIFY_M = 400, UG_Z = -3;                   // render-table spacing on long segments · below this rail level a train counts as underground
+const TUNNEL_SEAT = 2.1, SEAT_RAMP_M = 6;           // tunnel trains sit this far below the published platform depth (track 1.5 m below the platform = structures.json defaults.track_below_platform_m, + placeBoxTrain's 0.6 m floor clearance), eased in over the first SEAT_RAMP_M of depth so portal ramps stay continuous
+const REHEIGHT_CHUNK = 100, TERRAIN_POLL_MS = 1000, TERRAIN_POLL_N = 60;   // table samples re-seated per tick (globe.getHeight ≈ 0.1 ms once fine tiles are in) · T.terrain poll period · number of polls (≤ 60 s)
 
 /* Service patterns (official station spelling as in ../geo/mrt_stations.geojson). Stations the official layer lacks are skipped and
    counted in stats().stations_missing. CCL runs as a closed ring (CCL6 Keppel–Cantonment–Prince Edward Road are in the MP2025 layer). */
@@ -58,6 +67,7 @@ let T, scene, pts, bbs, boxes, routes = [], active = new Map(), pool = [], poolF
 let lastCam = null, frozen = false, msFrame = 0, rowNote = null, source = "", depthSource = "", stationsMatched = 0, stationsMissing = [], missingSeen = new Set();
 let ridingKey = null, card = null, cardKey = null, cardTimer = null, boxSlots = [], nearCap = 8, sprites = new Map(), lastRow = 0;
 let band = "island", needClass = true, lastClass = 0, boxesCapped = 0, nPt = 0, nSpr = 0, nBox = 0;   // rendering tiers (reclassify)
+let groundModel = "flat (no DEM)", terrainSig = "", terrainRef = null, reheightJob = null, reheights = 0, tableSamples = 0, pollTimer = null, pollsLeft = 0, offTerrain = null;   // ground-relative heights (terrain contract)
 const scratch = new C.Cartesian3(), normal = new C.Cartesian3(), camPos = new C.Cartesian3(), centrePos = new C.Cartesian3(), hpr = new C.HeadingPitchRoll();
 const lrtScale = new C.Cartesian3(LRT_CAR_W / CAR_W, LRT_CAR_LEN / CAR_LEN, LRT_CAR_H / CAR_H), nearList = [], colours = new Map(), OUTLINE = C.Color.BLACK.withAlpha(0.6);
 const colourOf = css => { let c = colours.get(css); if (!c) { c = C.Color.fromCssColorString(css); colours.set(css, c); } return c; };
@@ -71,6 +81,20 @@ function explode(feature) {
 }
 function serviceSecond(d) { let s = ((d.getTime() / 1000 + 8 * 3600) % 86400 + 86400) % 86400; if (s < 3 * 3600) s += 86400; return s; }
 function headwayAt(sys, sec) { const h = (sec / 3600) % 24, H = HEADWAY[sys]; if ((h >= 7 && h < 9) || (h >= 17 && h < 20)) return H.peak; if (h >= 22 || h < 6.5) return H.late; return H.day; }
+
+/* ---------------- ground (terrain contract) ---------------- */
+/* Local ground under a sample = T.geo.groundHeight (the rendered globe where a fine tile is in, else the DEM grid, else 0) — whatever
+   model main.js serves; this module never assumes surface or bare. Missing / throwing / non-finite → 0 (flat ellipsoid). */
+function groundAt(lon, lat) {
+  if (typeof T?.geo?.groundHeight !== "function") return 0;
+  let h; try { h = T.geo.groundHeight(lon, lat); } catch { h = 0; }
+  return Number.isFinite(h) ? h : 0;
+}
+/* How far below the published platform depth the rail sits in a tunnel: 0 at and above ground, the full TUNNEL_SEAT below SEAT_RAMP_M. */
+const seat = z => z >= 0 ? 0 : TUNNEL_SEAT * Math.min(1, -z / SEAT_RAMP_M);
+/* What the trains stand on, in main.js's own words (T.terrain.bare / terrain.json `model`), never this module's guess. */
+function modelName() { const t = T?.terrain; if (!t?.ok) return "flat (no DEM)"; return t.meta?.model || (t.bare === true ? "bare-earth estimate" : "DEM grid"); }
+const terrainKey = () => { const t = T?.terrain; return t?.ok ? `${t.built || t.meta?.built || ""}|${t.bare === true ? "bare" : "grid"}|${t.meta?.model || ""}` : "flat"; };
 
 /* ---------------- geometry: line graph + routing ---------------- */
 class LineGraph {
@@ -267,19 +291,58 @@ function departures(route, dir) {
 function prepare(route, idx) {
   route.idx = idx; route.phase = (idx * 37) % 90;
   route.dirs = [1, -1].map(d => ({ dir: d, prof: profile(route, d), deps: departures(route, d), terminus: d > 0 ? route.stations[route.stations.length - 1].name : route.stations[0].name, recs: [], lo: 0, hi: 0 }));
-  // render table: the route's vertices plus points every ≤ DENSIFY_M on long (gap-bridging) segments, as flat ECEF coordinates LIFT m
-  // above the rail with chainage (rs), segment heading (hdg) and rail level (rz: reclassify's tunnel test — route.z is per ORIGINAL vertex,
-  // never index it with the render-table cursor seg) — a tick lerps three numbers per train instead of fromDegrees + bearing,
-  // on exactly the path sample() interpolates (a 400 m ECEF chord sags 3 mm below the lon/lat-interpolated point)
-  const n0 = route.lon.length, S = route.s, rs = [], xyz = [], hdg = [], rz = [];
-  const push = (lo, la, zz, s, h) => { C.Cartesian3.fromDegrees(lo, la, zz + LIFT, C.Ellipsoid.WGS84, scratch); xyz.push(scratch.x, scratch.y, scratch.z); rs.push(s); hdg.push(h); rz.push(zz); };
+  // render table: the route's vertices plus points every ≤ DENSIFY_M on long (gap-bridging) segments — lon/lat (rlon/rlat, kept so the
+  // table can be re-seated on a new ground), chainage (rs), segment heading (hdg), rail level relative to the ground (rz: reclassify's
+  // tunnel test; route.z is per ORIGINAL vertex, never index it with the render-table cursor seg) and the flat ECEF coordinates (xyz,
+  // by heightTable: local ground + rail level − tunnel seat + LIFT) — a tick lerps three numbers per train instead of fromDegrees +
+  // bearing, on exactly the path sample() interpolates (a 400 m ECEF chord sags 3 mm below the lon/lat-interpolated point)
+  const n0 = route.lon.length, S = route.s, rs = [], rlon = [], rlat = [], hdg = [], rz = [];
+  const push = (lo, la, zz, s, h) => { rlon.push(lo); rlat.push(la); rs.push(s); hdg.push(h); rz.push(zz); };
   let h = 0;
   for (let i = 0; i < n0; i++) {
     if (i < n0 - 1) h = bearing(route.lon[i], route.lat[i], route.lon[i + 1], route.lat[i + 1]);
     push(route.lon[i], route.lat[i], route.z[i], S[i], h);
     if (i < n0 - 1) { const L = S[i + 1] - S[i], parts = Math.ceil(L / DENSIFY_M); for (let k = 1; k < parts; k++) { const t = k / parts; push(route.lon[i] + (route.lon[i + 1] - route.lon[i]) * t, route.lat[i] + (route.lat[i + 1] - route.lat[i]) * t, route.z[i] + (route.z[i + 1] - route.z[i]) * t, S[i] + L * t, h); } }
   }
-  route.rs = Float64Array.from(rs); route.xyz = Float64Array.from(xyz); route.hdg = Float32Array.from(hdg); route.rz = Float32Array.from(rz);
+  route.rs = Float64Array.from(rs); route.rlon = Float64Array.from(rlon); route.rlat = Float64Array.from(rlat); route.hdg = Float32Array.from(hdg); route.rz = Float32Array.from(rz);
+  route.xyz = new Float64Array(rs.length * 3); heightTable(route, 0, rs.length);
+}
+/* ECEF of the table samples [a, b): T.geo.groundHeight + rail level (− tunnel seat) + LIFT, written in place (no allocation). */
+function heightTable(route, a, b) {
+  const X = route.xyz, lo = route.rlon, la = route.rlat, rz = route.rz;
+  for (let k = a; k < b; k++) { const z = rz[k]; C.Cartesian3.fromDegrees(lo[k], la[k], groundAt(lo[k], la[k]) + z - seat(z) + LIFT, C.Ellipsoid.WGS84, scratch); const j = 3 * k; X[j] = scratch.x; X[j + 1] = scratch.y; X[j + 2] = scratch.z; }
+}
+/* Re-seat every table on the current ground, REHEIGHT_CHUNK samples per tick; a finished route re-lerps its trains (so dwelling ones
+   move too — a moving train picks the new heights up as it advances). Scheduling while a job runs just rewinds it. */
+function scheduleReheight(why) { if (!routes.length) return; reheightJob = { ri: 0, k: 0, why }; }
+function stepReheight() {
+  const job = reheightJob; let budget = REHEIGHT_CHUNK;
+  while (budget > 0 && job.ri < routes.length) {
+    const r = routes[job.ri], n = r.rs.length, b = Math.min(n, job.k + budget);
+    heightTable(r, job.k, b); budget -= b - job.k; job.k = b;
+    if (job.k >= n) { relerp(r); job.ri++; job.k = 0; }
+  }
+  if (job.ri >= routes.length) { reheightJob = null; reheights++; needClass = true; console.info(`[twin] trains: ${tableSamples} route samples re-seated on the ground (${job.why}; ${groundModel})`); }
+}
+/* Recompute the ECEF position of every train in service on route r from its unchanged chainage; points, sprites and boxes redraw next tick. */
+function relerp(r) {
+  for (const D of r.dirs) for (let i = D.lo; i < D.hi; i++) {
+    const rec = D.recs[i]; if (!rec || !rec.ent || rec.s < 0) continue;
+    const x = clamp(rec.s, 0, r.len); rec.seg = segOf(r, x, rec.seg); lerpAt(r, rec.seg, x, scratch); rec.x = scratch.x; rec.y = scratch.y; rec.z = scratch.z; rec.dirty = true; if (rec.box) rec.box.s = NaN;
+  }
+}
+/* Terrain readiness: the DEM normally loads before any module (main.js awaits makeTerrain), so prepare() already stood on it. When it
+   is late or swapped (a bare-earth grid replacing the surface one), the tables are re-seated: on the core's "terrain" event when it
+   emits one, else a TERRAIN_POLL_MS poll of T.terrain (identity · ok · built · bare · model) for TERRAIN_POLL_N polls (≤ 60 s). */
+function checkTerrain(why) {
+  const sig = terrainKey(); if (sig === terrainSig && (T.terrain || null) === terrainRef) return false;
+  terrainSig = sig; terrainRef = T.terrain || null; groundModel = modelName(); scheduleReheight(why); return true;
+}
+function watchTerrain() {
+  terrainSig = terrainKey(); terrainRef = T.terrain || null; groundModel = modelName();
+  try { const off = T.on("terrain", () => checkTerrain("terrain event")); if (typeof off === "function") offTerrain = off; } catch { /* core without events */ }
+  pollsLeft = TERRAIN_POLL_N;
+  pollTimer = setInterval(() => { try { checkTerrain("terrain poll"); } catch {} if (--pollsLeft <= 0) { clearInterval(pollTimer); pollTimer = null; } }, TERRAIN_POLL_MS);
 }
 /* lon/lat/z/heading at chainage s (route frame) — cards and the ride camera; the per-tick path uses segOf + lerpAt instead */
 function sample(route, sAlong, out) {
@@ -462,7 +525,7 @@ function draw() {
 function updateRow() {
   if (!rowNote) { const row = mod._row; if (!row) return; rowNote = document.createElement("div"); rowNote.className = "prov"; row.appendChild(rowNote); }
   const sp = T.viewer.clock.multiplier;
-  rowNote.textContent = frozen ? `paused above 60× (clock ${sp}×) · ${active.size} trains` : `${active.size} trains on ${routes.length} routes · ${source}${depthSource ? ` · depths ${depthSource}` : ""}${sp > 1 ? ` · ${sp}×` : ""}`;
+  rowNote.textContent = frozen ? `paused above 60× (clock ${sp}×) · ${active.size} trains` : `${active.size} trains on ${routes.length} routes · ${source}${depthSource ? ` · depths ${depthSource}` : ""} · ground: ${groundModel}${reheightJob ? " (re-seating…)" : ""}${sp > 1 ? ` · ${sp}×` : ""}`;
 }
 
 /* ---------------- card / ride ---------------- */
@@ -472,7 +535,7 @@ function section(key) {
   const P = st.D.prof, nx = st.nextIdx >= 0 ? P.st[st.nextIdx] : null; sample(st.route, st.s, tmp);
   const dep = st.dep, hh = Math.floor((dep % 86400) / 3600), mm = Math.floor((dep % 3600) / 60);
   return { id: "sim", title: "Simulated state", badge: { text: "sim", kind: "sim" }, rows: [["Line", st.route.name], ["Direction", `to ${st.D.terminus}`], ["Next station", nx ? `${nx.name} · ${etaText(st)}` : "—"], ["State", st.dwell ? "dwelling at the platform" : st.speed > 0.5 ? `running · ${Math.round(st.speed * 3.6)} km/h` : "stopped"],
-    ["Departed terminus", `${String(hh % 24).padStart(2, "0")}:${String(mm).padStart(2, "0")} SGT`], ["Level", tmp.z < -1 ? `${tmp.z.toFixed(0)} m (tunnel${nx && nx.ug && nx.depth === null ? ", depth: default" : ""})` : tmp.z > 1.5 ? `+${tmp.z.toFixed(0)} m` : "surface"], ["Headway now", `${headwayAt(st.route.system, serviceSecond(T.state.time)) / 60} min`], ["Formation", st.route.system === "MRT" ? "6 cars (sim)" : st.route.system === "LRT" ? "2 cars (sim)" : "monorail (sim)"]] };
+    ["Departed terminus", `${String(hh % 24).padStart(2, "0")}:${String(mm).padStart(2, "0")} SGT`], ["Level", tmp.z < -1 ? `${tmp.z.toFixed(0)} m below ground (tunnel${nx && nx.ug && nx.depth === null ? ", depth: default" : ""})` : tmp.z > 1.5 ? `+${tmp.z.toFixed(0)} m above ground (viaduct)` : "at grade"], ["Ground here", T.terrain?.ok ? `${groundAt(tmp.lon, tmp.lat).toFixed(0)} m · ${groundModel}` : null], ["Headway now", `${headwayAt(st.route.system, serviceSecond(T.state.time)) / 60} min`], ["Formation", st.route.system === "MRT" ? "6 cars (sim)" : st.route.system === "LRT" ? "2 cars (sim)" : "monorail (sim)"]].filter(r => r[1] != null) };
 }
 function showCard(key, show = true) {
   const st = active.get(key); if (!st) return null; cardKey = key;
@@ -480,7 +543,7 @@ function showCard(key, show = true) {
     html: `<p class="tw-note">Timetable simulation: real train positions are not published. Headways by time of day, 30 s dwell, 1 m/s² acceleration on the ${st.route.osm ? "OpenStreetMap" : "official Master Plan 2025"} line geometry.${st.route.note ? ` ${esc(st.route.note)}.` : ""}</p>`,
     sections: [section(key)],
     actions: [{ label: ridingKey === key ? "Riding…" : "Ride", title: "Camera inside the front car", run() { ride(key); } }, { label: "Stop", title: "Stop riding and tracking", run() { stopRide(); } }],
-    source: st.route.osm ? "Simulation · OpenStreetMap (ODbL)" : "Simulation · URA Master Plan 2025 rail layer (data.gov.sg) · station depths from docs/twin/UNDERGROUND_SOURCES.md" };
+    source: `${st.route.osm ? "Simulation · OpenStreetMap (ODbL)" : "Simulation · URA Master Plan 2025 rail layer (data.gov.sg) · station depths from docs/twin/UNDERGROUND_SOURCES.md"} · heights = local ground (${groundModel}) + rail level` };
   if (show) T.ui.card(card);
   if (cardTimer) clearInterval(cardTimer); cardTimer = setInterval(() => { if (T.ui.current() !== card) { clearInterval(cardTimer); cardTimer = null; return; } T.ui.cardSection(card, section(key)); }, 1000);
   return card;
@@ -488,7 +551,7 @@ function showCard(key, show = true) {
 function pick(picked) { if (!picked?.id || picked.id.module !== "trains" || !picked.id.key) return undefined; return showCard(picked.id.key, false); }
 function ride(key) {
   ridingKey = key; needClass = true; if (T.state.mode !== "fly") T.camera.mode("fly");   // the ridden train gets its box this tick, before the camera sits inside the car
-  T.camera.follow(() => { const st = active.get(key); if (!st) { stopRide(); return null; } const dir = st.D.dir; sample(st.route, st.s - dir * 2, tmp); const h = dir > 0 ? tmp.heading : (tmp.heading + 180) % 360; const [lon, lat] = offsetM(tmp.lon, tmp.lat, h, 1); return { lon, lat, height: tmp.z + 2.4, heading: h }; }, { offsetBack: 1, offsetUp: 0 });
+  T.camera.follow(() => { const st = active.get(key); if (!st) { stopRide(); return null; } const dir = st.D.dir; sample(st.route, st.s - dir * 2, tmp); const h = dir > 0 ? tmp.heading : (tmp.heading + 180) % 360; const [lon, lat] = offsetM(tmp.lon, tmp.lat, h, 1); return { lon, lat, height: groundAt(lon, lat) + tmp.z - seat(tmp.z) + 2.4, heading: h }; }, { offsetBack: 1, offsetUp: 0 });   // eye 2.4 m over the rail, which stands on the local ground
   T.ui.toast(`Riding a simulated ${active.get(key)?.route.name || "train"}`); if (card && cardKey === key) { card.actions[0].label = "Riding…"; T.ui.card(card); }
 }
 function stopRide() { if (ridingKey) { ridingKey = null; needClass = true; T.camera.follow(null); if (T.state.mode === "fly") T.camera.mode("orbit"); } }
@@ -523,13 +586,13 @@ const mod = {
     const { feats, stations, depthOf } = await loadData();
     for (const svc of SERVICES) { try { const r = buildRoute(svc, feats, stations, depthOf); if (r) { routes.push(r); for (const m of r.missing) if (!missingSeen.has(`${svc.code}:${m}`)) { missingSeen.add(`${svc.code}:${m}`); stationsMissing.push(`${svc.code}:${m}`); } stationsMatched += r.stations.length - (svc.loop ? 1 : 0); } else console.warn("[twin] trains: no route for", svc.code, svc.name || ""); } catch (e) { console.warn("[twin] trains: route failed", svc.code, e); } }
     try { const other = await T.data.json("rail/other.json"); const se = buildSentosa(other); if (se) { routes.push(se); source += " · Sentosa Express on OSM geometry"; } } catch (e) { console.info("[twin] trains: Sentosa Express skipped", e.message); }
-    routes.forEach(prepare);
+    routes.forEach(prepare); tableSamples = routes.reduce((n, r) => n + r.rs.length, 0); watchTerrain();
     if (stationsMissing.length) console.info("[twin] trains: stations not in the official layer (skipped):", stationsMissing.join(", "));
     T.on("mode", m => { if (ridingKey && m !== "fly") { ridingKey = null; needClass = true; T.camera.follow(null); } });
     T.on("card", c => { if (c !== card && cardTimer) { clearInterval(cardTimer); cardTimer = null; } });
     T.on("quality", q => { nearCap = q === "low" ? 4 : 8; needClass = true; });
     T.on("underground", () => { needClass = true; });   // tunnel trains hold box slots only in underground mode (reclassify's ugOn): re-tier now, not after the 1 s timer
-    console.info("[twin] trains ready:", routes.length, "routes,", routes.reduce((n, r) => n + r.stations.length, 0), "station stops; gaps bridged:", routes.reduce((n, r) => n + r.gaps, 0));
+    console.info("[twin] trains ready:", routes.length, "routes,", routes.reduce((n, r) => n + r.stations.length, 0), "station stops; gaps bridged:", routes.reduce((n, r) => n + r.gaps, 0), `· ${tableSamples} route samples on the ground (${groundModel})`);
   },
   setVisible(on) { visible = !!on; if (!on) stopRide(); else needClass = true; applyShow(); },
   onCamera(cam) {
@@ -542,6 +605,7 @@ const mod = {
     if (!routes.length || !visible || !pts) return;
     const t0 = performance.now(), sp = T.viewer.clock.multiplier, playing = T.viewer.clock.shouldAnimate;
     frozen = playing && sp > MAX_SPEED_MULT;
+    if (reheightJob) stepReheight();   // one slice of a ground re-seat (terrain appeared or changed) before this tick's positions
     if (!frozen) advance(now);
     if (needClass || t0 - lastClass > RECLASS_MS) reclassify();
     draw();
@@ -551,6 +615,7 @@ const mod = {
   pick,
   routes: () => routes,
   keys: () => [...active.keys()],
+  reheight(why) { scheduleReheight(why || "requested"); return tableSamples; },   // re-seat every route on the current ground (core / QA hook)
   stats() {
     const sec = T?.state?.time ? serviceSecond(T.state.time) : 0; let nextDeps = 0, running = 0, dwelling = 0, nP = 0, nS = 0, nB = 0, cars = 0;
     for (const r of routes) for (const D of r.dirs) for (const d of D.deps) if (d > sec && d <= sec + 600) nextDeps++;
@@ -559,10 +624,12 @@ const mod = {
     const on = visible && !!pts;
     return { trains: active.size, running, dwelling, lines: new Set(routes.map(r => r.code)).size, routes: routes.length, next_departures_10min: nextDeps, stations_matched: stationsMatched, stations_missing: stationsMissing.length,
              gaps_bridged: routes.reduce((n, r) => n + r.gaps, 0), route_km: +(routes.reduce((n, r) => n + r.len, 0) / 1000).toFixed(1), ms_frame: +msFrame.toFixed(2), frozen: frozen ? 1 : 0, band,
-             drawn: on ? active.size : 0, points: on ? nP : 0, sprites: on ? nS : 0, boxes: on ? nB : 0, box_cars: on ? cars : 0, box_slots: boxSlots.length, boxes_capped: boxesCapped, pool: pool.length, riding: ridingKey ? 1 : 0, source };
+             drawn: on ? active.size : 0, points: on ? nP : 0, sprites: on ? nS : 0, boxes: on ? nB : 0, box_cars: on ? cars : 0, box_slots: boxSlots.length, boxes_capped: boxesCapped, pool: pool.length, riding: ridingKey ? 1 : 0, source,
+             ground: groundModel, route_samples: tableSamples, reheights, reheight_pending: reheightJob ? 1 : 0 };
   },
   destroy() {
     stopRide(); if (cardTimer) { clearInterval(cardTimer); cardTimer = null; }
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } if (offTerrain) { try { offTerrain(); } catch {} offTerrain = null; } reheightJob = null; tableSamples = 0;
     for (const c of [pts, bbs, boxes]) if (c) scene.primitives.remove(c); pts = bbs = boxes = null;
     pool = []; poolFree = []; boxSlots = []; nearList.length = 0; active.clear(); nPt = nSpr = nBox = 0;
     for (const r of routes) for (const D of r.dirs || []) { D.recs = []; D.lo = D.hi = 0; }

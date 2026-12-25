@@ -1,9 +1,10 @@
-/* Singapore twin — viewer core (lane V1 / V1b). Boots CesiumJS, owns window.TWIN (CONTRACT §4 + Additions), the layer panel,
-   picking, camera modes, search, clock, status, quality profiles, the hash deep-link API and the coverage board.
+/* Singapore twin — viewer core (lane V1 / V1b). Boots CesiumJS, owns window.TWIN (CONTRACT §4 + Additions), the terrain grid and its
+   events ("terrain" / "terrain:ready", TERRAIN CONTRACT — see makeTerrain), the layer panel, picking, camera modes, search, clock,
+   status, quality profiles, the hash deep-link API and the coverage board.
    Modules live in one file each (see config.js); every module hook runs inside try/catch with a per-module error counter,
    so a failing module can never take the page down. */
-import cfg, { DEV } from "./config.js?v=4";
-import { throttle, debounce, esc, clamp, deg, rad, offsetM, bearing, fmtNum, pointInRing } from "./util.js?v=4";
+import cfg, { DEV } from "./config.js?v=5";
+import { throttle, debounce, esc, clamp, deg, rad, offsetM, bearing, fmtNum, pointInRing } from "./util.js?v=5";
 
 const C = window.Cesium;
 const $ = s => document.querySelector(s);
@@ -63,9 +64,14 @@ T.geo = {
   decode(o, flat) { const out = new Array(flat.length); for (let i = 0; i < flat.length; i += 2) { out[i] = o[0] + flat[i] * 1e-6; out[i + 1] = o[1] + flat[i + 1] * 1e-6; } return out; },
   /* Ground = the rendered terrain surface when the globe has a fine tile there, else the DEM grid, else 0 (flat ellipsoid).
      Coarse globe tiles (levels 0–4, the first frames or a fast camera jump) render chords kilometres BELOW the surface, so the
-     mesh height is trusted only when it agrees with the DEM within 25 m (or, without a DEM, is a plausible Singapore height). */
+     mesh height is trusted only when it agrees with the DEM within 25 m (or, without a DEM, is a plausible Singapore height).
+     Until the grid's "terrain:ready" (T.terrain.meshReady, false on every new grid) the mesh is not read at all: right after a
+     T.reloadTerrain() swap the globe still shows the PREVIOUS grid — which agrees with the new one within 25 m over most of the
+     island (HDB precincts keep 5–15 m lifts), so the 25 m test alone handed every synchronous "terrain" listener the OLD heights
+     (QA stage 2, F1) — and at boot it is the coarse first frames. The grid the globe is being built from is the answer then. */
   groundHeight(lon, lat) {
     const dem = T.terrain ? T.terrain.heightAt(lon, lat) : 0;
+    if (T.terrain && !T.terrain.meshReady) return dem;                           // the mesh on screen may belong to another grid: never read it
     let h; try { h = T.scene?.globe.getHeight(C.Cartographic.fromDegrees(lon, lat)); } catch { h = undefined; }
     if (!Number.isFinite(h)) return dem;
     if (T.terrain) return Math.abs(h - dem) <= 25 ? h : dem;
@@ -196,12 +202,35 @@ T.status = {
 let viewer, scene, camera, canvas, lastCam = null, driveFn = null, followFn = null, followOpts = null;
 const keys = new Set();
 let walkEye = cfg.walk.eye;
-let terrainAttribution = null;
+let terrainAttribution = null, terrainGen = 0, terrainReadyOff = null, terrainReadyTimer = null;
 
+/* ---------------- terrain (TERRAIN CONTRACT, 2026-12-25) ----------------
+   T.terrain = { ok, meta, heightAt(lon,lat), source, attribution, px_m, built, range, kind, model, bare, surfaceBin, bareInfo, gen, meshReady }
+   · model = terrain.json `model`. "bare-earth estimate" = build_terrain.py's bare pass (buildings + forest masked and filled from the open
+     ground around them; the raw SRTM-type grid is kept beside it as `surface_bin`). A grid without the word is the SURFACE model: tower
+     clusters and canopy read 10–90 m above the street (Raffles Place 89 m). bare === true exactly when the served grid is the bare-earth
+     estimate; then T.geo.bareHeight === T.geo.groundHeight (the rendered ground IS the bare estimate). Without a bare grid T.geo.bareHeight
+     is NOT defined — underground.js reads its absence as "open the surface DEM yourself". No module may assume either model: read T.terrain.bare.
+   · heightAt = bilinear read of the grid the globe is built from (cheap, any count); T.geo.groundHeight = the rendered mesh where a fine
+     tile exists, else heightAt. Modules place everything at T.geo.groundHeight(lon, lat) + their own offset.
+   Events (payload = T.terrain; both are emitted by boot / reloadTerrain, never by makeTerrain itself):
+   · "terrain"        a grid was (re)loaded AND the globe already holds its provider: T.terrain is a NEW object, gen += 1, meshReady = false,
+                      T.geo.bareHeight set or removed. At boot it fires once the Viewer exists, before any module is registered (no listener
+                      yet; modules read T.terrain in init); on every T.reloadTerrain() it fires right AFTER `viewer.terrainProvider` was
+                      swapped. Until "terrain:ready" T.geo.groundHeight returns heightAt (the new grid) and never the mesh — which for the
+                      next frame is still the previous grid's — so a synchronous listener re-seating on the event gets the new ground
+                      (QA stage 2, F1: nature / live re-seated every tree and taxi at the OLD surface heights after a surface → bare swap).
+                      Recompute every height you placed (buildings.js rebuilds its tiles; the seat tables of pois / signs / nature / rail /
+                      trains / live / transport re-read the ground).
+   · "terrain:ready"  once per grid, after the modules are registered and the globe has rendered its first complete tile set from the
+                      provider (or 20 s passed): meshReady = true on the same object and T.geo.groundHeight now prefers the rendered mesh
+                      around the camera (where it agrees with the grid within 25 m). For cheap re-checks (stamp compare, a few mesh picks);
+                      the grid itself did not change. */
 async function makeTerrain() {
   try {
-    const meta = await T.data.json(`${cfg.paths.terrain}/terrain.json`);
-    const grid = await loadHeightGrid(meta);
+    const reload = terrainGen > 0;
+    const meta = await T.data.json(`${cfg.paths.terrain}/terrain.json`, { fresh: reload });
+    const grid = await loadHeightGrid(meta, reload);
     const W = meta.w, H = meta.h, [bw, bs, be, bn] = meta.bbox, scale = meta.scale ?? 0.1, offset = meta.offset ?? 0;
     const isRaw = grid instanceof Uint16Array;
     const v = (x, y) => { const r = grid[y * W + x]; return isRaw ? r * scale + offset : r; };
@@ -213,23 +242,51 @@ async function makeTerrain() {
       const h = (v(x0, y0) * (1 - tx) + v(x1, y0) * tx) * (1 - ty) + (v(x0, y1) * (1 - tx) + v(x1, y1) * tx) * ty;
       return h > 0 ? h : 0;
     };
-    T.terrain = { ok: true, meta, heightAt, source: meta.source || null, attribution: meta.attribution || null, px_m: meta.px_m ?? null, built: meta.built || null, range: meta.height_range_m || null, kind: meta.bin ? "bin" : "png" };
-    terrainAttribution = meta.attribution || null;
+    const model = String(meta.model || "surface model (not stated)"), bare = /bare/i.test(model);
     const ts = new C.GeographicTilingScheme(), N = 32;
-    log(`terrain: custom heightmap (${meta.bin ? "uint16 bin" : "png"}, ${W}×${H}, ${meta.source || ""})`);
-    return new C.CustomHeightmapTerrainProvider({ width: N, height: N, tilingScheme: ts, credit: meta.attribution ? new C.Credit(meta.attribution) : undefined, callback(x, y, level) {
+    /* the provider is built BEFORE T.terrain is replaced: a grid the globe cannot render never becomes "the served grid" (a failed reload keeps the current one, as its toast says) */
+    const provider = new C.CustomHeightmapTerrainProvider({ width: N, height: N, tilingScheme: ts, credit: meta.attribution ? new C.Credit(meta.attribution) : undefined, callback(x, y, level) {
       const rect = ts.tileXYToRectangle(x, y, level), out = new Float32Array(N * N);
       const w = deg(rect.west), e = deg(rect.east), s = deg(rect.south), n = deg(rect.north);
       if (e < bw || w > be || n < bs || s > bn) return out;                       // whole tile at sea / outside the DEM: all zeros
       for (let j = 0; j < N; j++) { const lat = n - (n - s) * j / (N - 1); for (let i = 0; i < N; i++) out[j * N + i] = heightAt(w + (e - w) * i / (N - 1), lat); }
       return out;
     } });
-  } catch (e) { log("terrain: flat ellipsoid (" + (e.message || e) + ")"); T.terrainInfo = { ok: false, reason: String(e.message || e) }; return new C.EllipsoidTerrainProvider(); }
+    /* meshReady: false on every new grid — T.geo.groundHeight reads heightAt alone until armTerrainReady fires "terrain:ready" for this object */
+    T.terrain = { ok: true, meta, heightAt, source: meta.source || null, attribution: meta.attribution || null, px_m: meta.px_m ?? null, built: meta.built || null, range: meta.height_range_m || null, kind: meta.bin ? "bin" : "png",
+                  model, bare, surfaceBin: meta.surface_bin || null, bareInfo: bare ? (meta.bare || {}) : null, gen: ++terrainGen, meshReady: false };
+    if (bare) T.geo.bareHeight = T.geo.groundHeight; else delete T.geo.bareHeight;       // bareHeight exists only while the served grid is the bare estimate
+    /* the credit sentence is the source's own; the strip also says what this project did to it (honesty: the grid is derived, not the USGS product) */
+    terrainAttribution = meta.attribution ? meta.attribution + (bare ? " Bare-earth estimate derived from it by this project (building and forest masks filled from the open ground around them)." : "") : null;
+    log(`terrain: custom heightmap (${meta.bin ? "uint16 bin" : "png"}, ${W}×${H}, ${meta.source || ""}) · model: ${model}${bare ? " · T.geo.bareHeight = groundHeight" : ""}${reload ? ` · reload #${terrainGen}` : ""}`);
+    return provider;                                                            // the "terrain" event is the caller's: boot / reloadTerrain emit it once the globe holds this provider (F1)
+  } catch (e) { log("terrain: flat ellipsoid (" + (e.message || e) + ")"); T.terrainInfo = { ok: false, reason: String(e.message || e) }; return null; }
 }
-async function loadHeightGrid(meta) {
+/* "terrain:ready" (notes above): armed after the modules are registered and after every reload; fires once for the grid that was current
+   when it was armed — a newer grid cancels the older arm and arms its own. */
+function armTerrainReady() {
+  if (terrainReadyOff) { terrainReadyOff(); terrainReadyOff = null; } clearTimeout(terrainReadyTimer); terrainReadyTimer = null;
+  const ter = T.terrain; if (!ter || !scene) return;
+  let n = 0;
+  const fire = why => { if (terrainReadyOff) { terrainReadyOff(); terrainReadyOff = null; } clearTimeout(terrainReadyTimer); terrainReadyTimer = null;
+    if (T.terrain !== ter || ter.meshReady) return; ter.meshReady = true; log(`terrain: mesh ready (${why}) · ${ter.model}`); T.emit("terrain:ready", ter); };
+  terrainReadyOff = scene.postRender.addEventListener(() => { if (T.terrain !== ter) { fire("superseded"); return; } if (++n > 10 && scene.globe.tilesLoaded) fire("globe tiles loaded"); });
+  terrainReadyTimer = setTimeout(() => fire("20 s timeout — tiles still streaming"), 20000);
+}
+/* Re-read terrain.json + heights.bin (cache bypassed) and swap the globe's provider: build_terrain.py can be re-run under a live page.
+   Emits "terrain" (new T.terrain) AFTER the globe holds the new provider, then "terrain:ready"; a failed read keeps the current grid.
+   Returns true on success. */
+T.reloadTerrain = async function reloadTerrain() {
+  const tp = await makeTerrain(); if (!tp) { ui.toast(`Terrain reload failed — keeping the current grid (${T.terrainInfo?.reason || "?"})`, 4000); return false; }
+  if (viewer) { viewer.terrainProvider = tp; addAttribution([terrainAttribution]); armTerrainReady(); }
+  T.emit("terrain", T.terrain);                 // F1: only now — listeners re-seat through T.geo.groundHeight, which reads the new grid (meshReady false), not the mesh still on screen
+  if (viewer) dispatchCamera();
+  ui.toast(`Terrain reloaded: ${T.terrain.model}`, 3000); return true;
+};
+async function loadHeightGrid(meta, fresh = false) {
   const scale = meta.scale ?? 0.1, offset = meta.offset ?? 0;
   if (meta.bin) {
-    const r = await fetch(T.data.url(`${cfg.paths.terrain}/${meta.bin}`)); if (!r.ok) throw new Error(`${r.status} ${meta.bin}`);
+    const r = await fetch(T.data.url(`${cfg.paths.terrain}/${meta.bin}`), { cache: fresh ? "no-store" : "default" }); if (!r.ok) throw new Error(`${r.status} ${meta.bin}`);
     const buf = await r.arrayBuffer(); const u = new Uint16Array(buf);
     if (u.length !== meta.w * meta.h) throw new Error(`heights.bin has ${u.length} samples, terrain.json says ${meta.w}×${meta.h}`);
     return u;                                                                      // raw uint16 kept (18 MB); scaled on read
@@ -276,7 +333,8 @@ function wireAttribStrip() {
 async function boot() {
   const splashMsg = $("#splashMsg");
   splashMsg.textContent = "terrain…";
-  const [terrainProvider] = await Promise.all([makeTerrain(), stampFromManifest()]);   // the data-build stamp must be known before the first tile fetch
+  const [tp] = await Promise.all([makeTerrain(), stampFromManifest()]);   // the data-build stamp must be known before the first tile fetch
+  const terrainProvider = tp || new C.EllipsoidTerrainProvider();          // no grid: flat ellipsoid, T.terrain stays undefined (T.terrainInfo says why)
   splashMsg.textContent = "scene…";
   const prof = T.quality;
   viewer = T.viewer = new C.Viewer("cesiumContainer", {
@@ -315,6 +373,7 @@ async function boot() {
   wireHeader(); wirePanel(); wirePicking(); wireKeys(); wireCamera(); wireClock(); wireStatus(); wireLive(); wireHash(); wireAttribStrip();
   addAttribution(cfg.attribution);                       // the terrain sentence joins the strip after the module credits (below)
   if (DEV) { $("#phase").textContent = "phase 1 · dev"; $("#dataNote").textContent = "?dev=1: verbose console (same data)"; }
+  if (T.terrain) T.emit("terrain", T.terrain);           // the grid the globe was built with (terrain notes): no listener exists yet — modules read T.terrain in init — one emit path, same rule as reloadTerrain
   T.emit("ready", T);
   splashMsg.textContent = "layers…";
   // modules (a module import that fails on the network is retried twice; a missing file is logged and skipped)
@@ -325,6 +384,7 @@ async function boot() {
   $("#layersMeta").textContent = `${T.modules.size} module${T.modules.size === 1 ? "" : "s"}`;
   if (terrainAttribution) addAttribution([terrainAttribution]);
   dispatchCamera();
+  armTerrainReady();                                      // "terrain:ready" once the globe has rendered its first full tile set (terrain notes above)
   // #mode after the camera and the modules are in place (walk needs the ground, drive needs the sim)
   if (H0.mode && H0.mode !== "orbit") applyHashMode(H0.mode, !!(H0.at || vp0));
   if (vp0?.stand && !H0.mode) T.camera.mode("fly");
@@ -1071,7 +1131,8 @@ function coverage() {
   }));
   return {
     t: new Date().toISOString(), version: cfg.version, cesium: cfg.cesium.version, quality: T.state.quality, mode: T.state.mode, fps: T.perf.fps,
-    terrain: T.terrain ? { ok: true, source: T.terrain.source, kind: T.terrain.kind, px_m: T.terrain.px_m, built: T.terrain.built, range: T.terrain.range } : (T.terrainInfo || { ok: false }),
+    terrain: T.terrain ? { ok: true, source: T.terrain.source, kind: T.terrain.kind, px_m: T.terrain.px_m, built: T.terrain.built, range: T.terrain.range,
+                           model: T.terrain.model, bare: T.terrain.bare, surface_bin: T.terrain.surfaceBin, samples: T.terrain.bareInfo?.samples || null, gen: T.terrain.gen, meshReady: T.terrain.meshReady } : (T.terrainInfo || { ok: false }),
     modules, errors: modules.reduce((a, m) => a + m.errors, 0), manifests: { osm: covCache.osm, official: covCache.official, live: covCache.live || liveStatus, terrain: covCache.terrain, loadedAt: covCache.loadedAt },
     notYet: cfg.coverage?.notYet || [], phases: cfg.coverage?.phases || [], attribution: T.attribution.list(),
   };
@@ -1118,6 +1179,11 @@ function renderCoverage(cov) {
     }).join("");
   }).join("");
   const osm = man.osm, off = man.official, live = man.live, ter = man.terrain || cov.terrain;
+  /* the grid's model word (an estimate either way → approx) and build_terrain.py's check points: surface reading → bare-earth estimate, metres */
+  const terModel = ter?.model ? ` <span class="tw-b approx" title="${esc(/bare/i.test(ter.model) ? "bare-earth ESTIMATE derived from the SRTM-type surface grid: buildings and forest masked and filled from the open ground around them — not a surveyed DTM" : "SRTM-type SURFACE model: tower clusters and tree canopy read above the real ground")}">${esc(ter.model)}</span>` : "";
+  const terSamples = ter?.bare?.samples || ter?.samples || null;
+  const terChips = terSamples ? `<div class="chips">${Object.entries(terSamples).filter(([, v]) => Array.isArray(v) && v.length >= 2).map(([k, v]) =>
+    `<span class="chip" title="surface grid ${fmtNum(v[0], 1)} m → bare-earth estimate ${fmtNum(v[1], 1)} m"><b>${esc(fmtNum(v[1], 1))} m</b> ${esc(k.replace(/_/g, " "))} <span class="dim">(was ${esc(fmtNum(v[0], 1))})</span></span>`).join("")}</div>` : "";
   const offRows = off?.datasets ? Object.entries(off.datasets).sort((a, b) => a[0].localeCompare(b[0])).map(([k, d]) => `<tr><td>${esc(k)}</td><td>${esc(d.agency || "")}</td><td class="num">${d.rows != null ? fmtNum(d.rows) : "—"}</td><td>${fmtT(d.fetched || d.built)}</td><td><span class="tw-b ${d.status === "ok" ? "official" : "err"}">${esc(d.status || "?")}</span></td></tr>`).join("") : "";
   const liveRows = live?.sources ? Object.entries(live.sources).map(([k, s]) => `<tr><td>${esc(k)}</td><td>${s.needs_key ? `<span class="tw-b approx">needs key</span>` : s.ok ? `<span class="tw-b official">ok</span>` : `<span class="tw-b err">down</span>`}</td><td class="num">${s.n != null ? fmtNum(s.n) : "—"}</td><td>${fmtT(s.feed_t || s.t)} <span class="dim">${esc(ago(s.feed_t || s.t))}</span></td><td class="dim">every ${s.every_s ?? "?"} s${s.src ? ` · ${esc(s.src)}` : ""}${s.err && !s.needs_key ? ` · ${esc(s.err)}` : ""}</td></tr>`).join("") : "";
   const counts = osm?.counts || {};
@@ -1139,7 +1205,7 @@ function renderCoverage(cov) {
         <h3>Data on disk</h3>
         <table class="kv">
           <tr><th>OSM extract</th><td>${osm ? `${esc(osm.osm_date || "?")} · ${esc(osm.osm_source_id || "")} · tiles built ${fmtT(osm.built)}<div class="chips">${osmChips}</div>` : `<span class="dim">manifest.json not found</span>`}</td></tr>
-          <tr><th>Terrain</th><td>${ter && (ter.ok !== false) ? `${esc(ter.source || "custom heightmap")} · ${ter.px_m ? `${ter.px_m} m px` : ""} · ${ter.height_range_m || ter.range ? `0–${fmtNum((ter.height_range_m || ter.range)[1], 0)} m` : ""} · built ${fmtT(ter.built)}<div class="dim">${esc(ter.note || "")}</div>` : `<span class="dim">flat ellipsoid (no data/twin/terrain)</span>`}</td></tr>
+          <tr><th>Terrain</th><td>${ter && (ter.ok !== false) ? `${esc(ter.source || "custom heightmap")}${terModel} · ${ter.px_m ? `${ter.px_m} m px` : ""} · ${ter.height_range_m || ter.range ? `0–${fmtNum((ter.height_range_m || ter.range)[1], 0)} m` : ""} · built ${fmtT(ter.built)}${terChips}<div class="dim">${esc(ter.note || "")}</div>` : `<span class="dim">flat ellipsoid (no data/twin/terrain)</span>`}</td></tr>
           <tr><th>Official datasets</th><td>${off ? `${Object.keys(off.datasets || {}).length} datasets · built ${fmtT(off.built)}<details><summary>list</summary><table class="sub"><thead><tr><th>dataset</th><th>agency</th><th>rows</th><th>fetched</th><th></th></tr></thead><tbody>${offRows}</tbody></table></details>` : `<span class="dim">official_manifest.json not found</span>`}</td></tr>
           <tr><th>Live feed</th><td>${live ? `live_feed.py · status ${fmtT(live.t)} <span class="dim">${esc(ago(live.t))}</span><table class="sub"><thead><tr><th>source</th><th></th><th>n</th><th>feed time</th><th></th></tr></thead><tbody>${liveRows}</tbody></table>` : `<span class="dim">live/status.json not found — start pipeline/twin/live_feed.py</span>`}</td></tr>
         </table>

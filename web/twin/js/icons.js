@@ -1,7 +1,7 @@
 /* Singapore twin — shared helpers for the lane-P1 modules (rail.js, pois.js, nature.js): canvas pin / tree glyphs, the
    layer-row sub-panel (file status · sub-toggles · Reload), the official_manifest.json watcher, GeoJSON → Cesium geometry
    helpers and small colour/label utilities. Nothing here draws on its own. */
-import { esc, distM } from "./util.js?v=4";
+import { esc, distM } from "./util.js?v=5";
 
 const C = window.Cesium;
 

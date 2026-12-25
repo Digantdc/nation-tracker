@@ -2,8 +2,14 @@
    (roads/graph.json, CONTRACT §3.2); real car positions are not public. The integration runs in sim_worker.js (Web Worker)
    at 10 Hz; this thread extrapolates positions (p + v·dt in ECEF) and moves PointPrimitives (far) / Billboard sprites (near).
    Pick → card with Ride along · Track · Stop; TWIN.sim.registerDrive makes the core's Drive button ride a vehicle.
-   Emits TWIN "sim:load" {wayId: vehiclesNow} and "sim:flow" {wayId: vehiclesPerMin} every 5 s for roads.js. */
-import { esc, deg, clamp } from "./util.js?v=4";
+   Emits TWIN "sim:load" {wayId: vehiclesNow} and "sim:flow" {wayId: vehiclesPerMin} every 5 s for roads.js.
+   Signals (J-04): re-emits the worker's signal TABLE as "sim:signals" {gen, n, t, cycle, windows:{A:{green,amber},B:{…}}, axisTol, colours,
+   node:Int32Array, lon:Float64Array, lat:Float64Array, axis:Float32Array, offset:Float32Array} once per graph generation (signs.js lights
+   every head within 60 m of a row on that row's offset + axis — the colours the cars obey) and the worker's 1 Hz colours as
+   "sim:signals:state" {gen, n, t, phase, colourA, colourB, nextA, nextB} (Uint8Arrays per table row; colour 1 green 2 amber 3 red, next = s
+   to the group's next colour). mod.signals() returns the table for a listener that loaded late; mod.signalAt(lon, lat, heading?, date?)
+   reads the nearest row's colour on the page clock. All SIM: real signal timings are not published. */
+import { esc, deg, clamp } from "./util.js?v=5";
 
 const C = window.Cesium;
 const STRIDE = 10;
@@ -20,7 +26,10 @@ let ptRefs = [], ids = [], bbPool = [], slotVeh = null, vehSlot = null, slotKind
 let hiddenRide = -1, ptsShown = false, rr = 0, msFrame = 0, msFrameMax = 0, lastClockPost = 0, lastSpeed = -1, lastPlaying = null, night = null, visible = true;
 let lastCam = null, loadNow = new Map(), loadPerMin = new Map(), loadT = 0, graphBytes = 0, headTimer = null;
 let riding = -1, tracking = -1, trackTimer = null, card = null, cardVeh = -1, describeCache = new Map(), requested = -1, rowNote = null;
+let sigTable = null, sigState = null, sigCells = null, sigStatePosts = 0, sigTables = 0;   // traffic-signal table (per graph generation) + the worker's latest 1 Hz colours (J-04)
 const scratch = new C.Cartesian3(), carto = new C.Cartographic();
+const M_LON = 111320, M_LAT = 110574, SIG_NEAR = 60;                                        // metres per degree near the equator · signalAt search radius (= signs.js SIM_NEAR)
+const angDiff = (a, b) => { let d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
 const sprites = new Map();   // key → canvas
 
 const speedMult = () => T.viewer?.clock?.multiplier ?? 1;
@@ -56,12 +65,14 @@ const tintOf = (v, kind) => {
 
 /* ---------- worker ---------- */
 function startWorker() {
-  worker = new Worker(new URL("./sim_worker.js?v=4", import.meta.url));
+  worker = new Worker(new URL("./sim_worker.js?v=5", import.meta.url));
   worker.onmessage = ev => {
     const m = ev.data;
     if (m.type === "ready") { ready = true; info = m; graphBytes = m.bytes; N = m.n; buildPrimitives(); if (m.reloaded) T.ui.toast("Traffic sim: road graph reloaded"); console.info("[twin] vehicles worker ready", m.n, "vehicles ·", m.component, "nodes in the largest component"); }
     else if (m.type === "snap") onSnap(m);
     else if (m.type === "load") onLoad(m);
+    else if (m.type === "signals") onSignals(m);
+    else if (m.type === "signals:state") onSignalState(m);
     else if (m.type === "describe") onDescribe(m);
     else if (m.type === "error") { lastErr = m.msg; console.warn("[twin] vehicles worker:", m.msg); }
   };
@@ -161,6 +172,42 @@ function onLoad(m) {
   loadT = m.t; T.emit("sim:load", obj); T.emit("sim:flow", flow);
 }
 
+/* ---------- traffic signals for signs.js and cards (J-04): the worker owns the clock, this thread only forwards and reads ---------- */
+const sigCell = (lon, lat) => `${Math.floor(lon * 1000)},${Math.floor(lat * 1000)}`;   // 0.001° cells (≈ 111 m), the same key signs.js uses
+function onSignals(m) {
+  const { type, ...table } = m;                                                           // the message minus its routing field = the event payload
+  if (!(table.n > 0) || !table.lon || !table.offset) return;
+  table.source = "sim_worker.js fixed 90 s cycle — SIMULATED, real signal timings are not published";
+  sigTable = table; sigState = null; sigTables++;
+  sigCells = new Map(); for (let i = 0; i < table.n; i++) { const k = sigCell(table.lon[i], table.lat[i]); let c = sigCells.get(k); if (!c) sigCells.set(k, c = []); c.push(i); }
+  T.emit("sim:signals", table);
+  console.info("[twin] vehicles: signal table", table.n, "nodes → sim:signals (signs.js heads now share the cars' clock)");
+}
+function onSignalState(m) {
+  if (!sigTable || m.gen !== sigTable.gen || m.n !== sigTable.n) return;                  // a state from before a graph reload
+  const { type, ...state } = m; sigState = state; sigStatePosts++; T.emit("sim:signals:state", state);
+}
+/* colour · seconds to the next colour · that colour, for one approach group at cycle time x (s) — the worker's groupColour/groupNext in table terms */
+function groupAt(tbl, onA, x) {
+  const w = onA ? tbl.windows.A : tbl.windows.B, [g0, g1] = w.green, [a0, a1] = w.amber;
+  const colour = x >= g0 && x < g1 ? "green" : x >= a0 && x < a1 ? "amber" : "red";
+  const next = x < g0 ? g0 - x : x < g1 ? g1 - x : x < a1 ? a1 - x : tbl.cycle - x + g0;
+  return { colour, next, nextColour: colour === "green" ? "amber" : colour === "amber" ? "red" : "green" };
+}
+/* Nearest simulated signal node within 60 m and its colour for an approach heading (degrees; omitted = group A) at `date` (default: the scene clock). */
+function signalAt(lon, lat, heading, date) {
+  if (!sigTable || !sigCells) return null;
+  const t = sigTable, cx = Math.floor(lon * 1000), cy = Math.floor(lat * 1000); let best = -1, bd = SIG_NEAR;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const c = sigCells.get(`${cx + dx},${cy + dy}`); if (!c) continue;
+    for (const i of c) { const d = Math.hypot((t.lon[i] - lon) * M_LON, (t.lat[i] - lat) * M_LAT); if (d < bd) { bd = d; best = i; } } }
+  if (best < 0) return null;
+  const ms = (date || T.state.time || new Date()).getTime(), x = ((ms / 1000 + t.offset[best]) % t.cycle + t.cycle) % t.cycle, axis = t.axis[best];
+  const onA = heading == null || !Number.isFinite(+heading) ? true : angDiff(+heading, axis) <= t.axisTol || angDiff(+heading, (axis + 180) % 360) <= t.axisTol;
+  const g = groupAt(t, onA, x);
+  return { node: t.node[best], lon: t.lon[best], lat: t.lat[best], dist_m: +bd.toFixed(1), axis, offset: t.offset[best], group: onA ? "A" : "B", phase: +x.toFixed(1), cycle: t.cycle,
+           colour: g.colour, next_s: Math.ceil(g.next), next: g.nextColour, simulated: true };
+}
+
 /* ---------- card / ride / track ---------- */
 function posOf(v) {
   if (!snap) return null; const sp = speedMult(), e = snapMeta.frozen ? 0 : clamp((T.state.time.getTime() - snapT) / 1000, 0, 0.3 * Math.max(1, sp) + 0.2);
@@ -176,14 +223,15 @@ function section(v, d) {
   const o = v * STRIDE, sp = Math.round(snap[o + 7] * 3.6), k = snap[o + 8] | 0;
   if (!d || d.limitKmh === undefined) return { id: "sim", title: "Simulated state", badge: { text: "sim", kind: "sim" }, rows: [["Kind", KIND_LABEL[k]], ["Speed", `${sp} km/h`], ["Road", "reading the simulation…"]] };
   const rows = [["Kind", KIND_LABEL[KIND.indexOf(d.kind) >= 0 ? KIND.indexOf(d.kind) : k]], ["Road", d.road || `unnamed ${d.cls || "road"}`], ["Class", d.cls], ["Speed", `${sp} km/h (limit ${d.limitKmh} km/h${d.todFactor < 1 ? ` · ${d.todFactor === 0.55 ? "peak" : "daytime"} flow ×${d.todFactor}` : ""})`],
-    ["Next junction", d.nextJunction ? `${d.nextJunction} · ${d.distToNode} m` : `${d.distToNode} m ahead`], ["Signal ahead", d.signalNode ? d.signal : "none at the next node"], ["State", snapMeta.frozen ? "frozen (clock paused or above 60×)" : d.state],
+    ["Next junction", d.nextJunction ? `${d.nextJunction} · ${d.distToNode} m` : `${d.distToNode} m ahead`],
+    ["Signal ahead", d.signalNode ? `${d.signal}${d.signalNextS != null && !snapMeta.frozen ? ` · ${d.signalNext} in ${d.signalNextS} s` : ""} (simulated, shared with the Signs heads)` : "none at the next node"], ["State", snapMeta.frozen ? "frozen (clock paused or above 60×)" : d.state],
     ["One-way", d.oneway ? "yes" : "no"], ["Lanes", d.lanes], d.depth ? ["Depth", `${d.depth} m (road tunnel)`] : null];
   return { id: "sim", title: "Simulated state", badge: { text: "sim", kind: "sim" }, rows };
 }
 function showCard(v, show = true) {
   cardVeh = v; const d = describeCache.get(v) || {}; const k = snap[v * STRIDE + 8] | 0;
   card = { title: `Simulated vehicle · ${KIND_LABEL[k]}`, subtitle: "Traffic (simulated)", badges: [{ text: "sim", kind: "sim" }, { text: "OSM roads", kind: "osm" }],
-    html: `<p class="tw-note">Synthetic traffic on the real road graph; real car positions are not public. Speeds follow the road's limit × a time-of-day factor; signals run a fixed 90 s cycle.</p>`,
+    html: `<p class="tw-note">Synthetic traffic on the real road graph; real car positions are not public. Speeds follow the road's limit × a time-of-day factor; signals run a fixed 90 s cycle — the same clock the Signs layer's heads show, so the cars queue at the red you see.</p>`,
     sections: [section(v, describeCache.get(v))],
     actions: [{ label: riding === v ? "Riding…" : "Ride along", title: "Chase camera behind this vehicle (Drive mode)", run() { requested = v; if (T.state.mode === "drive") startDrive(); else T.camera.mode("drive"); } },
               { label: tracking === v ? "Tracking…" : "Track", title: "Keep this card updating", run() { track(v); } },
@@ -231,11 +279,16 @@ const mod = {
   setVisible, tick, onCamera, pick,
   /* vehicles now / per minute on an OSM way (for roads.js cards) */
   loadOn(wayId) { const w = +String(wayId).replace(/^w/, ""); return { now: loadNow.get(w) || 0, perMin: loadPerMin.get(w) || 0, t: loadT }; },
+  /* traffic signals (J-04): the table signs.js pulls when it loads after the "sim:signals" event; the latest 1 Hz colours; a point query */
+  signals() { return sigTable; },
+  signalState() { return sigState; },
+  signalAt,
   stats() {
     return { vehicles: N, moving: snapMeta.moving || 0, queued: snapMeta.queued || 0, stopped_signal: snapMeta.red || 0, ms_frame: +msFrame.toFixed(2), ms_frame_max: +msFrameMax.toFixed(1), ms_worker_step: +(snapMeta.stepMs || 0).toFixed(2),
              component_nodes: info.component || 0, component_share: info.componentShare || 0, components: info.components || 0, signals: info.signals || 0, snapshots, sprites: nearCount, frozen: snapMeta.frozen ? 1 : 0,
-             respawns: snapMeta.respawns || 0, uturns: snapMeta.uturns || 0, graph_kb: Math.round(graphBytes / 1024), tunnel_ways: info.tunnelWays || 0, ready: ready ? 1 : 0, riding: riding >= 0 ? 1 : 0 };
+             respawns: snapMeta.respawns || 0, uturns: snapMeta.uturns || 0, graph_kb: Math.round(graphBytes / 1024), tunnel_ways: info.tunnelWays || 0, ready: ready ? 1 : 0, riding: riding >= 0 ? 1 : 0,
+             signal_nodes: sigTable?.n || 0, signal_tables: sigTables, signal_state_posts: sigStatePosts, signal_state_age_s: sigState ? +((T.state.time?.getTime?.() ?? Date.now()) / 1000 - sigState.t / 1000).toFixed(1) : null };
   },
-  destroy() { stopFollow(); untrack(); if (headTimer) clearInterval(headTimer); if (worker) worker.terminate(); worker = null; if (pts) scene.primitives.remove(pts); if (bbs) scene.primitives.remove(bbs); pts = bbs = null; },
+  destroy() { stopFollow(); untrack(); if (headTimer) clearInterval(headTimer); if (worker) worker.terminate(); worker = null; if (pts) scene.primitives.remove(pts); if (bbs) scene.primitives.remove(bbs); pts = bbs = null; sigTable = sigState = sigCells = null; },
 };
 export default mod;

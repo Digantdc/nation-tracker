@@ -9,9 +9,18 @@
    drawn only at the island band (alpha ≤ 0.10) from onCamera and released when the camera comes closer; speed bands are
    one static Primitive with a colour per link instead of one material per polyline; camera poles and wind arrows are two small
    Primitives for the same reason. QA fixes 12-24: the area overlays tessellate in the worker, PSI labels follow the labels switch,
-   the band is forgotten while the layer is hidden, stats() keeps the feed totals first (the coverage board shows 12 entries). */
-import cfg from "./config.js?v=4";
-import { esc, fmtNum, offsetM, distM } from "./util.js?v=4";
+   the band is forgotten while the layer is hidden, stats() keeps the feed totals first (the coverage board shows 12 entries).
+   Terrain contract (lane H-live, 12-25): every mark stands on T.geo.groundHeight(lon, lat) + its own offset (taxi +2 · camera pole 0→9 and
+   glyph +9.5 · temperature +60 · incident +12 · PSI label +400 · wind arrow +45 over the highest ground along its length) — whatever model
+   the served grid is (the SRTM-type surface model or the bare-earth estimate build_terrain.py writes: T.terrain.bare / terrain.json
+   `model` says which, nothing here assumes it). The disc sets (station marks, Rain areas, PSI tint) are GroundPrimitives draped on the terrain where Cesium
+   supports them, else flat discs at the highest ground they cover + offset (a 7.5 km disc at an absolute 2 m sat under every inland hill).
+   Heights are recomputed at every feed refresh; the station feeds keep the ground they stand on in gCache (one entry per camera / NEA
+   station / PSI region / incident), so a grid swap (core "terrain" event, or T.terrain seen changed in onCamera) re-seats everything from
+   the readings in memory, and a settled globe (tileLoadProgressEvent → 0, debounced) moves only the marks whose rendered ground changed
+   by > RESEAT_M (plus the taxis in view, capped). Speed-band links (up to 30k) read the grid T.terrain.heightAt like roads.js does. */
+import cfg from "./config.js?v=5";
+import { esc, fmtNum, offsetM, distM } from "./util.js?v=5";
 
 const C = window.Cesium;
 const V1 = "https://api.data.gov.sg/v1/";
@@ -29,6 +38,9 @@ const SUBS = {
 };
 const AREA_ALPHA = 0.10;                   // ceiling for both area overlays (owner, 12-24: translucent blobs made the 6 km view illegible)
 const BAND_CAP = 30000;                    // speed-band links drawn at most
+/* metres above local ground (terrain contract: ground = T.geo.groundHeight, never an absolute height) */
+const TAXI_UP = 2, POLE_H = 9, GLYPH_UP = 9.5, MARK_UP = 0.8, AREA_UP = 15, WIND_UP = 45, TEMP_UP = 60, INC_UP = 12, PSI_UP = 400, TINT_UP = 2, BAND_UP = 1.5;
+const RESEAT_M = 0.3, SETTLE_MS = 800, TAXI_RESEAT_CAP = 300, BAND_DENSIFY_M = 60;   // re-seat threshold · settle debounce · taxis moved per settle · speed-band vertex spacing
 const hhmmss = iso => { const ms = Date.parse(iso || ""); return Number.isFinite(ms) ? new Date(ms).toLocaleTimeString("en-GB", { timeZone: "Asia/Singapore", hour12: false }) : "—"; };
 const ageOf = iso => { const ms = Date.parse(iso || ""); return Number.isFinite(ms) ? Math.max(0, Math.round((Date.now() - ms) / 1000)) : null; };
 const col = (hex, a = 1) => C.Color.fromCssColorString(hex).withAlpha(a);
@@ -40,6 +52,9 @@ const SPEED_LABEL = { 1: "0–9 km/h", 2: "10–19", 3: "20–29", 4: "30–39",
 let T, scene, root, taxiPts, camBB, camPoles = null, camLabels, wxRoot, rainMarks = null, rainAreas = null, windLines = null, tempLabels, psiRoot, psiLabels, psiTint = null, ltaRoot, bandPrim = null, incBB, incLabels;
 let visible = true, timer = null, status = null, statusAt = 0, statusErr = null, mode = "none", subsEl = null, CAM_GLYPH = null, WARN_GLYPH = null;
 let band = null, lastLab = null, SH = null;        // camera band from onCamera (street | district | island) · labels flag last applied · shared Cesium value objects (init)
+let lastCam = null, DRAPE = false, seatedStamp = null, seatedRef = null, offTerrain = null, tileListener = null, settleTimer = null, reseats = 0;   // last camera payload · GroundPrimitive supported · the terrain the marks stand on · listeners / timers · re-seat passes
+const taxiLL = [], taxiZ = [];                     // lon, lat and the seated height per point in taxiPts (same order) for the in-view re-seat
+const seated = { cams: [], wx: [], psi: [], inc: [] };   // {key, lon, lat, up, items:[billboard|label], id}: marks a settled globe can move in place
 const data = { taxis: null, cams: null, weather: null, forecast: null, lta: null };
 const built = { taxis: null, cams: null, weather: null, rainAreas: null, psi: null, psiTint: null, lta: null };   // key of the readings each primitive set was built from
 const drawn = { rainMarks: 0, rainAreas: 0, wind: 0, temp: 0, psiLabels: 0, psiTint: 0, bands: 0, incidents: 0 };
@@ -135,15 +150,77 @@ function step() {
   const lab = T.state.labels !== false; if (lab !== lastLab) applySubVisibility();   // safety net beside the "labels" event; otherwise no work per step
 }
 
+/* ---------- ground (terrain contract) ----------
+   Ground = T.geo.groundHeight(lon, lat): the rendered globe where a fine tile agrees with the served grid, else the grid, else 0 — whatever
+   model the grid is (surface DEM or bare-earth estimate; T.terrain.bare / terrain.json `model` says which, nothing here assumes it). gCache keeps the ground each station mark was seated on (key = the mark's id key), so cards can say it and a settled
+   globe can move only the marks whose ground changed. */
+const gCache = new Map();
+function groundAt(lon, lat) { try { const g = T.geo?.groundHeight ? T.geo.groundHeight(lon, lat) : (T.terrain?.heightAt ? T.terrain.heightAt(lon, lat) : 0); return Number.isFinite(g) ? g : 0; } catch { return 0; } }
+const gridAt = (lon, lat) => { try { const f = T.terrain?.heightAt; if (!f) return 0; const h = f(lon, lat); return Number.isFinite(h) ? h : 0; } catch { return 0; } };   // the grid alone: mass seating (speed bands) and disc rims
+function seat(key, lon, lat) { const g = groundAt(lon, lat); gCache.set(key, g); return g; }
+const stationGround = (keys, lon, lat) => { for (const k of [].concat(keys)) { const g = gCache.get(k); if (g != null) return g; } return groundAt(lon, lat); };
+const groundWord = () => { const t = T?.terrain; if (typeof t?.heightAt !== "function") return "flat ellipsoid"; return t.bare === true || /bare/i.test(t.meta?.model || "") ? "bare-earth est." : "surface DEM, est."; };
+const groundRow = g => (T?.terrain && Number.isFinite(g)) ? `${fmtNum(g, 1)} m (${groundWord()})` : null;   // card row; omitted on the flat ellipsoid
+/* the highest ground along a line (n samples past the start) / under a disc (centre by the mesh pick, two rings of 8 by the grid) */
+function maxGroundAlong(lon, lat, lon2, lat2, n) { let g = -Infinity; for (let k = 1; k <= n; k++) { const f = k / n, h = groundAt(lon + (lon2 - lon) * f, lat + (lat2 - lat) * f); if (h > g) g = h; } return g; }
+function maxGroundIn(lon, lat, r) { let g = groundAt(lon, lat); for (const rr of [r * 0.5, r]) for (let k = 0; k < 8; k++) { const [x, y] = offsetM(lon, lat, k * 45, rr); const h = gridAt(x, y); if (h > g) g = h; } return g; }
+const terrainStamp = () => { const t = T?.terrain; return t ? `${t.built || t.meta?.built || ""}|${t.bare === true ? "bare" : "grid"}|${t.meta?.model || ""}|${t.kind || ""}` : "flat"; };
+const terrainChanged = () => (T?.terrain || null) !== seatedRef || terrainStamp() !== seatedStamp;
+/* grid swap (bare-earth replacing the surface model, or the grid arriving late): forget every seat and what was drawn, then every
+   renderer rebuilds from the readings already in memory — no fetch (a renderer without data is a no-op) */
+function reseat(why) {
+  seatedStamp = terrainStamp(); seatedRef = T?.terrain || null; gCache.clear(); reseats++;
+  for (const k of Object.keys(built)) built[k] = null;
+  renderTaxis(); renderCams(); renderWeather(); renderPsi(); renderLta();
+  console.debug(`[twin] live: re-seated on ${groundWord()} (${why})`);
+}
+/* the globe finished loading tiles for this view (debounced): the rendered mesh under a station may have refined since it was seated, so
+   move the marks whose ground changed by more than RESEAT_M (billboards / labels in place; the pole and wind primitives are rebuilt
+   alone), then the taxis in view. At most ~150 picks a settle; nothing when nothing moved. */
+function onTilesSettled() { clearTimeout(settleTimer); settleTimer = setTimeout(() => { settleTimer = null; try { reseatStations(); } catch (e) { console.warn("[twin] live re-seat", e); } }, SETTLE_MS); }
+function reseatStations() {
+  if (!visible || !T) return 0;
+  let moved = 0, poles = false, wind = false;
+  for (const list of Object.values(seated)) for (const s of list) {
+    const g = groundAt(s.lon, s.lat), g0 = gCache.get(s.key); if (g0 != null && Math.abs(g - g0) <= RESEAT_M) continue;
+    gCache.set(s.key, g); const pos = C.Cartesian3.fromDegrees(s.lon, s.lat, g + s.up); for (const it of s.items) it.position = pos; moved++;
+    if (s.key.startsWith("cam:")) poles = true; else if (s.key.startsWith("wind:")) wind = true;
+  }
+  if (poles) buildPoles(); if (wind) buildWind();
+  const taxis = reseatTaxisInView();
+  if (moved || taxis) reseats++;
+  return moved + taxis;
+}
+/* taxis inside the camera's bbox (street / district band) re-seated in place when their ground moved by more than RESEAT_M; the picks are
+   capped — a wide view holds thousands of 1–2 px dots that the next poll (≤ 60 s) re-seats anyway; the island band keeps its poll-time
+   seats (the coarse mesh there is what the poll seated on). Returns the number moved. */
+function reseatTaxisInView() {
+  const bb = lastCam?.bbox; if (!bb || band === "island" || !taxiLL.length || !taxiPts?.show) return 0;
+  let n = 0, moved = 0;
+  for (let i = 0, j = 0; j < taxiLL.length; i++, j += 2) {
+    const lon = taxiLL[j], lat = taxiLL[j + 1]; if (lon < bb[0] || lon > bb[2] || lat < bb[1] || lat > bb[3]) continue;
+    const pt = taxiPts.get(i); if (!pt) break; const z = groundAt(lon, lat) + TAXI_UP;
+    if (Math.abs(z - taxiZ[i]) > RESEAT_M) { taxiZ[i] = z; pt.position = C.Cartesian3.fromDegrees(lon, lat, z); moved++; }
+    if (++n >= TAXI_RESEAT_CAP) break;
+  }
+  return moved;
+}
+
 /* ---------- primitive helpers ---------- */
-/* a flat translucent disc as one geometry instance (position-only vertex format: the appearance is flat, so normals are not needed) */
+/* a translucent disc as one geometry instance (position-only vertex format: the appearance is flat, so normals are not needed); `h` is the
+   flat-disc height — ignored when addDiscs drapes the set on the terrain (GroundPrimitive rebuilds the geometry as a shadow volume) */
 const disc = (lon, lat, r, h, color, id) => new C.GeometryInstance({ geometry: new C.EllipseGeometry({ center: C.Cartesian3.fromDegrees(lon, lat), semiMajorAxis: r, semiMinorAxis: r, height: h, vertexFormat: C.PerInstanceColorAppearance.FLAT_VERTEX_FORMAT }),
   attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(color) }, id });
-/* one Primitive for a batch of discs = one draw command per 64k vertices; async → geometry is built in Cesium's worker, so a poll never stalls a frame */
+/* one primitive for a batch of discs = one draw command per 64k vertices; async → geometry is built in Cesium's worker, so a poll never
+   stalls a frame. Draped on the terrain (GroundPrimitive, terrain-only classification, as areas/utilities/aero_ports draw their fills) where
+   Cesium supports it — the discs then follow every slope and no part sits under the globe — else a flat Primitive at the caller's height. */
 function addDiscs(parent, inst, what, inWorker = false) {
   if (!inst.length) return null;
-  try { return parent.add(new C.Primitive({ geometryInstances: inst, appearance: new C.PerInstanceColorAppearance({ flat: true, translucent: true }), asynchronous: inWorker, allowPicking: true })); }
-  catch (e) { console.warn(`[twin] ${what}`, e); return null; }
+  const appearance = new C.PerInstanceColorAppearance({ flat: true, translucent: true });
+  try {
+    if (DRAPE) return parent.add(new C.GroundPrimitive({ geometryInstances: inst, appearance, asynchronous: inWorker, allowPicking: true, classificationType: C.ClassificationType.TERRAIN }));
+    return parent.add(new C.Primitive({ geometryInstances: inst, appearance, asynchronous: inWorker, allowPicking: true }));
+  } catch (e) { console.warn(`[twin] ${what}`, e); return null; }
 }
 /* a two-point line as one geometry instance (camera poles, wind arrows); a colour only for the per-instance-colour appearance */
 const lineInst = (a, b, width, vertexFormat, id, color) => new C.GeometryInstance({ geometry: new C.PolylineGeometry({ positions: [a, b], width, arcType: C.ArcType.NONE, vertexFormat }),
@@ -161,11 +238,11 @@ function addLines(parent, inst, appearance, what) {
 function renderTaxis() {
   const d = data.taxis, key = d?.pts ? `${d.feed_t || d.t}|${d.n}|${d.pts.length}` : null;
   if (key !== built.taxis) {
-    built.taxis = key; taxiPts.removeAll();
+    built.taxis = key; taxiPts.removeAll(); taxiLL.length = 0; taxiZ.length = 0;
     if (key) {
       const color = col("#ffd21f"), outline = col("#5a4500", 0.9), tip = `Taxi · ${fmtNum(d.n)} available · as of ${hhmmss(d.feed_t || d.t)}`;
       const id = { module: "live", key: "taxi", tip };
-      for (const p of d.pts) { if (!Array.isArray(p) || p.length < 2) continue; taxiPts.add({ position: C.Cartesian3.fromDegrees(p[0], p[1], T.geo.groundHeight(p[0], p[1]) + 2), color, outlineColor: outline, outlineWidth: 1, pixelSize: 6, scaleByDistance: SH.taxiScale, id }); }
+      for (const p of d.pts) { if (!Array.isArray(p) || p.length < 2) continue; const z = groundAt(p[0], p[1]) + TAXI_UP; taxiPts.add({ position: C.Cartesian3.fromDegrees(p[0], p[1], z), color, outlineColor: outline, outlineWidth: 1, pixelSize: 6, scaleByDistance: SH.taxiScale, id }); taxiLL.push(p[0], p[1]); taxiZ.push(z); }
     }
   }
   taxiPts.show = SUBS.taxis.on && visible;
@@ -175,22 +252,32 @@ function areaOf(lon, lat) {
   if (lat > 1.43) return "Woodlands Causeway / Checkpoint area"; if (lon < 103.66) return "Tuas Second Link / Checkpoint area";
   if (lat < 1.27 && lon > 103.8 && lon < 103.86) return "Sentosa Gateway area"; return "Singapore";
 }
+/* camera poles: one small synchronous Primitive from each camera's ground (gCache) to ground + POLE_H; rebuilt alone when a settled globe
+   moves a camera's ground (the glyph and label above it move in place) */
+function buildPoles() {
+  if (camPoles) { root.remove(camPoles); camPoles = null; }
+  if (!seated.cams.length) return;
+  const pole = col(T.palette().text || "#e5e7eb", 0.85), inst = [];
+  for (const s of seated.cams) { const gz = gCache.get(s.key) ?? seat(s.key, s.lon, s.lat); inst.push(lineInst(C.Cartesian3.fromDegrees(s.lon, s.lat, gz), C.Cartesian3.fromDegrees(s.lon, s.lat, gz + POLE_H), 2, C.PolylineColorAppearance.VERTEX_FORMAT, s.id, pole)); }
+  camPoles = addLines(root, inst, new C.PolylineColorAppearance({ translucent: true }), "camera poles");   // the 8 poles = one primitive
+  if (camPoles) camPoles.show = visible && SUBS.cams.on;
+}
 function renderCams() {
   const d = data.cams, key = d?.cams ? JSON.stringify(d.cams.map(c => [c.id, c.lon, c.lat, c.ts])) : null;
   if (key !== built.cams) {
-    built.cams = key; camBB.removeAll(); camLabels.removeAll(); if (camPoles) { root.remove(camPoles); camPoles = null; }
+    built.cams = key; camBB.removeAll(); camLabels.removeAll(); if (camPoles) { root.remove(camPoles); camPoles = null; } seated.cams = [];
     if (key) {
-      const pal = T.palette(); const tint = col(pal.accent || "#38bdf8"), pole = col(pal.text || "#e5e7eb", 0.85), poles = [];
+      const tint = col(T.palette().accent || "#38bdf8");
       for (const c of d.cams) {
-        if (c.lon == null || c.lat == null) continue; const gz = T.geo.groundHeight(c.lon, c.lat), tip = `Traffic camera ${c.id} · ${areaOf(c.lon, c.lat)} · ${hhmmss(c.ts)}`;
-        const id = { module: "live", key: `cam:${c.id}`, tip }, top = C.Cartesian3.fromDegrees(c.lon, c.lat, gz + 9.5);
-        poles.push(lineInst(C.Cartesian3.fromDegrees(c.lon, c.lat, gz), C.Cartesian3.fromDegrees(c.lon, c.lat, gz + 9), 2, C.PolylineColorAppearance.VERTEX_FORMAT, id, pole));
+        if (c.lon == null || c.lat == null) continue; const k = `cam:${c.id}`, gz = seat(k, c.lon, c.lat), tip = `Traffic camera ${c.id} · ${areaOf(c.lon, c.lat)} · ${hhmmss(c.ts)}`;
+        const id = { module: "live", key: k, tip }, top = C.Cartesian3.fromDegrees(c.lon, c.lat, gz + GLYPH_UP);   // glyph + label on top of the pole
         const b = camBB.add({ position: top, color: tint, scale: 0.75, verticalOrigin: C.VerticalOrigin.BOTTOM, scaleByDistance: SH.camScale, id });
         b.setImage("twin-cam", CAM_GLYPH);
-        camLabels.add({ position: top, text: `Cam ${c.id}`, font: "11px system-ui, sans-serif", fillColor: C.Color.WHITE, outlineColor: SH.ink, outlineWidth: 3, style: C.LabelStyle.FILL_AND_OUTLINE,
-                        pixelOffset: SH.camOffset, verticalOrigin: C.VerticalOrigin.BOTTOM, scale: 0.9, distanceDisplayCondition: SH.dd30, id });
+        const l = camLabels.add({ position: top, text: `Cam ${c.id}`, font: "11px system-ui, sans-serif", fillColor: C.Color.WHITE, outlineColor: SH.ink, outlineWidth: 3, style: C.LabelStyle.FILL_AND_OUTLINE,
+                                  pixelOffset: SH.camOffset, verticalOrigin: C.VerticalOrigin.BOTTOM, scale: 0.9, distanceDisplayCondition: SH.dd30, id });
+        seated.cams.push({ key: k, lon: c.lon, lat: c.lat, up: GLYPH_UP, items: [b, l], id });
       }
-      camPoles = addLines(root, poles, new C.PolylineColorAppearance({ translucent: true }), "camera poles");   // the 8 poles = one primitive
+      buildPoles();
     }
   }
   const on = SUBS.cams.on && visible; camBB.show = on; if (camPoles) camPoles.show = on; camLabels.show = on && T.state.labels !== false;
@@ -198,36 +285,47 @@ function renderCams() {
 }
 /* the readings' own stamps, not the fetch time: a poll that returns the same NEA readings rebuilds nothing */
 const weatherKeyOf = w => JSON.stringify([w.readings_t || w.t, (w.rain || []).length, (w.wind || []).length, (w.temp || []).length, (w.rh || []).length, w.browser ? 1 : 0]);
-function clearWeather() { if (rainMarks) { wxRoot.remove(rainMarks); rainMarks = null; } if (windLines) { wxRoot.remove(windLines); windLines = null; } tempLabels.removeAll(); drawn.rainMarks = drawn.wind = drawn.temp = 0; }
+function clearWeather() { if (rainMarks) { wxRoot.remove(rainMarks); rainMarks = null; } if (windLines) { wxRoot.remove(windLines); windLines = null; } tempLabels.removeAll(); drawn.rainMarks = drawn.wind = drawn.temp = 0; seated.wx = []; }
+/* wind arrows: one Primitive with one PolylineArrow material for every station (was one Material per polyline). Each arrow is level at
+   WIND_UP over the highest ground along its length (the station's seat from gCache + samples along the arrow), so it never dives into a
+   hill it points at; rebuilt alone when a settled globe moves a station's ground. */
+function buildWind() {
+  if (windLines) { wxRoot.remove(windLines); windLines = null; } drawn.wind = 0;
+  const w = data.weather; if (!w?.wind?.length) return;
+  const cyan = T.palette().cyan || "#22d3ee", arrows = [];
+  for (const s of w.wind) {
+    if (s.lon == null || s.lat == null || s.deg == null) continue; const len = Math.min(2500, 300 + (s.kt || 0) * 70), [lon2, lat2] = offsetM(s.lon, s.lat, (s.deg + 180) % 360, len);
+    const gz = Math.max(gCache.get(`wind:${s.id}`) ?? groundAt(s.lon, s.lat), maxGroundAlong(s.lon, s.lat, lon2, lat2, 5)) + WIND_UP;
+    arrows.push(lineInst(C.Cartesian3.fromDegrees(s.lon, s.lat, gz), C.Cartesian3.fromDegrees(lon2, lat2, gz), 9, C.PolylineMaterialAppearance.VERTEX_FORMAT,
+                         { module: "live", key: `wind:${s.id}`, tip: `${s.name} · wind ${fmtNum(s.kt, 1)} kt from ${fmtNum(s.deg)}°` }));
+  }
+  windLines = addLines(wxRoot, arrows, new C.PolylineMaterialAppearance({ material: C.Material.fromType("PolylineArrow", { color: col(cyan, 0.9) }) }), "wind arrows"); drawn.wind = windLines ? arrows.length : 0;
+}
 function renderWeather() {
   const w = data.weather, key = w ? weatherKeyOf(w) : null;
   if (key !== built.weather) {
     built.weather = key; clearWeather();
     if (key) {
-      const pal = T.palette(), blue = pal.blue || "#3b82f6", cyan = pal.cyan || "#22d3ee", amber = col(pal.amber || "#f59e0b");
-      /* station marks: one static primitive of 140 m discs at every rain station (faint when dry, brighter with the 5-min total);
-         the wide rain-area discs live in the Rain areas sub-row (syncAreas) so they never blanket the district or street view */
+      const pal = T.palette(), blue = pal.blue || "#3b82f6", amber = col(pal.amber || "#f59e0b");
+      /* station marks: one static primitive of 140 m discs at every rain station (faint when dry, brighter with the 5-min total), draped on
+         the terrain (flat at the highest ground under the disc + MARK_UP without GroundPrimitive); the wide rain-area discs live in the
+         Rain areas sub-row (syncAreas) so they never blanket the district or street view */
       const inst = [];
       for (const s of w.rain || []) {
         if (s.lon == null || s.lat == null) continue; const mm = s.mm || 0;
-        inst.push(disc(s.lon, s.lat, 140, T.geo.groundHeight(s.lon, s.lat) + 0.8, col(blue, mm > 0 ? Math.min(0.55, 0.28 + mm * 0.06) : 0.10), { module: "live", key: `rain:${s.id}`, tip: `${s.name} · rain ${fmtNum(mm, 1)} mm / 5 min` }));
+        inst.push(disc(s.lon, s.lat, 140, DRAPE ? 0 : maxGroundIn(s.lon, s.lat, 140) + MARK_UP, col(blue, mm > 0 ? Math.min(0.55, 0.28 + mm * 0.06) : 0.10), { module: "live", key: `rain:${s.id}`, tip: `${s.name} · rain ${fmtNum(mm, 1)} mm / 5 min` }));
       }
       rainMarks = addDiscs(wxRoot, inst, "rain marks", true); drawn.rainMarks = rainMarks ? inst.length : 0;
-      /* wind arrows: one Primitive with one PolylineArrow material for every station (was one Material per polyline) */
-      const arrows = [];
-      for (const s of w.wind || []) {
-        if (s.lon == null || s.lat == null || s.deg == null) continue; const gz = T.geo.groundHeight(s.lon, s.lat), len = Math.min(2500, 300 + (s.kt || 0) * 70);
-        const [lon2, lat2] = offsetM(s.lon, s.lat, (s.deg + 180) % 360, len);
-        arrows.push(lineInst(C.Cartesian3.fromDegrees(s.lon, s.lat, gz + 45), C.Cartesian3.fromDegrees(lon2, lat2, gz + 45), 9, C.PolylineMaterialAppearance.VERTEX_FORMAT,
-                             { module: "live", key: `wind:${s.id}`, tip: `${s.name} · wind ${fmtNum(s.kt, 1)} kt from ${fmtNum(s.deg)}°` }));
-      }
-      windLines = addLines(wxRoot, arrows, new C.PolylineMaterialAppearance({ material: C.Material.fromType("PolylineArrow", { color: col(cyan, 0.9) }) }), "wind arrows"); drawn.wind = windLines ? arrows.length : 0;
+      /* wind stations: seat each one (gCache), then one Primitive of level arrows (buildWind) */
+      for (const s of w.wind || []) { if (s.lon == null || s.lat == null || s.deg == null) continue; const k = `wind:${s.id}`; seat(k, s.lon, s.lat); seated.wx.push({ key: k, lon: s.lon, lat: s.lat, up: WIND_UP, items: [] }); }
+      buildWind();
       const rhById = new Map((w.rh || []).map(s => [s.id, s.pct]));
       for (const s of w.temp || []) {
-        if (s.lon == null || s.lat == null) continue; const gz = T.geo.groundHeight(s.lon, s.lat), rh = rhById.get(s.id);
-        tempLabels.add({ position: C.Cartesian3.fromDegrees(s.lon, s.lat, gz + 60), text: `${fmtNum(s.c, 1)} °C`, font: "bold 12px system-ui, sans-serif", fillColor: amber, outlineColor: SH.ink, outlineWidth: 3,
-                         style: C.LabelStyle.FILL_AND_OUTLINE, scale: 0.95, distanceDisplayCondition: SH.dd90,
-                         id: { module: "live", key: `temp:${s.id}`, tip: `${s.name} · ${fmtNum(s.c, 1)} °C${rh != null ? ` · RH ${fmtNum(rh)} %` : ""}` } }); drawn.temp++;
+        if (s.lon == null || s.lat == null) continue; const k = `temp:${s.id}`, gz = seat(k, s.lon, s.lat), rh = rhById.get(s.id);
+        const l = tempLabels.add({ position: C.Cartesian3.fromDegrees(s.lon, s.lat, gz + TEMP_UP), text: `${fmtNum(s.c, 1)} °C`, font: "bold 12px system-ui, sans-serif", fillColor: amber, outlineColor: SH.ink, outlineWidth: 3,
+                                   style: C.LabelStyle.FILL_AND_OUTLINE, scale: 0.95, distanceDisplayCondition: SH.dd90,
+                                   id: { module: "live", key: k, tip: `${s.name} · ${fmtNum(s.c, 1)} °C${rh != null ? ` · RH ${fmtNum(rh)} %` : ""}` } }); drawn.temp++;
+        seated.wx.push({ key: k, lon: s.lon, lat: s.lat, up: TEMP_UP, items: [l] });
       }
     }
   }
@@ -238,35 +336,46 @@ const psiKeyOf = p => JSON.stringify([p.updated || p.t, Object.entries(p.regions
 function renderPsi() {
   const p = data.forecast?.psi, key = p?.regions && SUBS.psi.on ? psiKeyOf(p) : null;   // PSI numbers (labels) belong to the PSI sub-row, as before
   if (key !== built.psi) {
-    built.psi = key; psiLabels.removeAll(); drawn.psiLabels = 0;
+    built.psi = key; psiLabels.removeAll(); drawn.psiLabels = 0; seated.psi = [];
     if (key) for (const [name, r] of Object.entries(p.regions)) {
-      if (r.lon == null || r.lat == null || r.psi == null) continue; const b = psiBand(r.psi);
-      psiLabels.add({ position: C.Cartesian3.fromDegrees(r.lon, r.lat, 400), text: `${name.toUpperCase()} · PSI ${r.psi} · ${b[2]}`, font: "bold 13px system-ui, sans-serif", fillColor: col(b[1]), outlineColor: SH.ink, outlineWidth: 4,
-                      style: C.LabelStyle.FILL_AND_OUTLINE, id: { module: "live", key: `psi:${name}`, tip: `PSI ${name} ${r.psi} · ${b[2]}` } }); drawn.psiLabels++;
+      if (r.lon == null || r.lat == null || r.psi == null) continue; const b = psiBand(r.psi), k = `psi:${name}`, gz = seat(k, r.lon, r.lat);   // PSI_UP above the region point's ground (island view)
+      const l = psiLabels.add({ position: C.Cartesian3.fromDegrees(r.lon, r.lat, gz + PSI_UP), text: `${name.toUpperCase()} · PSI ${r.psi} · ${b[2]}`, font: "bold 13px system-ui, sans-serif", fillColor: col(b[1]), outlineColor: SH.ink, outlineWidth: 4,
+                                style: C.LabelStyle.FILL_AND_OUTLINE, id: { module: "live", key: k, tip: `PSI ${name} ${r.psi} · ${b[2]}` } }); drawn.psiLabels++;
+      seated.psi.push({ key: k, lon: r.lon, lat: r.lat, up: PSI_UP, items: [l] });
     }
   }
   applySubVisibility();   // the tint circles are built by syncAreas at the island band only
 }
-function clearLta() { if (bandPrim) { ltaRoot.remove(bandPrim); bandPrim = null; } incBB.removeAll(); incLabels.removeAll(); drawn.bands = drawn.incidents = 0; }
+function clearLta() { if (bandPrim) { ltaRoot.remove(bandPrim); bandPrim = null; } incBB.removeAll(); incLabels.removeAll(); drawn.bands = drawn.incidents = 0; seated.inc = []; }
+/* speed-band link vertices: each at its own grid ground + BAND_UP (T.terrain.heightAt — the grid T.geo.groundHeight stands on; up to 30k links
+   × several vertices a refresh, where the rendered-mesh pick at ~0.2 ms each would stall the page for seconds, as roads.js found), densified
+   every BAND_DENSIFY_M so a rise between the ends cannot bury the chord. Flat ellipsoid (no grid) → BAND_UP. */
+function bandPositions(a, b) {
+  const len = distM(a[0], a[1], b[0], b[1]), n = Math.min(8, Math.max(1, Math.ceil(len / BAND_DENSIFY_M))), out = [];
+  for (let k = 0; k <= n; k++) { const f = k / n, lon = a[0] + (b[0] - a[0]) * f, lat = a[1] + (b[1] - a[1]) * f; out.push(C.Cartesian3.fromDegrees(lon, lat, gridAt(lon, lat) + BAND_UP)); }
+  return out;
+}
 function renderLta() {
   const l = data.lta, key = l && !l.needs_key ? JSON.stringify([l.bands_t || l.t, (l.speedbands || []).length, l.incidents || []]) : null;
   if (key !== built.lta) {
     built.lta = key; clearLta();
     if (key) {
       /* speed bands: one static Primitive with a colour per link (one draw command per 64k vertices, built in the worker) instead of up to
-         30,000 polylines each carrying its own material — a PolylineCollection re-derives a material id per polyline every frame */
+         30,000 polylines each carrying its own material — a PolylineCollection re-derives a material id per polyline every frame; every
+         vertex at its own ground + BAND_UP (bandPositions) */
       const bands = l.speedbands || [], inst = [], cap = Math.min(bands.length, BAND_CAP);
       for (let i = 0; i < cap; i++) {
         const b = bands[i]; if (!b.a || !b.b) continue;
-        inst.push(new C.GeometryInstance({ geometry: new C.PolylineGeometry({ positions: [C.Cartesian3.fromDegrees(b.a[0], b.a[1], 1.5), C.Cartesian3.fromDegrees(b.b[0], b.b[1], 1.5)], width: 3, arcType: C.ArcType.NONE, vertexFormat: C.PolylineColorAppearance.VERTEX_FORMAT }),
+        inst.push(new C.GeometryInstance({ geometry: new C.PolylineGeometry({ positions: bandPositions(b.a, b.b), width: 3, arcType: C.ArcType.NONE, vertexFormat: C.PolylineColorAppearance.VERTEX_FORMAT }),
           attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(col(SPEED_BANDS[b.band] || "#9ca3af", 0.9)) }, id: { module: "live", key: `band:${i}`, tip: `${b.road || "road"} · band ${b.band} (${SPEED_LABEL[b.band] || "?"})` } }));
       }
       if (inst.length) { try { bandPrim = ltaRoot.add(new C.Primitive({ geometryInstances: inst, appearance: new C.PolylineColorAppearance({ translucent: true }), asynchronous: true, allowPicking: true })); drawn.bands = inst.length; } catch (e) { console.warn("[twin] speed bands", e); } }
       (l.incidents || []).forEach((inc, i) => {
-        if (inc.lon == null || inc.lat == null) return; const gz = T.geo.groundHeight(inc.lon, inc.lat), id = { module: "live", key: `inc:${i}`, tip: `${inc.type}: ${inc.msg || ""}` }, pos = C.Cartesian3.fromDegrees(inc.lon, inc.lat, gz + 12);
+        if (inc.lon == null || inc.lat == null) return; const k = `inc:${i}`, gz = seat(k, inc.lon, inc.lat), id = { module: "live", key: k, tip: `${inc.type}: ${inc.msg || ""}` }, pos = C.Cartesian3.fromDegrees(inc.lon, inc.lat, gz + INC_UP);
         const b = incBB.add({ position: pos, color: col("#f59e0b"), scale: 0.8, verticalOrigin: C.VerticalOrigin.BOTTOM, scaleByDistance: SH.incScale, id }); b.setImage("twin-warn", WARN_GLYPH);
-        incLabels.add({ position: pos, text: inc.type || "Incident", font: "11px system-ui, sans-serif", fillColor: C.Color.WHITE, outlineColor: SH.ink, outlineWidth: 3, style: C.LabelStyle.FILL_AND_OUTLINE,
-                        pixelOffset: SH.incOffset, verticalOrigin: C.VerticalOrigin.BOTTOM, scale: 0.9, distanceDisplayCondition: SH.dd40, id }); drawn.incidents++;
+        const l = incLabels.add({ position: pos, text: inc.type || "Incident", font: "11px system-ui, sans-serif", fillColor: C.Color.WHITE, outlineColor: SH.ink, outlineWidth: 3, style: C.LabelStyle.FILL_AND_OUTLINE,
+                                  pixelOffset: SH.incOffset, verticalOrigin: C.VerticalOrigin.BOTTOM, scale: 0.9, distanceDisplayCondition: SH.dd40, id }); drawn.incidents++;
+        seated.inc.push({ key: k, lon: inc.lon, lat: inc.lat, up: INC_UP, items: [b, l] });
       });
     }
   }
@@ -277,7 +386,8 @@ function renderLta() {
    Built here only while the camera is at the island band and the sub-row is on, from readings already in memory; released the moment
    the camera comes closer or the sub-row / layer goes off. Called from applySubVisibility (poll, toggle, labels) and onCamera (band change).
    Both disc sets tessellate in Cesium's worker (asynchronous), so a band change, a toggle or new readings never stall a frame — the faint
-   overlay reappears a few frames after the swap instead. */
+   overlay reappears a few frames after the swap instead. Both are draped on the terrain (GroundPrimitive) where supported, else flat at
+   the highest ground they cover + offset (a 7.5 km disc at an absolute 2 m sat under every inland hill once the DEM was live). */
 const wantAreas = () => visible && SUBS.weather.on && band === "island";
 function syncAreas() {
   const w = data.weather, wKey = w && wantAreas() && SUBS.rainArea.on ? weatherKeyOf(w) : null;
@@ -287,7 +397,8 @@ function syncAreas() {
     built.rainAreas = wKey; const blue = T.palette().blue || "#3b82f6", inst = [];
     for (const s of w.rain || []) {
       const mm = s.mm || 0; if (!(mm > 0) || s.lon == null || s.lat == null) continue;   // dry stations keep their 140 m mark only
-      inst.push(disc(s.lon, s.lat, Math.min(3000, 250 + mm * 600), T.geo.groundHeight(s.lon, s.lat) + 15, col(blue, Math.min(AREA_ALPHA, 0.05 + mm * 0.01)), { module: "live", key: `rain:${s.id}`, tip: `${s.name} · rain ${fmtNum(mm, 1)} mm / 5 min` }));
+      const r = Math.min(3000, 250 + mm * 600);
+      inst.push(disc(s.lon, s.lat, r, DRAPE ? 0 : maxGroundIn(s.lon, s.lat, r) + AREA_UP, col(blue, Math.min(AREA_ALPHA, 0.05 + mm * 0.01)), { module: "live", key: `rain:${s.id}`, tip: `${s.name} · rain ${fmtNum(mm, 1)} mm / 5 min` }));
     }
     rainAreas = addDiscs(wxRoot, inst, "rain areas", true); drawn.rainAreas = rainAreas ? inst.length : 0;   // worker-built: up to 92 discs of ≤ 3 km
   }
@@ -298,7 +409,7 @@ function syncAreas() {
     built.psiTint = pKey; const inst = [];
     for (const [name, r] of Object.entries(p.regions)) {
       if (r.lon == null || r.lat == null || r.psi == null) continue; const b = psiBand(r.psi);
-      inst.push(disc(r.lon, r.lat, 7500, 2, col(b[1], AREA_ALPHA), { module: "live", key: `psi:${name}`, tip: `PSI ${name} ${r.psi} · ${b[2]} (24-h, approx. region circle)` }));
+      inst.push(disc(r.lon, r.lat, 7500, DRAPE ? 0 : maxGroundIn(r.lon, r.lat, 7500) + TINT_UP, col(b[1], AREA_ALPHA), { module: "live", key: `psi:${name}`, tip: `PSI ${name} ${r.psi} · ${b[2]} (24-h, approx. region circle)` }));
     }
     psiTint = addDiscs(psiRoot, inst, "psi tint", true); drawn.psiTint = psiTint ? inst.length : 0;   // worker-built: five 7.5 km discs
   }
@@ -315,7 +426,7 @@ function taxiCard() {
 function camCard(id) {
   const c = data.cams?.cams?.find(x => x.id === id); if (!c) return;
   return { title: `Traffic camera ${c.id}`, subtitle: `${areaOf(c.lon, c.lat)} (area from coordinates)`, key: `live:cam:${c.id}`, badges: LIVE_OFFICIAL, image: c.img,
-    rows: [["Captured", `${hhmmss(c.ts)} SGT`], ["Image", c.w && c.h ? `${c.w}×${c.h} JPEG` : "JPEG"], ["Position", `${fmtNum(c.lat, 5)}, ${fmtNum(c.lon, 5)}`], ["Via", modeNote("cams")], ["Source", "LTA via data.gov.sg"]],
+    rows: [["Captured", `${hhmmss(c.ts)} SGT`], ["Image", c.w && c.h ? `${c.w}×${c.h} JPEG` : "JPEG"], ["Position", `${fmtNum(c.lat, 5)}, ${fmtNum(c.lon, 5)}`], ["Ground", groundRow(stationGround(`cam:${c.id}`, c.lon, c.lat))], ["Via", modeNote("cams")], ["Source", "LTA via data.gov.sg"]],
     actions: [{ label: "Look here", run: () => T.camera.flyTo({ lon: c.lon, lat: c.lat, height: 220, heading: 0, pitch: -50, duration: 1.4 }) },
               { label: "Open image", run: () => window.open(c.img, "_blank", "noopener") }],
     source: "LTA via data.gov.sg — one of the 8 cameras currently published (checkpoints and Sentosa). " + ATTR[0] };
@@ -344,12 +455,13 @@ function weatherCard(kind, id) {
     if (wind) rows.push(["Wind", `${fmtNum(wind.kt, 1)} kt from ${fmtNum(wind.deg)}°`]); else if (any.lon != null) { const n = nearest(w.wind, any.lon, any.lat); if (n) rows.push(["Wind (nearest)", `${fmtNum(n.s.kt, 1)} kt from ${fmtNum(n.s.deg)}° at ${n.s.name}`]); }
     if (temp) rows.push(["Air temperature", `${fmtNum(temp.c, 1)} °C`]); else if (any.lon != null) { const n = nearest(w.temp, any.lon, any.lat); if (n) rows.push(["Temperature (nearest)", `${fmtNum(n.s.c, 1)} °C at ${n.s.name}`]); }
     if (rh) rows.push(["Relative humidity", `${fmtNum(rh.pct)} %`]);
+    if (any.lon != null) rows.push(["Station ground", groundRow(stationGround([`wind:${id}`, `temp:${id}`, `rain:${id}`], any.lon, any.lat))]);
     const f2 = data.forecast?.two_hr?.areas; if (f2?.length && any.lon != null) { let best = null, bd = Infinity; for (const a of f2) { const d = distM(any.lon, any.lat, a.lon, a.lat); if (d < bd) { bd = d; best = a; } } if (best) rows.push(["2-h forecast here", `${best.f} (${best.n})`]); }
   }
   rows.push(["Readings", w.readings_t ? Object.entries(w.readings_t).filter(([, v]) => v).map(([k, v]) => `${k} ${hhmmss(v)}`).join(" · ") : null], ["Via", modeNote("weather")]);
   return { title: any ? any.name : "Weather (NEA)", subtitle: any ? `NEA ${kind === "rain" ? "rainfall" : kind === "wind" ? "wind" : "climate"} station` : "NEA real-time weather via data.gov.sg", key: `live:wx:${id || "all"}`,
     badges: LIVE_OFFICIAL, rows, sections: forecastSections(),
-    source: "Station discs brighten with the last 5-minute rain total; the Rain areas sub-row (off by default, island view only) adds a faint disc that widens with the total; wind arrows point downwind, length by speed; PSI tint circles (sub-row, island view only) are approximations around NEA's region label points, not official boundaries. " + ATTR[0] };
+    source: `Station discs brighten with the last 5-minute rain total; the Rain areas sub-row (off by default, island view only) adds a faint disc that widens with the total; wind arrows point downwind, length by speed; PSI tint circles (sub-row, island view only) are approximations around NEA's region label points, not official boundaries. Discs ${DRAPE ? "are draped on" : "float just above"} the terrain and every mark stands on the local ground (${groundWord()}). ` + ATTR[0] };
 }
 function psiCard(name) {
   const r = data.forecast?.psi?.regions?.[name]; if (!r) return weatherCard("psi");
@@ -440,6 +552,8 @@ const mod = {
   attribution: ATTR,
   async init(_T) {
     T = _T; scene = T.scene; loadPrefs(); CAM_GLYPH = cameraGlyph(); WARN_GLYPH = warnGlyph();
+    try { DRAPE = !!C.GroundPrimitive?.isSupported?.(scene); } catch { DRAPE = false; }   // disc sets drape on the terrain where Cesium can classify it
+    seatedStamp = terrainStamp(); seatedRef = T.terrain || null;                           // the terrain the first seats stand on (main.js awaits the grid before modules init)
     /* shared value objects (Cesium clones or only reads them; nothing here mutates them) — no per-item allocation of these on a poll */
     SH = { taxiScale: new C.NearFarScalar(1500, 1.6, 80000, 0.45), camScale: new C.NearFarScalar(1000, 1.2, 60000, 0.5), incScale: new C.NearFarScalar(1000, 1.2, 80000, 0.5),
            camOffset: new C.Cartesian2(0, -34), incOffset: new C.Cartesian2(0, -36), dd30: new C.DistanceDisplayCondition(0, 30000), dd40: new C.DistanceDisplayCondition(0, 40000), dd90: new C.DistanceDisplayCondition(0, 90000), ink: col("#0b1020") };
@@ -451,13 +565,15 @@ const mod = {
     ltaRoot = root.add(new C.PrimitiveCollection()); incBB = ltaRoot.add(new C.BillboardCollection({ scene })); incLabels = root.add(new C.LabelCollection({ scene }));
     buildSubRows(); ensureAttrib(ATTR); applySubVisibility();
     T.on("labels", () => applySubVisibility());
+    try { const off = T.on("terrain", () => reseat("terrain event")); if (typeof off === "function") offTerrain = off; } catch { /* core without events */ }   // the core's grid swap
+    try { const ev = scene.globe?.tileLoadProgressEvent; if (ev?.addEventListener) { tileListener = n => { if (n === 0) onTilesSettled(); }; ev.addEventListener(tileListener); } } catch { tileListener = null; }   // globe settled → re-seat what moved
     await pollStatus(); step(); timer = setInterval(step, 2000);
   },
   /* main.js stops calling onCamera while the layer is off and always follows setVisible(true) with onCamera(lastCam), so the band is
      forgotten on hide: the area overlays are then built once for the real band instead of first for the band remembered from before */
-  setVisible(on) { visible = on; root.show = on; if (!on) band = null; applySubVisibility(); if (on) for (const k of Object.keys(POLLERS)) if (!data[k]) st[k].nextAt = 0; },
+  setVisible(on) { visible = on; root.show = on; if (!on) band = null; applySubVisibility(); if (on) { for (const k of Object.keys(POLLERS)) if (!data[k]) st[k].nextAt = 0; onTilesSettled(); } },
   /* ≤ 4×/s from main.js: only the band matters here (area overlays are island-only); same band → nothing to do, no allocation */
-  onCamera(cam) { const b = bandOf(cam); if (b === band) return; band = b; syncAreas(); updateMeta(); },
+  onCamera(cam) { lastCam = cam; if (terrainChanged()) reseat("T.terrain changed"); const b = bandOf(cam); if (b === band) return; band = b; syncAreas(); updateMeta(); },
   pick(picked) {
     const id = picked?.id; if (!id || id.module !== "live") return;
     const [kind, rest] = String(id.key).split(/:(.*)/s);
@@ -481,8 +597,14 @@ const mod = {
              taxi_age_s: ageOf(data.taxis?.t) ?? -1, status_age_s: ageOf(status?.t) ?? -1, browser_fetch: mode === "browser" ? 1 : 0, sources_ok: Object.values(status?.sources || {}).filter(s => s.ok).length,
              band: band || "—", camera_points: on(camBB, camBB?.length ?? 0), rain_marks_drawn: on(wxRoot, drawn.rainMarks), rain_areas_on: SUBS.rainArea.on ? 1 : 0, rain_areas_drawn: drawn.rainAreas,
              wind_drawn: on(wxRoot, drawn.wind), temp_drawn: on(tempLabels, drawn.temp), psi_on: SUBS.psi.on ? 1 : 0, psi_labels_drawn: on(psiLabels, drawn.psiLabels), psi_tint_drawn: drawn.psiTint,
-             forecast_areas_drawn: 0, speedbands_drawn: on(ltaRoot, drawn.bands), incidents_drawn: on(ltaRoot, drawn.incidents) };
+             forecast_areas_drawn: 0, speedbands_drawn: on(ltaRoot, drawn.bands), incidents_drawn: on(ltaRoot, drawn.incidents),
+             ground_model: groundWord(), terrain_bare: T.terrain?.bare === true ? 1 : 0, draped: DRAPE ? 1 : 0, reseats, ground_cached: gCache.size };
   },
-  destroy() { if (timer) clearInterval(timer); timer = null; scene.primitives.remove(root); },
+  destroy() {
+    if (timer) clearInterval(timer); timer = null; clearTimeout(settleTimer); settleTimer = null;
+    if (offTerrain) { try { offTerrain(); } catch { /* already gone */ } offTerrain = null; }
+    if (tileListener) { try { scene.globe?.tileLoadProgressEvent?.removeEventListener(tileListener); } catch { /* no globe */ } tileListener = null; }
+    scene.primitives.remove(root);
+  },
 };
 export default mod;

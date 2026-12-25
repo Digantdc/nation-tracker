@@ -18,9 +18,9 @@
    · island band: main.js (cfg.lod.gate = district) calls setVisible(false) and skips onCamera; handled here too as a fallback.
    Ferry-route chords longer than 2 km are split so the straight PolylineGeometry stays above the sea (a 20 km chord sags ~8 m).
    The Coastline card reads the extract from manifest.json and its island coverage from the coastline data — no hard-coded notes. */
-import cfg from "./config.js?v=4";
-import { esc, fmtNum, title, distM, bearing, offsetM, ringsOf, ringCentroid, bboxOf, rad } from "./util.js?v=4";
-import { icon } from "./sign_canvas.js?v=4";
+import cfg from "./config.js?v=5";
+import { esc, fmtNum, title, distM, bearing, offsetM, ringsOf, ringCentroid, bboxOf, rad } from "./util.js?v=5";
+import { icon } from "./sign_canvas.js?v=5";
 
 const C = window.Cesium;
 let T, scene, labelsOn = true, shown = false, band = null, lastCam = null, streetKey = null, osmMan = null;   // streetKey = padded cell range [x0,y0,x1,y1] the street tier is built for (null = none); osmMan = manifest.json

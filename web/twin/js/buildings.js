@@ -1,15 +1,18 @@
 /* Singapore twin — buildings module (lane V1 / V1b). Streams bld/{tx}_{ty}.json (CONTRACT §3.1) for the tiles in view, one
    Cesium Primitive per tile, per-instance colour by class, hover highlight, cards with HDB facts and encyclopaedia history.
    V1b: JB / Batam buildings (tile flag x:1) are not even built unless the "Neighbouring JB / Batam" sub-row is on (then 35 % alpha);
-   footprints stand on the terrain (tile z = DEM sample at the centroid, base sunk to the lowest ring vertex); above the quality
-   profile's lodHeight unnamed low buildings are skipped; the island view streams every Singapore tile (cam.tilesAll).
+   footprints stand on the terrain grid the globe is rendered from (T.terrain.heightAt at the centroid, base sunk to the lowest ring
+   vertex; the tile's baked z is ignored — it came from whichever grid the ETL saw, the surface model until 2026-12-25; TERRAIN CONTRACT:
+   nothing here assumes the grid is surface or bare, T.terrain.bare only words the card) and are rebuilt in place when the core's "terrain"
+   event announces a new grid; above the quality profile's lodHeight unnamed low buildings are skipped; the island view streams every
+   Singapore tile (cam.tilesAll).
    External sources (terms read 2026-12-23, see docs/twin/SOURCES_TWIN.md — recorded by this lane's report):
    · Wikipedia REST API (en.wikipedia.org/api/rest_v1): "Limit your clients to no more than 200 requests/s … content accessed via this
      API is licensed under the CC-BY-SA 3.0 and GFDL licenses" → one interactive request per card: OK, attributed in the strip.
    · MediaWiki action API (geosearch, wbgetentities), origin=* CORS, "Set an informative User-Agent string" → Api-User-Agent header set.
    · Wikidata: "All that data is licensed CC0" (wikidata.org/wiki/Wikidata:Data_access) → OK. */
-import cfg from "./config.js?v=4";
-import { esc, fmtNum, title, ringCentroid, distM, offsetM, bearing, deg, pointInRing, LRU } from "./util.js?v=4";
+import cfg from "./config.js?v=5";
+import { esc, fmtNum, title, ringCentroid, distM, offsetM, bearing, deg, pointInRing, LRU } from "./util.js?v=5";
 
 const C = window.Cesium;
 const WP_SUMMARY = "https://en.wikipedia.org/api/rest_v1/page/summary/";
@@ -29,6 +32,7 @@ const todo = new Set();       // keys to (re)build from a cached doc — new til
 const swaps = new Set();      // keys with a `next` waiting for `ready`
 let queue = [], inflight = 0, visible = true, lastCam = null, pendingSelect = null, curLod = 0, farHidden = false, statsDoc = null, wantNow = new Set();
 let hover = null, selected = null;   // { attr, prev }
+let terGen = 0, terRef = null, terOff = null;   // the terrain grid the tiles stand on (T.terrain.gen + identity); a tile built on another gen is rebuilt (needsRebuild)
 const histCache = new Map(), colorCache = new Map();
 let neighboursOn = false; try { neighboursOn = localStorage.getItem("sgtwin-bld-neighbours") === "1"; } catch {}
 let xray = false;             // Underground mode: ghosted translucent buildings (cfg.underground.buildingAlpha) so tunnels show through the city
@@ -46,11 +50,16 @@ const label = b => cfg.classLabels[b.c] || title(b.c || "building");
 const prof = () => T?.quality || cfg.quality?.high || {};
 
 /* ---------- geometry ---------- */
-/* Ground for a footprint: the tile's z (DEM sample at the centroid, written by the ETL) when the page has terrain, else 0 (flat
-   ellipsoid). On terrain the base is sunk to the lowest ring vertex − 1 m so a footprint on a slope never floats. */
+/* Ground for a footprint: the SERVED terrain grid at the centroid (T.terrain.heightAt — the bilinear read of the grid the globe is built
+   from, so the base always meets the rendered ground; bare-earth estimate or surface model alike) when the page has terrain, else 0 (flat
+   ellipsoid). The tile's baked `z` is never used: the ETL sampled whichever grid it saw (the SRTM-type surface model — rooftops / canopy —
+   until the bare pass of 2026-12-25), so trusting it would stand the CBD on its old 90 m mesa over a bare globe. heightAt is 4 array reads,
+   cheaper than the 8 ring samples already taken here. On terrain the base is sunk to the lowest ring vertex − 1 m so a footprint on a slope
+   never floats. (T.geo.groundHeight — the rendered mesh — is not used per building: 190k globe.getHeight scans would stall the build, and
+   the mesh is this very grid.) */
 function groundFor(b, outer, cx, cy) {
   if (!T.terrain) return { base: 0, z: 0 };
-  const z = b.z != null && Number.isFinite(+b.z) ? +b.z : T.terrain.heightAt(cx, cy);
+  const z = T.terrain.heightAt(cx, cy);
   let lo = z; const n = outer.length / 2, step = Math.max(1, Math.floor(n / 8));
   for (let i = 0; i < n; i += step) { const h = T.terrain.heightAt(outer[2 * i], outer[2 * i + 1]); if (h < lo) lo = h; }
   return { base: Math.max(0, lo) - 1.0, z };
@@ -108,7 +117,7 @@ function makeTile(key, doc) {
   }
   const mk = list => list.length ? new C.Primitive({ geometryInstances: list, appearance: new C.PerInstanceColorAppearance({ translucent: xray, closed: true }),
     asynchronous: true, allowPicking: true, releaseGeometryInstances: true, show: false }) : null;
-  return { primitive: mk(instances), midPrim: mk(midInst), feats, nb, n: (doc.b || []).length, drawn: instances.length, mid: midInst.length, skipped, lod, xray, src: doc.src, o, rect };
+  return { primitive: mk(instances), midPrim: mk(midInst), feats, nb, n: (doc.b || []).length, drawn: instances.length, mid: midInst.length, skipped, lod, xray, ter: terGen, src: doc.src, o, rect };
 }
 function applyShow(t) { if (t.primitive) t.primitive.show = visible; if (t.midPrim) t.midPrim.show = visible && !farHidden; }
 function dropNext(t) { if (!t?.next) return; for (const p of [t.next.primitive, t.next.midPrim]) if (p) prims.remove(p); t.next = null; }
@@ -138,7 +147,7 @@ function pumpSwaps() {
     if (hover && t.feats.has(hover.key)) hover = null;                       // its colour attribute belonged to the primitive being removed
     const selKey = selected && t.feats.has(selected.key) ? selected.key : null; if (selKey) selected = null;
     if (t.primitive) prims.remove(t.primitive); if (t.midPrim) prims.remove(t.midPrim);
-    Object.assign(t, { primitive: n.primitive, midPrim: n.midPrim, feats: n.feats, nb: n.nb, n: n.n, drawn: n.drawn, mid: n.mid, skipped: n.skipped, lod: n.lod, xray: n.xray, next: null });
+    Object.assign(t, { primitive: n.primitive, midPrim: n.midPrim, feats: n.feats, nb: n.nb, n: n.n, drawn: n.drawn, mid: n.mid, skipped: n.skipped, lod: n.lod, xray: n.xray, ter: n.ter, next: null });
     applyShow(t);
     if (selKey) { const b = t.feats.get(selKey); if (b) setSelected(b); }
     if (pendingSelect) { const b = findFeature(pendingSelect.id); if (b) { pendingSelect = null; openCard(b); } }
@@ -154,9 +163,21 @@ function pumpSwaps() {
   }
   if (changed) updateStatus();
 }
-/* A loaded tile needs new primitives when it was built reduced for a higher LOD step than the camera is at now, or with the other
-   x-ray state — unless the matching replacement is already staged. */
-const needsRebuild = t => ((t.lod > curLod && t.skipped > 0) || t.xray !== xray) && !(t.next && t.next.lod === curLod && t.next.xray === xray);
+/* A loaded tile needs new primitives when it was built reduced for a higher LOD step than the camera is at now, with the other
+   x-ray state, or on an earlier terrain grid (its bases sit on heights the globe no longer renders) — unless the matching replacement
+   is already staged. The terrain test also catches tiles kept in the unload margin while a grid swap happened: they rebuild when they
+   come back into view. */
+const needsRebuild = t => ((t.lod > curLod && t.skipped > 0) || t.xray !== xray || t.ter !== terGen) && !(t.next && t.next.lod === curLod && t.next.xray === xray && t.next.ter === terGen);
+/* The core's "terrain" event (main.js): a (re)loaded grid is a new T.terrain object with a new gen. Every loaded tile in view is rebuilt
+   in place through the normal path (todo → pumpSwaps → staged `next`, old primitives drawn until the new ones are ready — the setXray
+   route), the rest as they return; the doc cache spares the refetch. A camera step also notices (needsRebuild) if the event was missed. */
+function onTerrain() {
+  const ter = T.terrain || null, gen = ter?.gen ?? 0;
+  if (ter === terRef && gen === terGen) return;
+  terRef = ter; terGen = gen;
+  console.info(`[buildings] terrain grid ${ter ? `gen ${gen} · ${ter.model || "?"}${ter.bare === true ? " (bare-earth)" : ""}` : "gone (flat ellipsoid)"} — re-seating ${tiles.size} loaded tiles`);
+  if (lastCam && visible && index) mod.onCamera(lastCam);
+}
 function buildNeighbours(key, t) {
   if (t.nbPrim || !t.nb.length) return;
   const instances = []; const alpha = cfg.neighbourAlpha ?? 0.35;
@@ -310,7 +331,8 @@ function cardFor(b) {
     ["Land use", b.lu ? title(b.lu) : null],
     ["Operator", b.op || null],
     ["Architect", b.arch || null],
-    ["Ground level", T.terrain && b._z != null ? `${fmtNum(b._z, 1)} m (DEM: surface model, est.)` : null],
+    /* the served grid's own word for itself (main.js T.terrain.bare / model) — an estimate either way, never a survey */
+    ["Ground level", T.terrain && b._z != null ? `${fmtNum(b._z, 1)} m (${T.terrain.bare === true ? "terrain grid: bare-earth estimate" : `terrain grid: ${T.terrain.model || "surface model"}, est.`})` : null],
     ["ID", b.i],
   ];
   const sub = [b.a, [b.pa ? title(b.pa) : null, b.sz ? title(b.sz.replace(/ SUBZONE$/i, "")) : null].filter(Boolean).join(" › ")].filter(Boolean).join(" · ");
@@ -320,7 +342,7 @@ function cardFor(b) {
       { label: "Look from the roof", title: "Free camera 2 m above the roof", run: () => roof(b) },
       { label: "Fly around", run: () => { T.camera.mode("orbit"); T.camera.lookAtTarget(b._c[0], b._c[1], (+b._z || 0) + (+b.h || 10) / 2, { distance: Math.max(140, (+b.h || 10) * 2.6 + radiusOf(b) * 2), heading: (T.camera.info().heading + 35) % 360, pitch: -26 }); } },
     ],
-    source: "Footprints and tags © OpenStreetMap contributors (ODbL); HDB attributes: data.gov.sg. History: Wikipedia (CC BY-SA 3.0) · Wikidata (CC0)." + (T.terrain ? " Ground level: " + (T.terrain.source || "DEM") + "." : "") };
+    source: "Footprints and tags © OpenStreetMap contributors (ODbL); HDB attributes: data.gov.sg. History: Wikipedia (CC BY-SA 3.0) · Wikidata (CC0)." + (T.terrain ? ` Ground level: ${T.terrain.source || "DEM"}${T.terrain.model ? ` (${T.terrain.model})` : ""}.` : "") };
   if (b.d) card.html = `<p class="muted">${esc(b.d)}</p>`;
   if (b.hdb) {
     const hrows = [["Town", b.hdb.town ? title(b.hdb.town) : null], ["Block", b.hdb.blk], ["Street", b.hdb.street], ["Storeys", b.hdb.storeys ?? null], ["Units", b.hdb.units != null ? fmtNum(b.hdb.units) : null],
@@ -436,7 +458,7 @@ async function loadStats() {
 }
 const mod = {
   id: "buildings", label: "Buildings", group: "City", defaultOn: true,
-  provenance: "OpenStreetMap buildings (ODbL) + HDB blocks (data.gov.sg); heights from OSM tags on 1.6 % of buildings, otherwise estimated from storeys or the class (est.); ground from the DEM when terrain is loaded",
+  provenance: "OpenStreetMap buildings (ODbL) + HDB blocks (data.gov.sg); heights from OSM tags on 1.6 % of buildings, otherwise estimated from storeys or the class (est.); ground = the served terrain grid (bare-earth estimate or surface model — each card says which; est.)",
   /* declared badges (CONTRACT §5): OSM footprints, official HDB attributes, and the APPROX badge for the heights — 98.4 % of the skyline
      is storeys × 3.3 or a class default (bld/stats.json; loadStats puts the exact share in the text and title) */
   badges: [{ text: "OSM", kind: "osm", title: "Footprints and tags: OpenStreetMap (ODbL)" }, { text: "official", kind: "official", title: "HDB block attributes: data.gov.sg (Singapore Open Data Licence)" },
@@ -455,6 +477,8 @@ const mod = {
     T.on("search:select", r => { if (r.module !== "buildings" || !r.id) return; const b = findFeature(r.id); if (b) openCard(b); else pendingSelect = { id: r.id, tile: r.tile }; });
     T.on("pick:building", r => { if (!r?.id) return; const b = findFeature(r.id); if (b) openCard(b); else pendingSelect = { id: r.id, tile: r.tile || null }; });
     T.on("quality", () => { if (lastCam) mod.onCamera(lastCam); });
+    terRef = T.terrain || null; terGen = terRef?.gen ?? 0;                        // the grid the first tiles will stand on
+    terOff = T.on("terrain", onTerrain);                                          // a (re)loaded grid: rebuild the loaded tiles once (needsRebuild)
     mod._swapOff = scene.postRender.addEventListener(() => { if (swaps.size || todo.size) pumpSwaps(); });
     loadStats();
     await loadIndex();
@@ -505,12 +529,14 @@ const mod = {
   stats() {
     const c = counts();
     const out = { tiles: tiles.size, drawn: c.drawn, mid_set: c.mid, mid_hidden_far: c.midHidden, loading: loading.size, rebuilding: swaps.size + todo.size, docs_cached: docs.size,
-                  index: index ? Object.keys(index.tiles).length : 0, lod_skipped: c.skipped, neighbours_hidden: c.nbHidden, neighbours_drawn: c.nbDrawn, terrain: T?.terrain ? 1 : 0, lod: curLod, island: lastCam?.island ? 1 : 0 };
+                  index: index ? Object.keys(index.tiles).length : 0, lod_skipped: c.skipped, neighbours_hidden: c.nbHidden, neighbours_drawn: c.nbDrawn, terrain: T?.terrain ? 1 : 0, lod: curLod, island: lastCam?.island ? 1 : 0,
+                  ground: T?.terrain ? (T.terrain.bare === true ? "bare-earth est." : (T.terrain.model || "surface DEM, est.")) : "flat", tiles_on_old_grid: [...tiles.values()].filter(t => t.ter !== terGen).length };
     if (Number.isFinite(+statsDoc?.estimated_share)) { out.heights_estimated_pct = Math.round(+statsDoc.estimated_share * 100); out.heights_tagged = statsDoc.with_height_tag ?? null; }
     return out;
   },
   destroy() {
     for (const ctl of loading.values()) ctl.abort(); loading.clear(); if (indexTimer) clearInterval(indexTimer); if (mod._swapOff) { mod._swapOff(); mod._swapOff = null; }
+    if (typeof terOff === "function") { terOff(); terOff = null; }
     scene.primitives.remove(prims); tiles.clear(); swaps.clear(); todo.clear(); queue = [];
   },
 };

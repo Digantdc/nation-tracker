@@ -9,15 +9,35 @@
    before · (e) LTA lamp posts (signs/lampposts tiles) lit at night · (f) zebra / marked pedestrian crossings (roads/crossings.json)
    as striped ground patches · (g) LTA word + arrow road markings (signs/markings tiles) as ground-clamped textured patches.
    Everything is pooled around the camera: only what is within a few hundred metres exists as a billboard or ground patch.
-   Official tiles are written by lane E2 while this runs — their presence is re-checked every 60 s (official_manifest.json + index.json). */
-import cfg from "./config.js?v=4";
-import { esc, fmtNum, title, bearing, offsetM } from "./util.js?v=4";
-import { bladeSign, exitBoard, trafficSignFace, signBack, signalHead, pedSignalHead, lampPost, spriteCacheSize } from "./sign_canvas.js?v=4";
+   Official tiles are written by lane E2 while this runs — their presence is re-checked every 60 s (official_manifest.json + index.json).
+   TERRAIN CONTRACT: every billboard stands at T.geo.groundHeight(lon, lat) + its kind's GROUND_OFFSET (0 for all five: each sprite draws
+   its own pole down to the bottom edge and the billboard is bottom-anchored); the zebra / marking patches are classification polygons
+   draped on whatever terrain the globe renders. The module never assumes the grid is a surface or a bare-earth model — T.terrain.bare /
+   meta.model only NAME it on cards and stats — and re-seats every pooled billboard when the grid changes (the core's "terrain" /
+   "terrain:ready" event, or a changed terrainStamp() seen by tick() once a second). */
+import cfg from "./config.js?v=5";
+import { esc, fmtNum, title, bearing, offsetM } from "./util.js?v=5";
+import { bladeSign, exitBoard, trafficSignFace, signBack, signalHead, pedSignalHead, lampPost, spriteCacheSize } from "./sign_canvas.js?v=5";
 
 const C = window.Cesium;
-let T, scene, labelsOn = true, lastCam = null, night = false, officialTimer = null, offSim = null, offMod = null;
+let T, scene, labelsOn = true, lastCam = null, night = false, officialTimer = null, offSim = null, offMod = null, offTer = null, offTer2 = null;
 const G = cfg.grid;
-const gh = (lon, lat) => T.terrain ? T.terrain.heightAt(lon, lat) : 0;
+/* ---------- ground (terrain contract) ----------
+   gh() = T.geo.groundHeight: the rendered mesh where the globe has a fine tile, else the DEM grid, else 0 (flat ellipsoid). Its globe
+   pick costs ≈ 0.4 ms, so a camera step seats at most SEAT.meshPerUpdate NEW billboards with it (nearest first) and the rest on the
+   grid (gridAt, microseconds; below 3 km the globe is rendered from that same grid, so the two agree to well under a metre); tick()
+   then mesh-corrects the grid-seated ones, SEAT.meshPerTick a frame. A billboard is seated once, when it enters its pool (never per
+   camera step), and again whenever the grid changes (reseatAll). */
+const GROUND_OFFSET = { blade: 0, exit: 0, sign: 0, signal: 0, lamp: 0 };   // m above the ground per pool; 0 = the sprite's own pole reaches the ground
+const SEAT = { meshPerUpdate: 16, meshPerTick: 8 };   // 16 globe picks ≈ 6 ms a camera step (≤4 steps/s on a drive); tick() meshes the rest 8 a frame (≈480/s) — the grid seat is already within a metre below 3 km, so nothing visibly jumps
+const gridAt = (lon, lat) => { try { const f = T?.terrain?.heightAt; if (typeof f !== "function") return 0; const g = f(lon, lat); return Number.isFinite(g) ? g : 0; } catch { return 0; } };
+const gh = (lon, lat) => { try { if (typeof T?.geo?.groundHeight !== "function") return gridAt(lon, lat); const g = T.geo.groundHeight(lon, lat); return Number.isFinite(g) ? g : gridAt(lon, lat); } catch { return gridAt(lon, lat); } };
+const seatH = (kind, lon, lat, mesh) => (mesh ? gh : gridAt)(lon, lat) + (GROUND_OFFSET[kind] || 0);
+const bareGrid = () => { const t = T?.terrain; return !!t && (t.bare === true || /bare/i.test(String(t.meta?.model || t.model || ""))); };
+const terrainStamp = () => { const t = T?.terrain; return t ? `${bareGrid() ? "bare" : "not-bare"}|${t.built || t.meta?.built || ""}|${t.kind || ""}|${t.meta?.w || ""}x${t.meta?.h || ""}` : "none"; };
+const groundWord = () => { const t = T?.terrain; return !t ? "flat ellipsoid (no DEM) — 0 m" : bareGrid() ? "bare-earth estimate" : (t.meta?.model ? String(t.meta.model) : "DEM grid (model not stated; SRTM-type surface readings may sit above the real ground)"); };
+const groundFn = () => typeof T?.geo?.groundHeight === "function" ? "T.geo.groundHeight" : T?.terrain ? "T.terrain.heightAt" : "0 (flat)";
+const TER = { stamp: "", ref: null, budget: 0, pending: [], head: 0, reseats: 0, last: null };   // grid the pools stand on · per-update mesh budget · grid-seated entries awaiting a mesh height (queue + read index)
 const pos = (lon, lat, h) => C.Cartesian3.fromDegrees(lon, lat, h);
 const col = (hex, a = 1) => C.Color.fromCssColorString(hex).withAlpha(a);
 /* fast metres between points near the equator */
@@ -59,11 +79,13 @@ function pool(name) {
 function rebuildPool(name) {           // a fresh collection = a fresh texture atlas (blade sprites are all unique)
   const p = BB[name]; if (!p) return; scene.primitives.remove(p.col); delete BB[name]; st.atlasRebuilds++; pool(name);
 }
-function bb(p, key, sprite, imageId, lon, lat, h, id, range, opts = {}) {
+function bb(p, key, sprite, imageId, lon, lat, id, range, opts = {}) {
   const e = p.map.get(key); if (e) { e.seen = true; return e; }
+  const mesh = TER.budget > 0; if (mesh) TER.budget--; const h = seatH(opts.pool, lon, lat, mesh);   // seated ONCE, here, on the ground (terrain contract); reseatAll re-seats when the grid changes
   const b = p.col.add({ position: pos(lon, lat, h), image: sprite.canvas, imageId, sizeInMeters: true, width: sprite.m[0], height: sprite.m[1], verticalOrigin: C.VerticalOrigin.BOTTOM,
     horizontalOrigin: C.HorizontalOrigin.CENTER, distanceDisplayCondition: new C.DistanceDisplayCondition(0, range * 1.08), scaleByDistance: new C.NearFarScalar(opts.near ?? 50, 1, range, opts.farScale ?? 2.2), id, ...opts.extra });
-  if (!p.ids.has(imageId)) { p.ids.add(imageId); p.images++; } const entry = { b, seen: true, imageId, lon, lat, meta: opts.meta }; p.map.set(key, entry); return entry;
+  if (!p.ids.has(imageId)) { p.ids.add(imageId); p.images++; } const entry = { b, seen: true, imageId, lon, lat, h, mesh, kind: opts.pool, key, meta: opts.meta }; p.map.set(key, entry);
+  if (!mesh) TER.pending.push(entry); return entry;
 }
 function sweep(p, name) { for (const [k, e] of p.map) { if (!e.seen) { p.col.remove(e.b); p.map.delete(k); } else e.seen = false; }
   if (name && p.images > (ATLAS_LIMIT[name] || 1000)) rebuildPool(name);   // bounded atlas: the next update re-adds what is in range
@@ -248,18 +270,19 @@ function isNight() { const d = T.state.time || new Date(); const h = +new Intl.D
 /* ---------- update around the camera ---------- */
 function update(cam) {
   lastCam = cam; if (!signs._on) return;
-  const t0 = performance.now(); const { lon, lat, height } = cam; const eye = height - gh(lon, lat);
+  TER.budget = SEAT.meshPerUpdate;                                                   // new billboards this step: the nearest get the rendered-mesh height now, the rest from tick()
+  const t0 = performance.now(); const { lon, lat, height } = cam; const eye = height - gh(lon, lat);   // eye above the ground (rendered terrain where it exists)
   const low = eye < 900, mid = eye < 3000;
   // (a) blades
   const pb = pool("blade");
   if (low) { const cand = []; for (let i = 0; i < S.junctions.length; i++) { const j = S.junctions[i]; const d = fastD(j.lon, j.lat, lon, lat); if (d <= RANGE.blade) cand.push([d, i]); } cand.sort((a, b) => a[0] - b[0]);
-    for (const [, i] of cand.slice(0, CAP.blade)) { const j = S.junctions[i]; const sp = bladeSign(j.names); bb(pb, i, sp, `blade:${i}`, j.lon, j.lat, gh(j.lon, j.lat), { module: "signs", kind: "blade", key: i, tip: j.names.join(" / ") }, RANGE.blade, { pool: "blade" }); } }
+    for (const [, i] of cand.slice(0, CAP.blade)) { const j = S.junctions[i]; const sp = bladeSign(j.names); bb(pb, i, sp, `blade:${i}`, j.lon, j.lat, { module: "signs", kind: "blade", key: i, tip: j.names.join(" / ") }, RANGE.blade, { pool: "blade" }); } }
   sweep(pb, "blade"); st.blades = pb.map.size;
   // (b) exit boards
   const pe = pool("exit");
   if (mid) { const cand = []; for (let i = 0; i < S.exits.length; i++) { const e = S.exits[i]; const d = fastD(e[0], e[1], lon, lat); if (d <= RANGE.exit) cand.push([d, i]); } cand.sort((a, b) => a[0] - b[0]);
     for (const [, i] of cand.slice(0, CAP.exit)) { const e = S.exits[i]; const dests = S.exitDest.get(i); const lines = [...new Set([e[3], ...(dests || [])].filter(Boolean))];
-      const sp = exitBoard(e[2], lines); const entry = bb(pe, i, sp, `exit:${i}:${lines.join("|")}`, e[0], e[1], gh(e[0], e[1]), { module: "signs", kind: "exit", key: i, tip: `Exit ${e[2] || ""} ${lines[0] || ""}`.trim() }, RANGE.exit, { near: 150, farScale: 2.6, pool: "exit" });
+      const sp = exitBoard(e[2], lines); const entry = bb(pe, i, sp, `exit:${i}:${lines.join("|")}`, e[0], e[1], { module: "signs", kind: "exit", key: i, tip: `Exit ${e[2] || ""} ${lines[0] || ""}`.trim() }, RANGE.exit, { near: 150, farScale: 2.6, pool: "exit" });
       if (dests === undefined) exitDests(i).then(ds => { const l2 = [...new Set([e[3], ...(ds || [])].filter(Boolean))]; if (pe.map.get(i) === entry) setImage(entry, `exit:${i}:${l2.join("|")}`, exitBoard(e[2], l2), pe); }); else if (dests && entry) setImage(entry, `exit:${i}:${lines.join("|")}`, sp, pe); } }
   sweep(pe, "exit"); st.exitBoards = pe.map.size;
   // (c) official traffic signs
@@ -267,7 +290,7 @@ function update(cam) {
   if (low && S.official.traffic_signs.index) {
     for (const s of officialNear("traffic_signs", lon, lat, RANGE.sign, CAP.sign)) { const code = s.tile.codes[s.row[2]], def = S.codes?.[code], brg = s.row[3];
       const front = brg == null ? true : (angDiff(bearing(s.lon, s.lat, lon, lat), brg) < 90) !== FACE_FLIP; const sp = front ? trafficSignFace(code, def) : signBack();
-      const e = bb(ps, s.key, sp, front ? `sign:${code}` : "sign:back", s.lon, s.lat, gh(s.lon, s.lat), { module: "signs", kind: "sign", key: s.key, tip: def?.name ? `${def.name} [${code}]` : `Sign ${code}` }, RANGE.sign, { near: 40, farScale: 2.0, pool: "sign", meta: { code, brg } });
+      const e = bb(ps, s.key, sp, front ? `sign:${code}` : "sign:back", s.lon, s.lat, { module: "signs", kind: "sign", key: s.key, tip: def?.name ? `${def.name} [${code}]` : `Sign ${code}` }, RANGE.sign, { near: 40, farScale: 2.0, pool: "sign", meta: { code, brg } });
       setImage(e, front ? `sign:${code}` : "sign:back", sp, ps); } }
   sweep(ps, "sign"); st.signs = ps.map.size;
   // (d) signal heads — official aspects (typed), else OSM signal nodes; state on the traffic sim's clock
@@ -277,7 +300,7 @@ function update(cam) {
       const have = pg.map.get(key); if (have) { have.seen = true; return; }
       const m = { type, brg, cls: classOf(type), glyph: /B-Signal/i.test(type) ? "B" : "L", nodeKey, osm, sim: null, off: 0, grp: 0, clock: "hash", state: "" };
       assignClock(m, hlon, hlat); const im = imageFor(m, now); m.state = im.state;
-      bb(pg, key, im.sprite, im.key, hlon, hlat, gh(hlon, hlat), { module: "signs", kind: "signal", key, tip: tipFor(m, im.state) }, RANGE.signal, { near: 40, farScale: 1.8, pool: "signal", meta: m });
+      bb(pg, key, im.sprite, im.key, hlon, hlat, { module: "signs", kind: "signal", key, tip: tipFor(m, im.state) }, RANGE.signal, { near: 40, farScale: 1.8, pool: "signal", meta: m });
     };
     if (S.official.signal_aspects.index) { st.signalSource = "LTA Traffic Signal Aspect";
       for (const s of officialNear("signal_aspects", lon, lat, RANGE.signal, CAP.signal)) { const have = pg.map.get(s.key); if (have) { have.seen = true; continue; }
@@ -290,7 +313,7 @@ function update(cam) {
   // (e) lamp posts
   const pl = pool("lamp");
   if (low && S.official.lampposts.index) { const sp = lampPost(night);
-    for (const s of officialNear("lampposts", lon, lat, RANGE.lamp, CAP.lamp)) { const e = bb(pl, s.key, sp, `lamp:${night ? "n" : "d"}`, s.lon, s.lat, gh(s.lon, s.lat), { module: "signs", kind: "lamp", key: s.key, tip: `Lamp post ${s.row[2] || ""}`.trim() }, RANGE.lamp, { near: 30, farScale: 1.6, pool: "lamp", meta: { num: s.row[2] } }); setImage(e, `lamp:${night ? "n" : "d"}`, sp, pl); } }
+    for (const s of officialNear("lampposts", lon, lat, RANGE.lamp, CAP.lamp)) { const e = bb(pl, s.key, sp, `lamp:${night ? "n" : "d"}`, s.lon, s.lat, { module: "signs", kind: "lamp", key: s.key, tip: `Lamp post ${s.row[2] || ""}`.trim() }, RANGE.lamp, { near: 30, farScale: 1.6, pool: "lamp", meta: { num: s.row[2] } }); setImage(e, `lamp:${night ? "n" : "d"}`, sp, pl); } }
   sweep(pl, "lamp"); st.lamps = pl.map.size;
   // (f) zebra crossings · (g) road markings
   updateZebras(lon, lat, low);
@@ -334,24 +357,47 @@ function updateMarkings(lon, lat, eye) {
   for (const [k, ent] of marks) { if (seen.has(k)) continue; const t = ent._twinId; if (fastD(t.lon, t.lat, lon, lat) > MARK.keep || marks.size > CAP.mark * 1.3) { markDs.entities.remove(ent); marks.delete(k); } }
   st.markings = marks.size;
 }
-/* signal lights advance on the scene clock, lamps follow night/day */
+/* ---------- terrain readiness: the grid normally loads before any module (main.js awaits makeTerrain), so billboards are seated on it
+   as they are pooled; when it is late or swapped (a bare-earth grid replacing the surface one) every pooled billboard is re-seated — on
+   the core's "terrain" / "terrain:ready" event at once, and tick() compares terrainStamp() + the T.terrain identity once a second in
+   case the core swaps without one. Zebra / marking patches are classification polygons: they drape on the new terrain by themselves. */
+function reseatAll(why) {
+  TER.stamp = terrainStamp(); TER.ref = T.terrain || null; TER.pending.length = 0; TER.head = 0; let n = 0;
+  for (const p of Object.values(BB)) for (const e of p.map.values()) { e.h = seatH(e.kind, e.lon, e.lat, false); e.mesh = false; e.b.position = pos(e.lon, e.lat, e.h); TER.pending.push(e); n++; }   // grid now (microseconds each), mesh from tick()
+  TER.reseats++; TER.last = new Date().toISOString();
+  console.info(`[signs] ${n} billboards re-seated on the ${groundWord()} (${why})`);
+  if (lastCam) update(lastCam); return n;
+}
+function checkTerrain(why) { if (terrainStamp() === TER.stamp && (T.terrain || null) === TER.ref) return false; reseatAll(why); return true; }
+function meshPending(max) {                               // a few grid-seated billboards a frame take the rendered-mesh height (pools fill nearest first, so does this queue)
+  let done = 0; const q = TER.pending;
+  while (TER.head < q.length && done < max) { const e = q[TER.head++]; if (e.mesh || BB[e.kind]?.map.get(e.key) !== e) continue;   // already meshed, swept or re-pooled meanwhile
+    const h = seatH(e.kind, e.lon, e.lat, true); if (Math.abs(h - e.h) > 0.02) { e.h = h; e.b.position = pos(e.lon, e.lat, h); } e.mesh = true; done++; }
+  if (TER.head >= q.length) { q.length = 0; TER.head = 0; }
+}
+/* signal lights advance on the scene clock, lamps follow night/day; grid-seated billboards take the mesh height a few per frame */
 let lastTickSec = -1;
 function tick() {
+  if (TER.head < TER.pending.length) meshPending(SEAT.meshPerTick);
   const s = sceneSeconds(); if (s === lastTickSec) return; lastTickSec = s;
+  checkTerrain("terrain grid changed");                   // once a second; the event path above is immediate
   const pg = BB.signal; if (pg) for (const e of pg.map.values()) { const m = e.meta, im = imageFor(m, s); if (im.key !== e.imageId) { m.state = im.state; setImage(e, im.key, im.sprite, pg); e.b.id.tip = tipFor(m, im.state); } }
   if (s % 30 === 0) { const n = isNight(); if (n !== night) { night = n; if (lastCam) update(lastCam); } }
 }
 
 /* ---------- cards ---------- */
+/* what a billboard stands on: its seated ground height, where it came from, and the grid's own name (never an assumed model) */
+function groundRow(name, key) { const e = BB[name]?.map.get(key); return e ? ["Stands on", `ground ${fmtNum(e.h - (GROUND_OFFSET[name] || 0), 1)} m (${e.mesh ? "rendered terrain" : "DEM grid"}) · ${groundWord()}`] : ["Stands on", groundWord()]; }
+const DRAPED = ["Placement", "draped on the rendered terrain surface (ground-classified patch)"];
 function card(id) {
   if (id.kind === "blade") { const j = S.junctions[id.key]; return j && { key: `signs:blade:${id.key}`, title: j.names.join(" / "), subtitle: "Street-name signs at this junction", badges: [{ text: "OSM", kind: "osm" }, { text: "approx", kind: "approx", title: "schematic placement at the OSM junction node; the real blades stand on the kerb" }],
-    rows: [["Roads", j.names.join(" · ")], ["Junction nodes", j.n_nodes], ["Rendered as", "Singapore-style green blade signs, one board per road name"]], source: "OpenStreetMap road names at shared nodes (ODbL)" }; }
+    rows: [["Roads", j.names.join(" · ")], ["Junction nodes", j.n_nodes], ["Rendered as", "Singapore-style green blade signs, one board per road name"], groundRow("blade", id.key)], source: "OpenStreetMap road names at shared nodes (ODbL)" }; }
   if (id.kind === "exit") { const e = S.exits[id.key], dests = S.exitDest.get(id.key) || []; return e && { key: `signs:exit:${id.key}`, title: `Exit ${e[2] || "(no number)"}`, subtitle: "Expressway exit board", badges: [{ text: "OSM", kind: "osm" }],
-    rows: [["Destinations", [...new Set([e[3], ...dests].filter(Boolean))].join(" · ") || null], ["Exit ref", e[2]], ["Position", `${e[1].toFixed(5)}, ${e[0].toFixed(5)}`]], html: !dests.length && !e[3] ? `<p class="muted">No destination text on the nearby link roads in OSM; the board shows the exit number only.</p>` : "",
+    rows: [["Destinations", [...new Set([e[3], ...dests].filter(Boolean))].join(" · ") || null], ["Exit ref", e[2]], ["Position", `${e[1].toFixed(5)}, ${e[0].toFixed(5)}`], groundRow("exit", id.key)], html: !dests.length && !e[3] ? `<p class="muted">No destination text on the nearby link roads in OSM; the board shows the exit number only.</p>` : "",
     source: "OpenStreetMap motorway_junction nodes + destination tags on link roads (ODbL); board design schematic." }; }
   if (id.kind === "sign") { const e = BB.sign?.map.get(id.key); const m = e?.meta || {}; const def = S.codes?.[m.code] || {}; return { key: `signs:sign:${id.key}`, title: def.name || `Sign ${m.code}`, subtitle: `Traffic sign · code ${m.code}`,
     badges: [{ text: "official", kind: "official", title: "LTA Traffic Sign (data.gov.sg)" }, ...(S.codesMeta?.inferred ? [{ text: "approx", kind: "approx", title: "shape / colour / kind inferred from the LTA sign name by rule, not from a sign catalogue" }] : [])],
-    rows: [["Meaning", def.name], ["Code", m.code], ["Kind", def.kind ? title(def.kind) : null], ["Shape", def.shape], ["Facing", m.brg != null ? `${fmtNum(m.brg)}° (${compass(m.brg)})` : "not given"], ["Occurrences island-wide", def.n ? fmtNum(def.n) : null]],
+    rows: [["Meaning", def.name], ["Code", m.code], ["Kind", def.kind ? title(def.kind) : null], ["Shape", def.shape], ["Facing", m.brg != null ? `${fmtNum(m.brg)}° (${compass(m.brg)})` : "not given"], ["Occurrences island-wide", def.n ? fmtNum(def.n) : null], groundRow("sign", id.key)],
     source: `LTA Traffic Sign layer via data.gov.sg (Singapore Open Data Licence)${S.codesMeta?.src ? ` · ${S.codesMeta.src}` : ""}` }; }
   if (id.kind === "signal") { const e = BB.signal?.map.get(id.key); const m = e?.meta || {}; const cls = m.cls || "veh";
     const what = { veh: "Vehicle signal head (three lamps)", ped: "Pedestrian signal head (red / green man)", arrow: m.glyph === "B" ? "Bus signal (white B lamp)" : "Green filter arrow (single lamp)", beacon: "Flashing amber beacon / warning light", flood: "Crossing floodlight (lit at night)", timer: "Pedestrian countdown timer display" }[cls] || "Signal head";
@@ -360,18 +406,18 @@ function card(id) {
     return { key: `signs:signal:${id.key}`, title: m.type || "Traffic signal", subtitle: what,
     badges: [m.osm ? { text: "OSM", kind: "osm" } : { text: "official", kind: "official", title: "LTA Traffic Signal Aspect (data.gov.sg)" }, { text: "sim", kind: "sim", title: "light state is simulated" },
              ...(cls === "arrow" && m.glyph !== "B" ? [{ text: "approx", kind: "approx", title: "the arrow's turn direction is not in the data; drawn as a left-turn filter arrow" }] : [])],
-    rows: [["Light now", `${m.state} — SIMULATED, not a live feed`], ["Clock", clock], ["Facing", m.brg != null ? `${fmtNum(m.brg)}° (${compass(m.brg)})` : "not given"], ["Type", m.type]],
+    rows: [["Light now", `${m.state} — SIMULATED, not a live feed`], ["Clock", clock], ["Facing", m.brg != null ? `${fmtNum(m.brg)}° (${compass(m.brg)})` : "not given"], ["Type", m.type], groundRow("signal", id.key)],
     html: `<p class="muted">Real-time signal timings are not published; the colours follow a fixed 90 s cycle${m.clock === "sim" ? " shared with the simulated traffic, so the cars queue at the red you see" : ""}. State simulated.</p>`,
     source: m.osm ? "Position: OpenStreetMap highway=traffic_signals (ODbL). State: simulated." : "Position + facing + type: LTA Traffic Signal Aspect via data.gov.sg. State: simulated." }; }
   if (id.kind === "lamp") { const e = BB.lamp?.map.get(id.key); return { key: `signs:lamp:${id.key}`, title: `Lamp post ${e?.meta?.num || ""}`.trim(), subtitle: "Street lighting", badges: [{ text: "official", kind: "official", title: "LTA Lamp Post (data.gov.sg)" }],
-    rows: [["LTA lamp post number", e?.meta?.num], ["Lit", night ? "yes (scene clock is night, 19:00–07:00)" : "no (daytime on the scene clock)"]], source: "LTA Lamp Post layer via data.gov.sg (Singapore Open Data Licence); pole model schematic (9 m)." }; }
+    rows: [["LTA lamp post number", e?.meta?.num], ["Lit", night ? "yes (scene clock is night, 19:00–07:00)" : "no (daytime on the scene clock)"], groundRow("lamp", id.key)], source: "LTA Lamp Post layer via data.gov.sg (Singapore Open Data Licence); pole model schematic (9 m)." }; }
   if (id.kind === "zebra") { const c = S.crossings[id.key]; return c && { key: `signs:zebra:${id.key}`, title: `${title(c[3])} pedestrian crossing`, badges: [{ text: "OSM", kind: "osm" }, { text: "approx", kind: "approx", title: "stripe patch oriented to the nearest road way; size schematic" }],
-    rows: [["Crossing type", c[3]], ["OSM node", c[2]]], source: "OpenStreetMap highway=crossing (ODbL)" }; }
+    rows: [["Crossing type", c[3]], ["OSM node", c[2]], DRAPED], source: "OpenStreetMap highway=crossing (ODbL)" }; }
   if (id.kind === "mark") { const m = marks.get(id.key)?._twinId || id; const arrow = m.mkind === "arrow";
     return { key: `signs:mark:${id.key}`, title: arrow ? `Lane arrow · LTA type ${m.text}` : `Road marking "${m.text}"`, subtitle: arrow ? "Arrow marking on the carriageway" : "Word / symbol marking on the carriageway",
     badges: [{ text: "official", kind: "official", title: "LTA Word Marking + Arrow Marking (data.gov.sg)" },
              { text: "approx", kind: "approx", title: arrow ? "LTA's arrow type letter is not decoded: every arrow is drawn as a straight arrow along the recorded bearing; size schematic" : "size schematic (the text is stretched over a 4 m patch); symbol names such as TRIANGLE or FOOTPRINTS are shown as words" }],
-    rows: [[arrow ? "LTA arrow type" : "Text", m.text], ["Kind", arrow ? "arrow" : "word / symbol"], ["Direction of travel", m.brg != null ? `${fmtNum(m.brg)}° (${compass(m.brg)})` : "not given"], ["Position", m.lat != null ? `${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}` : null]],
+    rows: [[arrow ? "LTA arrow type" : "Text", m.text], ["Kind", arrow ? "arrow" : "word / symbol"], ["Direction of travel", m.brg != null ? `${fmtNum(m.brg)}° (${compass(m.brg)})` : "not given"], ["Position", m.lat != null ? `${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}` : null], DRAPED],
     html: arrow ? `<p class="muted">The LTA layer records each arrow's position, bearing and a type letter (A–Q) whose shape key is not published with the data, so the twin draws a straight arrow and keeps the letter here.</p>` : "",
     source: "LTA Word Marking + Arrow Marking via data.gov.sg (Singapore Open Data Licence)" }; }
 }
@@ -392,6 +438,9 @@ const signs = {
     zebraDs = new C.CustomDataSource("twin-signs-zebra"); await T.viewer.dataSources.add(zebraDs); zebraDs.show = !!signs._on;
     markDs = new C.CustomDataSource("twin-signs-markings"); await T.viewer.dataSources.add(markDs); markDs.show = !!signs._on;
     night = isNight();
+    TER.stamp = terrainStamp(); TER.ref = T.terrain || null;             // the grid the pools stand on (billboards are seated as they are pooled)
+    offTer = T.on("terrain", () => { try { reseatAll("terrain event"); } catch (err) { console.warn("[signs] terrain", err); } });
+    offTer2 = T.on("terrain:ready", () => { try { checkTerrain("terrain:ready event"); } catch (err) { console.warn("[signs] terrain:ready", err); } });
     offSim = T.on("sim:signals", p => { try { onSimSignals(p); } catch (err) { console.warn("[signs] sim:signals", err); } });
     offMod = T.on("module", m => { if (m?.id === "vehicles" && m.ready && !SIM.n) pullSimSignals(); });
     pullSimSignals();
@@ -404,7 +453,9 @@ const signs = {
     const id = picked?.id; if (id?.module === "signs") return card(id);
     const tid = picked?.id?._twinId || picked?.primitive?.id?._twinId; if (tid?.module === "signs") return card(tid);   // zebra + marking entities
   },
-  stats: () => ({ ...st, spriteCache: spriteCacheSize(), localSprites: LS.size, officialTiles: { ...st.officialTiles }, loadedTiles: { ...st.loadedTiles } }),
-  destroy() { clearInterval(officialTimer); offSim?.(); offMod?.(); for (const p of Object.values(BB)) scene.primitives.remove(p.col); if (zebraDs) T.viewer.dataSources.remove(zebraDs, true); if (markDs) T.viewer.dataSources.remove(markDs, true); marks.clear(); },
+  stats: () => { let m = 0, g = 0; for (const p of Object.values(BB)) for (const e of p.map.values()) { if (e.mesh) m++; else g++; }
+    return { ...st, spriteCache: spriteCacheSize(), localSprites: LS.size, officialTiles: { ...st.officialTiles }, loadedTiles: { ...st.loadedTiles },
+      groundModel: groundWord(), groundBare: bareGrid() ? 1 : 0, groundFn: groundFn(), groundStamp: TER.stamp, reseats: TER.reseats, lastReseat: TER.last, seatedMesh: m, seatedGrid: g, meshQueue: TER.pending.length - TER.head }; },   // seatedGrid = billboards still awaiting the mesh height; meshQueue = raw queue incl. slots of swept entries
+  destroy() { clearInterval(officialTimer); offSim?.(); offMod?.(); if (typeof offTer === "function") offTer(); if (typeof offTer2 === "function") offTer2(); offTer = offTer2 = null; TER.pending.length = 0; TER.head = 0; for (const p of Object.values(BB)) scene.primitives.remove(p.col); if (zebraDs) T.viewer.dataSources.remove(zebraDs, true); if (markDs) T.viewer.dataSources.remove(markDs, true); marks.clear(); },
 };
 export default signs;

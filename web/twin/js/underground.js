@@ -23,18 +23,22 @@
    localStorage "sgtwin-underground".
    Events (T.on): "underground" · "labels" · "theme" · "search:select"; for underground_tools.js: "underground:lookat" (id | {id})
    and "underground:card" (id | {id}); the card's "Depth profile" action emits "underground:profile" with the line code (string).
-   Also exposed: mod.api = { get(id), lookAt(id), card(id), list(kind), lineColour(code), kinds }.
+   Also exposed: mod.api = { get(id), lookAt(id), card(id), list(kind), lineColour(code), kinds, ground(lon, lat), groundModel(), groundModelName() }
+   — ground() is the same ground the tubes hang from (underground_tools.js seats its markers on it while the served grid is not bare-earth).
    Honesty (CONTRACT §5): every depth states published / interpolated / line default / OSM layer tag; APPROX badge on anything not
    published or of low confidence; nothing here is a survey. Attribution: URA Master Plan 2025 (data.gov.sg), OpenStreetMap (ODbL),
    Wikipedia (CC BY-SA 4.0), Wikidata (CC0), twin research register (docs/twin/UNDERGROUND_SOURCES.md).
-   Ground model (J-03, 2026-12-24): terrain.json is an SRTM-type SURFACE model — tall-building clusters and forest canopy read as
-   ground (Raffles Place ≈ 94 m where the street is ≈ 5 m), so hanging tubes from it made the NSL climb 90 m under the CBD towers.
-   Structures now hang from a bare-earth ESTIMATE: T.geo.bareHeight / T.terrain.bareAt when main.js serves a bare grid, else a grey
-   opening of the DEM sampled here (min over a 150 m disc, then max back over the same disc; cached per ~20 m cell). The camera
-   floor, the below-ground test and the card's DEM figure keep the visible surface; the card shows both figures and says "est.".
-   Known limit of the opening (checked against heights.bin 2026-12-24): the CBD arch is gone (NSL City Hall → Raffles Place swing
-   90 m → 9 m) but hill summits narrower than ~300 m are trimmed too (Bukit Timah 178 → 135, Fort Canning 54 → 29) — a bare grid
-   built from the whole DEM in build_terrain.py (opening by reconstruction or a slope test) replaces this proxy automatically.
+   Ground model (J-03 → TERRAIN CONTRACT 2026-12-25): every structure hangs from T.geo.groundHeight(lon, lat) + its depth. When main.js
+   serves the bare-earth grid (T.terrain.bare === true; terrain.json model "bare-earth estimate", built by build_terrain.py from the
+   surface tiles with buildings / forest masked and filled from the open cells around them) that grid IS the ground — nothing is
+   filtered on top of it here (an opening of a bare grid would lower every hill twice). Only while the served grid is still the
+   SRTM-type SURFACE model (tall-building clusters and canopy read as ground: Raffles Place ≈ 94 m where the street is ≈ 5 m, so tubes
+   hung from it made the NSL climb 90 m under the CBD towers) does this module fall back to its own grey opening of that grid (min over
+   a 150 m disc, then max back over the same disc; cached per ~20 m cell). The camera floor, the below-ground test and the card's
+   surface figure always use the rendered surface; the card's "Ground here" row says which model the structure hangs from ("est.").
+   Known limit of the fallback opening (checked against the surface heights.bin 2026-12-24): the CBD arch is gone (NSL City Hall →
+   Raffles Place swing 90 m → 9 m) but hill summits narrower than ~300 m are trimmed too (Bukit Timah 178 → 135, Fort Canning 54 → 29)
+   — the served bare grid has no such trim, which is why it is used as-is.
    Labels are tiered by camera height above ground (BROWSER_FINDINGS #3): above 3 km only interchange stations and named non-rail
    structures; below 3 km every station plus road / future tunnel names; below 800 m also tunnel segments and pedestrian links.
    Depth words (J-10): a level DERIVED from a published vertical ordering says so (never "line default"); nominal placeholders say
@@ -42,8 +46,8 @@
    stats() reports drawn vs shown under the current filters; planned, never-built items follow the Future toggle.
    Fallback: without structures.json the old files (known.json, road_tunnels.json, pedestrian.json, stations_depth.json +
    ../geo/mrt_stations.geojson) are adapted into the same contract in memory (console.info). CONTRACT §3.4, §4, §5. */
-import cfg, { DEV } from "./config.js?v=4";
-import { esc, fmtNum, title, distM, bearing, clamp, deg, rad, ringCentroid } from "./util.js?v=4";
+import cfg, { DEV } from "./config.js?v=5";
+import { esc, fmtNum, title, distM, bearing, clamp, deg, rad, ringCentroid } from "./util.js?v=5";
 
 const C = window.Cesium;
 const MODULE = "underground";
@@ -106,35 +110,49 @@ function saveCtl() { try { localStorage.setItem(LS_KEY, JSON.stringify(ctl)); } 
 loadCtl();
 
 /* ---------- small helpers ---------- */
-/* Visible surface (rendered globe / DEM grid): the camera floor, the below-ground test and the card's DEM figure. */
+/* ---------- ground model (TERRAIN CONTRACT 2026-12-25) ---------- */
+/* The served terrain as rendered — T.geo.groundHeight (globe mesh where a fine tile exists, else the DEM grid, else 0): the camera
+   floor, the below-ground test and the card's surface figure. When the served grid is the bare-earth estimate it is also the ground
+   every structure hangs from. */
 const demAt = (lon, lat) => { try { const h = T.geo?.groundHeight ? T.geo.groundHeight(lon, lat) : (T.terrain ? T.terrain.heightAt(lon, lat) : 0); return Number.isFinite(h) ? h : 0; } catch { return 0; } };
-/* Bare-earth estimate every structure hangs from (J-03). Order: a bare grid from main.js (T.geo.bareHeight / T.terrain.bareAt) → a grey
-   opening of the DEM sampled here: erosion = min over a 150 m disc (13 samples), dilation = max of those minima over the same disc
-   (7 centres), so a bump narrower than ~300 m (a tower cluster) is removed while a hill wider than that survives. Short-circuit:
-   where the DEM is within 3 m of its local minimum there is no bump to remove. Cached per ~20 m cell (one DEM pixel). */
+/* Is the served grid the bare-earth estimate? main.js says so (T.terrain.bare === true); terrain.json's own model word is the tie-break
+   while a core without the flag serves a bare grid. Never assumed either way (CONTRACT: no module assumes surface or bare). */
+const bareGrid = () => { const t = T?.terrain; return !!t && (t.bare === true || /bare/i.test(String(t.meta?.model || t.model || ""))); };
+/* Which ground the structures hang from — "bare": the served bare-earth grid, T.geo.groundHeight directly · "core": a bare grid main.js
+   offers beside a surface grid (T.geo.bareHeight) · "est": this module's opening of the surface DEM (fallback) · "flat": no DEM. */
+const groundModel = () => bareGrid() ? "bare" : typeof T?.geo?.bareHeight === "function" ? "core" : T?.terrain?.heightAt ? "est" : "flat";   // T-safe: stats() may be polled before init
+const GROUND_WORDS = { bare: "bare-earth terrain grid (T.geo.groundHeight)", core: "bare-earth grid (main.js bareHeight)", est: "client-side opening of the surface DEM, 150 m (est.)", flat: "flat (no DEM)" };
+const groundModelName = () => GROUND_WORDS[groundModel()];
+/* Fallback only (surface grid served): grey opening = erosion (min over a 150 m disc, 13 samples) then dilation (max of those minima
+   over the same disc, 7 centres), so a bump narrower than ~300 m (a tower cluster) is removed while a hill wider than that survives.
+   Short-circuit: where the DEM is within 3 m of its local minimum there is no bump to remove. Cached per ~20 m cell (one DEM pixel). */
 const BARE_R_M = 150, BARE_CACHE = new Map();
 const M_LON = 1 / (111320 * Math.cos(1.35 * Math.PI / 180)), M_LAT = 1 / 110574;      // degrees per metre around Singapore
 const RING = n => Array.from({ length: n }, (_, i) => [Math.cos(i / n * Math.PI * 2), Math.sin(i / n * Math.PI * 2)]);
 const EROSION_PTS = [[0, 0], ...RING(8).map(([x, y]) => [x * BARE_R_M, y * BARE_R_M]), ...RING(4).map(([x, y]) => [x * BARE_R_M / 2, y * BARE_R_M / 2])];
 const DILATION_PTS = [[0, 0], ...RING(6).map(([x, y]) => [x * BARE_R_M, y * BARE_R_M])];
-const groundModelName = () => typeof T?.geo?.bareHeight === "function" ? "bare grid (main.js)" : typeof T?.terrain?.bareAt === "function" ? "bare grid (terrain)" : T?.terrain?.heightAt ? "DEM opening 150 m (est.)" : "flat (no DEM)";   // T-safe: stats() may be polled before init
-function bareAt(lon, lat) {
+function openingAt(lon, lat) {
+  const dem = T?.terrain?.heightAt; if (!dem) return demAt(lon, lat);
+  const key = `${Math.round(lon / (20 * M_LON))},${Math.round(lat / (20 * M_LAT))}`;
+  let h = BARE_CACHE.get(key); if (h !== undefined) return h;
+  const d0 = dem(lon, lat);
+  const erode = (x, y) => { let m = Infinity; for (const [dx, dy] of EROSION_PTS) { const v = dem(x + dx * M_LON, y + dy * M_LAT); if (v < m) m = v; } return m; };
+  const e0 = erode(lon, lat);
+  if (e0 >= d0 - 3) h = d0;                                                   // locally flat: nothing to remove
+  else { h = -Infinity; for (const [dx, dy] of DILATION_PTS) { const v = dx === 0 && dy === 0 ? e0 : erode(lon + dx * M_LON, lat + dy * M_LAT); if (v > h) h = v; } h = Math.min(h, d0); }
+  if (!Number.isFinite(h)) h = d0;
+  BARE_CACHE.set(key, h); return h;
+}
+/* Every structure vertex, shaft, label and camera target hangs from this. */
+function ground(lon, lat) {
   try {
-    if (typeof T?.geo?.bareHeight === "function") { const h = T.geo.bareHeight(lon, lat); if (Number.isFinite(h)) return h; }
-    if (typeof T?.terrain?.bareAt === "function") { const h = T.terrain.bareAt(lon, lat); if (Number.isFinite(h)) return h; }
-    const dem = T?.terrain?.heightAt; if (!dem) return demAt(lon, lat);
-    const key = `${Math.round(lon / (20 * M_LON))},${Math.round(lat / (20 * M_LAT))}`;
-    let h = BARE_CACHE.get(key); if (h !== undefined) return h;
-    const d0 = dem(lon, lat);
-    const erode = (x, y) => { let m = Infinity; for (const [dx, dy] of EROSION_PTS) { const v = dem(x + dx * M_LON, y + dy * M_LAT); if (v < m) m = v; } return m; };
-    const e0 = erode(lon, lat);
-    if (e0 >= d0 - 3) h = d0;                                                   // locally flat: nothing to remove
-    else { h = -Infinity; for (const [dx, dy] of DILATION_PTS) { const v = dx === 0 && dy === 0 ? e0 : erode(lon + dx * M_LON, lat + dy * M_LAT); if (v > h) h = v; } h = Math.min(h, d0); }
-    if (!Number.isFinite(h)) h = d0;
-    BARE_CACHE.set(key, h); return h;
+    switch (groundModel()) {
+      case "bare": case "flat": return demAt(lon, lat);                          // the served grid is the ground: nothing filtered on top of it
+      case "core": { const h = T.geo.bareHeight(lon, lat); return Number.isFinite(h) ? h : demAt(lon, lat); }
+      default: return openingAt(lon, lat);                                       // surface grid served: this module's bare-earth estimate
+    }
   } catch { return demAt(lon, lat); }
 }
-const ground = bareAt;                                                            // every structure vertex hangs from the bare-earth estimate
 const pos = (lon, lat, h) => C.Cartesian3.fromDegrees(lon, lat, h);
 const css = (hex, a = 1) => { let c = null; try { c = C.Color.fromCssColorString(String(hex || "")); } catch {} if (!c) c = C.Color.fromCssColorString("#888888"); return a === 1 ? c : c.withAlpha(a); };
 const fmtDepth = d => d == null || !Number.isFinite(+d) ? null : +d >= 0 ? "surface" : `−${fmtNum(-d, Math.abs(d) < 10 ? 1 : 0)} m`;
@@ -551,13 +569,19 @@ function cardFor(s, at) {
   const actions = [{ label: "Look at it", title: "Fly the x-ray camera to this structure (enters Underground mode)", run: () => lookAt(s) }];
   if (s.line && (s.kind === "rail_tunnel" || s.kind === "rail_station" || s.kind === "future_rail")) actions.push({ label: "Depth profile", title: `Open the ${lineName(s.line) || s.line} depth profile (Underground tools)`, run: () => T.emit("underground:profile", s.line) });
   return { key: `ug:${s.id}`, title: np.title, subtitle: [np.sub, s.kind === "rail_station" && s.operator ? s.operator : null].filter(Boolean).join(" · ") || kind.l, badges: badgesFor(s), rows, sections, actions,
-    source: `Depths are published figures, interpolated between published points, derived from a published ordering, or line defaults — never a survey; ground = bare-earth estimate of the surface DEM (est.). ${alignmentText(s).split(" · ")[0]}. Sources listed above; register: docs/twin/UNDERGROUND_SOURCES.md.` };
+    source: `Depths are published figures, interpolated between published points, derived from a published ordering, or line defaults — never a survey; ground = ${groundModelName()}, an estimate. ${alignmentText(s).split(" · ")[0]}. Sources listed above; register: docs/twin/UNDERGROUND_SOURCES.md.` };
 }
-/* "Ground here": the DEM is a surface model — where it sits well above the bare-earth estimate it is reading building tops / canopy. */
+/* "Ground here": which ground the structure hangs from, in the words of the model that is live — the served bare-earth grid, or (surface
+   grid still served) this module's opening of it, with the surface figure beside it where the two differ. Always an estimate ("est."). */
 function groundText(dem, bare) {
+  const model = groundModel(), t = T.terrain || {};
+  const est = chips([{ text: "est.", colour: "#8a8f98", title: `ground model: ${groundModelName()} — an estimate (${t.source || "DEM"}${t.px_m ? `, ${Math.round(t.px_m)} m cells` : ""}), not a survey` }]);
+  if (model === "bare") { const b = t.meta?.bare || {}, how = typeof b.method === "string" && b.method ? ` · ${esc(b.method.length > 90 ? b.method.slice(0, 89) + "…" : b.method)}` : ""; return `${esc(fmtNum(bare))} m · bare-earth terrain grid served by main.js — the structure hangs from it, no second filter${how} ${est}`; }
+  if (model === "core") return `${esc(fmtNum(bare))} m · bare-earth grid from main.js — the structure hangs from it · rendered surface ${esc(fmtNum(dem))} m ${est}`;
+  if (model === "flat") return `${esc(fmtNum(bare))} m · no terrain grid loaded (flat ellipsoid)`;
   const gap = dem - bare;
-  if (gap >= 3) return `${esc(fmtNum(dem))} m DEM — surface model reading building tops / tree canopy here · bare-earth est. ${esc(fmtNum(bare))} m (the structure hangs from the estimate) ${chips([{ text: "est.", colour: "#8a8f98", title: `bare-earth estimate: ${groundModelName()}; the DEM (${T.terrain?.source || "SRTM-type"}) is a surface model, not a survey` }])}`;
-  return `${esc(fmtNum(dem))} m (DEM, surface model; bare-earth est. agrees within 3 m)`;
+  if (gap >= 3) return `${esc(fmtNum(dem))} m DEM — surface model reading building tops / tree canopy here · bare-earth est. ${esc(fmtNum(bare))} m from this module's 150 m opening of that DEM (the structure hangs from the estimate; the served grid is not bare-earth yet) ${est}`;
+  return `${esc(fmtNum(dem))} m DEM, surface model — this module's 150 m opening agrees within 3 m (the structure hangs from the opening; the served grid is not bare-earth yet) ${est}`;
 }
 function wireCardLinks() {
   const el = document.getElementById("card"); if (!el || el._ugWired) return; el._ugWired = true;
@@ -575,8 +599,8 @@ const byId = p => S.byId.get(typeof p === "string" ? p : p?.id) || null;
 const toggle = (key, label, badge, hint, after) => ({ label, kind: "toggle", badge, title: hint, get: () => !!ctl[key], set: v => { ctl[key] = !!v; saveCtl(); applyVisibility(); after?.(); } });
 const mod = {
   id: MODULE, label: "Underground structures (3D)", group: "Underground", defaultOn: false,
-  provenance: "Official MP2025 rail alignment + station footprints (data.gov.sg), OpenStreetMap tunnels, culverts, pipes (ODbL), hand-researched tunnels, caverns and shafts · depths = published figures, interpolated between them, derived from published orderings, or line defaults — not a survey · ground = bare-earth estimate of the surface DEM (est.)",
-  badges: [{ text: "official", kind: "official", title: "rail alignment + station footprints: URA Master Plan 2025 (data.gov.sg)" }, { text: "OSM", kind: "osm", title: "road tunnels, pedestrian links, culverts, pipes, cables: OpenStreetMap (ODbL)" }, { text: "approx", kind: "approx", title: "depths are published, interpolated, derived from a published ordering or line defaults (each card says which); alignments schematic where no official geometry exists; ground = bare-earth estimate of the SRTM-type surface DEM" }],
+  provenance: "Official MP2025 rail alignment + station footprints (data.gov.sg), OpenStreetMap tunnels, culverts, pipes (ODbL), hand-researched tunnels, caverns and shafts · depths = published figures, interpolated between them, derived from published orderings, or line defaults — not a survey · ground = bare-earth estimate: the served terrain grid when main.js serves one (T.terrain.bare), else this module's opening of the surface DEM — est., each card says which",
+  badges: [{ text: "official", kind: "official", title: "rail alignment + station footprints: URA Master Plan 2025 (data.gov.sg)" }, { text: "OSM", kind: "osm", title: "road tunnels, pedestrian links, culverts, pipes, cables: OpenStreetMap (ODbL)" }, { text: "approx", kind: "approx", title: "depths are published, interpolated, derived from a published ordering or line defaults (each card says which); alignments schematic where no official geometry exists; ground = bare-earth estimate (the served terrain grid when it is one, else this module's opening of the surface DEM — each card says which)" }],
   legend: [["#d42e12", "NSL"], ["#009645", "EWL"], ["#9900aa", "NEL"], ["#fa9e0d", "CCL"], ["#005ec4", "DTL"], ["#9d5b25", "TEL"], ["#97c616", "CRL (u/c)"], ["#0099aa", "JRL (u/c)"],
     ["#b8bec7", "road tunnel"], ["#d9c39a", "pedestrian link"], ["#8b5a2b", "sewer (DTSS)"], ["#e6c229", "cable tunnel"], ["#2e86de", "water / culvert"], ["#5b7fa6", "utility tunnel"], ["#f39c12", "gas"], ["#a855f7", "cavern"], ["#6b7280", "depot"],
     [BANDS[0].c, `band: ${BANDS[0].l}`], [BANDS[1].c, `band: ${BANDS[1].l}`], [BANDS[2].c, `band: ${BANDS[2].l}`]],
@@ -643,7 +667,7 @@ const mod = {
     const shown = {}; let shownN = 0, drawnN = 0;
     for (const s of S.list) { if (!s._drawn) continue; drawnN++; if (isShown(s)) { shown[s.kind] = (shown[s.kind] || 0) + 1; shownN++; } }
     return { source: stats.source, structures: stats.structures, drawn: { ...stats.drawn }, drawnTotal: drawnN, shown, shownTotal: shownN, hiddenByFilters: drawnN - shownN, skipped: stats.skipped, surfaceLeftToUtilities: stats.surfaceSkipped,
-      stations: { ...stats.stations }, tunnelDepths: { ...stats.tunnels }, labels: stats.labels, labelTier, traces: stats.traces, crossings: stats.crossings, lineFilter: ctl.line, depthBands: ctl.bands, publishedOnly: ctl.published, future: ctl.future, groundModel: groundModelName() };
+      stations: { ...stats.stations }, tunnelDepths: { ...stats.tunnels }, labels: stats.labels, labelTier, traces: stats.traces, crossings: stats.crossings, lineFilter: ctl.line, depthBands: ctl.bands, publishedOnly: ctl.published, future: ctl.future, groundModel: groundModelName(), terrain_bare: bareGrid() ? 1 : 0 };
   },
   destroy() {
     for (const g of P.values()) scene.primitives.remove(g.prim); P.clear();
@@ -653,6 +677,7 @@ const mod = {
     scene.canvas.removeEventListener("pointerdown", onPointerDown);
     if (postRenderFn) { scene.postRender.removeEventListener(postRenderFn); postRenderFn = null; }
   },
-  api: { get: id => byId(id), lookAt: id => { const s = byId(id); if (s) lookAt(s); return !!s; }, card: id => { const s = byId(id); if (s) T.ui.card(cardFor(s)); return !!s; }, list: kind => S.list.filter(s => !kind || s.kind === kind).map(s => s.id), lineColour, kinds: KIND },
+  api: { get: id => byId(id), lookAt: id => { const s = byId(id); if (s) lookAt(s); return !!s; }, card: id => { const s = byId(id); if (s) T.ui.card(cardFor(s)); return !!s; }, list: kind => S.list.filter(s => !kind || s.kind === kind).map(s => s.id), lineColour, kinds: KIND,
+    ground: (lon, lat) => (T ? ground(lon, lat) : undefined), groundModel: () => groundModel(), groundModelName },
 };
 export default mod;

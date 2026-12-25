@@ -1,22 +1,27 @@
-/* Singapore twin — rail module (lane P1). Official MRT/LRT geometry (URA Master Plan 2025 via data.gov.sg): every line in
-   its official colour — viaducts at elev_m, at-grade track clamped to the ground, tunnels as 6 m tubes at depth_m that show
-   through the ground in underground mode (plus a translucent surface trace so tunnels read from orbit); station footprints
-   extruded 8 m above ground or as boxes at depth; future lines dashed and labelled u/c; other rail (LRT depots, Sentosa
-   Express, RTS…) thinner. CONTRACT §3.3 files rail/lines.json · stations.json · future.json · other.json are written by lane
-   E2; until they exist the module falls back to the same official geometry in ../geo/mrt_lines.geojson, mrt_stations.geojson,
-   mrt_future.geojson (depth −20 m default, APPROX) and underground/stations_depth.json (lane R2). Exits come from
-   stations.json or, in fallback, OSM subway_entrance nodes in rail/osm_rail.json (loaded on the first station card).
-   Honesty (CONTRACT §5): segments are picked by `line:<code>:<segIdx>` so the card states THIS segment's depth / viaduct height and
-   where it came from (line default = APPROX; viaduct +12 m = the file's default height); the layer row carries an APPROX badge whose
-   title counts the default-depth stations and segments. Underground mode: the "Underground structures (3D)" module draws the bores
-   and station boxes at LOCAL ground + depth (structures.json), so this module's ellipsoid-absolute tubes, deep lines and station
-   boxes yield to it whenever it draws them (review J-02) — surface traces, viaducts, at-grade track and surface stations stay. */
-import cfg from "./config.js?v=4";
-import { esc, fmtNum, distM, bearing, offsetM, ringCentroid, bboxOf, title } from "./util.js?v=4";
-import * as K from "./icons.js?v=4";
+/* Singapore twin — rail module (lane P1 · H-rail). Official MRT/LRT geometry (URA Master Plan 2025 via data.gov.sg): every line in
+   its official colour — at-grade track clamped to the globe, viaducts at LOCAL GROUND + elev_m, tunnels as 6 m tubes at LOCAL GROUND +
+   depth_m (plus a translucent surface trace so tunnels read from orbit); station footprints extruded 8 m above their own ground or as
+   boxes at ground + depth; future lines dashed and labelled u/c; other rail (LRT depots, Sentosa Express, RTS…) thinner. CONTRACT §3.3
+   files rail/lines.json · stations.json · future.json · other.json are written by lane E2; until they exist the module falls back to the
+   same official geometry in ../geo/mrt_lines.geojson, mrt_stations.geojson, mrt_future.geojson (depth −20 m default, APPROX) and
+   underground/stations_depth.json (lane R2). Exits come from stations.json or, in fallback, OSM subway_entrance nodes in rail/osm_rail.json.
+   Terrain contract (J-01): "ground" is the served height grid — whatever it models (an SRTM-type SURFACE model, or the bare-earth
+   estimate build_terrain.py ships, T.terrain.bare === true); nothing here assumes which, every height is ground + an offset, and the
+   geometry is re-placed when the grid changes ('terrain' event, or a swapped T.terrain seen on the next camera tick). Mass geometry
+   reads the grid itself (T.terrain.heightAt — the grid the globe is rendered from); the mesh-corrected T.geo.groundHeight is kept for
+   card rows and camera targets only (QA F2: one globe pick ≈0.3 ms × 13k vertices was a multi-second freeze on every "terrain:ready").
+   Honesty (CONTRACT §5): segments are picked by `line:<code>:<segIdx>` so the card states THIS segment's depth / viaduct height, where it
+   came from (line default = APPROX; viaduct +12 m = the file's default height) and which ground model it hangs from; the layer row carries
+   an APPROX badge whose title counts the default-depth stations and segments and names the ground model. Underground (x-ray) mode: the
+   "Underground structures (3D)" layer owns every tunnel and station box there, so this module's tubes, deep lines, station boxes and OSM
+   deep lines hide whenever that layer is on (J-02) — surface traces, viaducts, at-grade track and surface stations stay. */
+import cfg from "./config.js?v=5";
+import { esc, fmtNum, distM, bearing, offsetM, ringCentroid, bboxOf, title } from "./util.js?v=5";
+import * as K from "./icons.js?v=5";
 
 const C = window.Cesium;
 const DEPTH_DEFAULT = -20, VIADUCT_DEFAULT = 12, STN_H = 8, TUBE_R = 3, LABEL_FAR = 22000, TUBE_NEAR = 3000;
+const STEP_M = 120, AT_GRADE_LIFT = 0.5;   // relief lines are densified to ≤ STEP_M between official vertices · at-grade lift where ground clamping is unsupported
 /* structures.json depth_source words (underground.js SRC is not exported) — for the station card's x-ray cross-reference row. */
 const XRAY_SRC = { published: "published", interpolated: "interpolated", default: "line default", osm_layer: "OSM layer tag" };
 const FILES = { lines: `${cfg.paths.rail}/lines.json`, stations: `${cfg.paths.rail}/stations.json`, future: `${cfg.paths.rail}/future.json`, other: `${cfg.paths.rail}/other.json`, depths: `${cfg.paths.underground}/stations_depth.json` };
@@ -26,15 +31,90 @@ const OTHER_COLOURS = [[/sentosa/i, "#f2b705"], [/rapid transit system|\brts\b/i
   [/lrt/i, "#748477"], [/depot|yard/i, "#8a8f98"], [/corridor|ktm|abandoned|disused/i, "#a08f70"]];
 const OPTS_KEY = "sgtwin-rail-opts";
 
-let T, scene, prims, gprims, labels, flabels, panel, lastCam = null, visible = true, wasNear = false, stopWatch = null, exitsLoaded = false, exitsPromise = null, loading = null;
+let T, scene, prims, gprims, labels, flabels, panel, lastCam = null, visible = true, wasNear = false, stopWatch = null, exitsLoaded = false, exitsPromise = null, loading = null, rebuildTimer = null;
 const have = { lines: false, stations: false, future: false, other: false, depths: false };
-const S = { segs: [], lineInfo: new Map(), stations: new Map(), future: null, other: null, depths: null, futureItems: [], otherItems: [], depthDefault: DEPTH_DEFAULT, viaductDefault: VIADUCT_DEFAULT };
+const S = { segs: [], lineInfo: new Map(), stations: new Map(), future: null, other: null, depths: null, futureItems: [], otherItems: [], depthDefault: DEPTH_DEFAULT, viaductDefault: VIADUCT_DEFAULT,
+  rebuilds: 0, meshReads: 0, builtTerrain: null, builtStamp: null };   // builtTerrain / builtStamp = the T.terrain the geometry was last placed on · meshReads = card / camera picks of the rendered mesh (F2)
 const P = {};
-const xray = { tunnels: false, stations: false };   // what the Underground structures (3D) module is drawing instead of us right now (stats)
+const xray = { tunnels: false, stations: false };   // true while the Underground structures (3D) layer owns the tunnels / station boxes in x-ray (stats)
 const opts = { trace: true, future: true, other: true, depots: false };
 try { Object.assign(opts, JSON.parse(localStorage.getItem(OPTS_KEY) || "{}")); } catch {}
 const saveOpts = () => { try { localStorage.setItem(OPTS_KEY, JSON.stringify(opts)); } catch {} };
 const idOf = (key, tip) => ({ module: "rail", key, tip });
+
+/* ---------- terrain-relative placement (J-01 · terrain contract) ----------
+   Ground for the MASS geometry = T.terrain.heightAt(lon, lat): a bilinear read of the served grid (≈19 m px), the very grid the globe
+   mesh is rendered from, so grid and mesh agree to well under a metre wherever a fine tile exists — and the viaduct +12 m / tunnel −20 m
+   offsets dwarf that difference anyway. T.geo.groundHeight (the mesh pick: a tile walk + ray–triangle tests, ≈0.2–0.4 ms a call) is NOT
+   used here: one rebuild samples ≈13k vertices (lines densified to ≤ STEP_M, ≤24 ring vertices a station footprint, future rings, other
+   rail), which was a 3–5 s main-thread freeze on every "terrain:ready" and grid swap (QA F2) — and a build-time mesh read only bakes in
+   whatever LOD the globe happened to hold at that moment, which the grid never does. No grid (flat ellipsoid) = 0. Every height in this
+   module is that ground + an offset: at-grade track clamped to the globe (+0.5 m where clamping is unsupported), viaducts ground + elev_m,
+   tunnels ground + depth_m, station boxes and labels at their footprint's ground. Samples are cached per ~1 m cell for one build (shared
+   nodes, ring vertices reused by labels); long edges are densified to ≤ STEP_M so a line follows the relief between the official vertices.
+   meshGroundAt() keeps the mesh-corrected read for the few points a person looks at: card rows and camera targets. */
+const gCache = new Map();
+function groundAt(lon, lat) {
+  const key = Math.round(lon * 1e5) * 1e7 + Math.round(lat * 1e5);
+  let g = gCache.get(key); if (g !== undefined) return g;
+  try { g = typeof T.terrain?.heightAt === "function" ? T.terrain.heightAt(lon, lat) : 0; } catch { g = 0; }
+  if (!Number.isFinite(g)) g = 0;
+  gCache.set(key, g); return g;
+}
+/* One point a person is looking at (card "Ground here", Fly to / Below ground targets): the rendered mesh where the globe holds a fine
+   tile there, else the grid — a handful of picks per click, never one per vertex. */
+function meshGroundAt(lon, lat) {
+  let g; try { g = typeof T.geo?.groundHeight === "function" ? T.geo.groundHeight(lon, lat) : groundAt(lon, lat); } catch { g = groundAt(lon, lat); }
+  if (!Number.isFinite(g)) g = groundAt(lon, lat);
+  S.meshReads++; return g;
+}
+function densify(coords, step = STEP_M) {
+  const out = [coords[0]];
+  for (let i = 1; i < coords.length; i++) {
+    const a = coords[i - 1], b = coords[i], n = Math.min(40, Math.ceil(distM(a[0], a[1], b[0], b[1]) / step));
+    for (let k = 1; k < n; k++) out.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]);
+    out.push(b);
+  }
+  return out;
+}
+function posAt(coords, off) { const a = []; for (const p of coords) a.push(p[0], p[1], groundAt(p[0], p[1]) + off); return C.Cartesian3.fromDegreesArrayHeights(a); }
+/* A polyline `off` metres above (+) or below (−) the local ground at every densified vertex — viaducts, deep tunnel lines. */
+function reliefLine(coords, off, { width = 4, color: col, id, material = false } = {}) {
+  const vertexFormat = material ? C.PolylineMaterialAppearance.VERTEX_FORMAT : C.PolylineColorAppearance.VERTEX_FORMAT;
+  return new C.GeometryInstance({ geometry: new C.PolylineGeometry({ positions: posAt(densify(coords), off), width, vertexFormat, arcType: C.ArcType.NONE }),
+    attributes: material ? undefined : { color: C.ColorGeometryInstanceAttribute.fromColor(col || C.Color.GRAY) }, id });
+}
+/* Hexagonal tube hanging `off` metres below the local ground — the tunnels shown near the camera. */
+function reliefTube(coords, off, radius, col, id) {
+  const shape = []; for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; shape.push(new C.Cartesian2(radius * Math.cos(a), radius * Math.sin(a))); }
+  return new C.GeometryInstance({ geometry: new C.PolylineVolumeGeometry({ polylinePositions: posAt(densify(coords), off), shapePositions: shape, cornerType: C.CornerType.BEVELED, vertexFormat: C.PerInstanceColorAppearance.VERTEX_FORMAT }),
+    attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(col || C.Color.GRAY) }, id });
+}
+/* At-grade track / surface traces: clamped to the globe where GroundPolylinePrimitive works (it follows the rendered terrain exactly),
+   else a relief line 0.5 m above the local ground. Pair with groundColl() for the collection the primitive belongs in. */
+function surfaceLine(coords, opts) { return K.groundSupport().lines ? K.lineInstance(coords, { ...opts, ground: true }) : reliefLine(coords, AT_GRADE_LIFT, opts); }
+const groundColl = () => K.groundSupport().lines ? gprims : prims;
+/* Ground under a footprint: lowest / highest of ≤ 24 ring vertices plus the centroid — a box's base sits at the lowest, its roof above
+   the highest (the span is capped at 12 m so a DEM step across the footprint cannot stretch a station into a tower). */
+function footGround(outer, lon, lat) {
+  let lo = Infinity, hi = -Infinity; const step = Math.max(1, Math.floor(outer.length / 24));
+  for (let i = 0; i < outer.length; i += step) { const g = groundAt(outer[i][0], outer[i][1]); if (g < lo) lo = g; if (g > hi) hi = g; }
+  const c = Number.isFinite(lon) ? groundAt(lon, lat) : (lo + hi) / 2; if (c < lo) lo = c; if (c > hi) hi = c;
+  return { lo, hi: Math.min(hi, lo + 12), c };
+}
+const terrainStamp = () => T?.terrain ? `${T.terrain.built || ""}|${T.terrain.bare === true ? "bare" : "surface"}|${T.terrain.kind || ""}|${T.terrain.meta?.model || ""}` : "flat";
+const terrainChanged = () => !!S.builtStamp && (S.builtTerrain !== (T.terrain || null) || S.builtStamp !== terrainStamp());
+/* Re-place everything on the current ground (debounced; a load in flight ends in its own rebuild on the same terrain). */
+function scheduleRebuild(why) {
+  if (rebuildTimer) return;
+  rebuildTimer = setTimeout(() => { rebuildTimer = null; if (loading || !S.builtStamp || !labels) return; console.info(`[rail] terrain ${why} — re-placing geometry on the ${groundModel().word}`); rebuild(); }, 80);
+}
+/* What the heights hang from, in plain words for cards and badges (CONTRACT §5: a DEM-derived ground is an estimate, never a survey). */
+function groundModel() {
+  const t = T?.terrain; if (typeof t?.heightAt !== "function") return { word: "flat ellipsoid", text: "no terrain grid loaded — heights are metres above sea level", bare: false };
+  if (t.bare === true || /bare/i.test(t.meta?.model || "")) return { word: "bare-earth est.", text: `bare-earth estimate of the terrain grid (${t.source || "DEM"}${t.px_m ? `, ${Math.round(t.px_m)} m/px` : ""}) — est.`, bare: true };
+  return { word: "surface DEM", text: `surface DEM (${t.source || "SRTM-type"}): tower clusters and tree canopy read above the real ground, so these heights are estimates — est.`, bare: false };
+}
 
 /* ---------- loading + normalising ---------- */
 async function fetchOne(key, fresh) {
@@ -156,38 +236,40 @@ function labelOpts(lc, extra) {
 }
 function rebuild() {
   K.clearPrims(P); labels.removeAll(); flabels.removeAll();
+  gCache.clear(); S.builtTerrain = T.terrain || null; S.builtStamp = terrainStamp(); S.rebuilds++;   // every height below = this terrain's ground + offset
   const above = [], elev = [], trace = [], deep = [], tubes = [];
   for (let idx = 0; idx < S.segs.length; idx++) {
     const sg = S.segs[idx]; const col = K.color(sg.colour);
-    const tip = `${sg.name} · ${sg.ug ? `tunnel ${sg.depth} m · ${sg.depthSrc === "default" ? "line default (approx)" : "from station depths"}` : sg.elev > 0 ? `viaduct +${sg.elev} m${sg.elevDefault ? " (default height)" : ""}` : "at grade"}`;
+    const tip = `${sg.name} · ${sg.ug ? `tunnel ${sg.depth} m below ground · ${sg.depthSrc === "default" ? "line default (approx)" : "from station depths"}` : sg.elev > 0 ? `viaduct +${sg.elev} m above ground${sg.elevDefault ? " (default height)" : ""}` : "at grade"}`;
     const i = idOf(`line:${sg.code}:${idx}`, tip);   // segment-keyed (H6): the card states this segment's depth / height and its source
     try {
       if (sg.ug) {
-        trace.push(K.lineInstance(sg.coords, { width: 3, color: col.withAlpha(0.5), id: i, ground: true }));
-        deep.push(K.lineInstance(sg.coords, { width: 6, height: sg.depth, color: col, id: i }));
-        if (sg.len > 8) tubes.push(K.tubeInstance(sg.coords, sg.depth, TUBE_R, col, i));
-      } else if (sg.elev > 0) elev.push(K.lineInstance(sg.coords, { width: 5, height: sg.elev, color: col, id: i }));
-      else above.push(K.lineInstance(sg.coords, { width: 5, color: col, id: i, ground: true }));
+        trace.push(surfaceLine(sg.coords, { width: 3, color: col.withAlpha(0.5), id: i }));
+        deep.push(reliefLine(sg.coords, sg.depth, { width: 6, color: col, id: i }));
+        if (sg.len > 8) tubes.push(reliefTube(sg.coords, sg.depth, TUBE_R, col, i));
+      } else if (sg.elev > 0) elev.push(reliefLine(sg.coords, sg.elev, { width: 5, color: col, id: i }));
+      else above.push(surfaceLine(sg.coords, { width: 5, color: col, id: i }));
     } catch (e) { console.warn("[rail] segment", sg.code, e.message); }
   }
-  K.addPrim(P, "above", K.linePrimitive(above, { ground: true }), gprims);
+  K.addPrim(P, "above", K.linePrimitive(above, { ground: true }), groundColl());
   K.addPrim(P, "elev", K.linePrimitive(elev), prims);
-  K.addPrim(P, "trace", K.linePrimitive(trace, { ground: true }), gprims);
+  K.addPrim(P, "trace", K.linePrimitive(trace, { ground: true }), groundColl());
   K.addPrim(P, "deep", K.linePrimitive(deep), prims);
   K.addPrim(P, "tubes", K.fillPrimitive(tubes, { translucent: false, closed: true }), prims);
   const stA = [], stU = [], lc = K.labelColors(T);
   for (const s of S.stations.values()) {
-    const dp = depthOf(s); const tip = `${s.name}${s.codes.length ? ` (${s.codes.join(" · ")})` : ""}${s.ug ? ` · ${dp.d} m${dp.def ? " · line default (approx)" : ""}` : ""}`;
+    const dp = depthOf(s); const tip = `${s.name}${s.codes.length ? ` (${s.codes.join(" · ")})` : ""}${s.ug ? ` · ${dp.d} m below ground${dp.def ? " · line default (approx)" : ""}` : ""}`;
     for (const pl of s.polys) {
       const col = K.color(pl.colour); const i = idOf(`stn:${s.name}`, tip);
       try {
-        if (pl.ug) stU.push(K.polygonInstance(pl, { height: dp.d - 3, extrudedHeight: dp.d + 3, color: col.withAlpha(0.95), id: i }));
-        else stA.push(K.polygonInstance(pl, { height: 0, extrudedHeight: STN_H, color: col.withAlpha(0.85), id: i }));
+        const fg = footGround(pl.outer, s.lon, s.lat);   // the footprint's own ground: boxes sit on it (surface) or hang from it (depth)
+        if (pl.ug) stU.push(K.polygonInstance(pl, { height: fg.c + dp.d - 3, extrudedHeight: fg.c + dp.d + 3, color: col.withAlpha(0.95), id: i }));
+        else stA.push(K.polygonInstance(pl, { height: fg.lo, extrudedHeight: fg.hi + STN_H, color: col.withAlpha(0.85), id: i }));
       } catch (e) { console.warn("[rail] station polygon", s.name, e.message); }
     }
     if (Number.isFinite(s.lon)) {
       const sub = s.codes.length ? s.codes.join(" ") : s.lines.map(l => l.code).join(" · ");
-      labels.add({ position: C.Cartesian3.fromDegrees(s.lon, s.lat, s.ug ? 4 : STN_H + 4), text: sub ? `${s.name}\n${sub}` : s.name, id: idOf(`stn:${s.name}`, tip), ...labelOpts(lc) });
+      labels.add({ position: C.Cartesian3.fromDegrees(s.lon, s.lat, groundAt(s.lon, s.lat) + (s.ug ? 4 : STN_H + 4)), text: sub ? `${s.name}\n${sub}` : s.name, id: idOf(`stn:${s.name}`, tip), ...labelOpts(lc) });
     }
   }
   K.addPrim(P, "stnA", K.fillPrimitive(stA, { translucent: true, closed: true }), prims);
@@ -203,19 +285,19 @@ function buildFuture() {
     if (/Line/.test(g.type)) {
       for (const raw of K.geomLines(g)) {
         const coords = K.cleanLine(raw); if (!coords) continue; const idx = S.futureItems.push({ kind: "line", p, coords, len: K.lineLengthM(coords) }) - 1;
-        try { lines.push(K.lineInstance(coords, { width: 3, id: idOf(`future:${idx}`, `Future rail alignment (${(p.ground_level || "").toLowerCase() || "level unknown"}) · u/c`), ground: true, material: true })); } catch {}
+        try { lines.push(surfaceLine(coords, { width: 3, id: idOf(`future:${idx}`, `Future rail alignment (${(p.ground_level || "").toLowerCase() || "level unknown"}) · u/c`), material: true })); } catch {}
       }
     } else {
       const rings = K.geomRings(g); const name = p.station || p.name || "Future station"; const yr = p.target_year || null;
       const idx = S.futureItems.push({ kind: "station", p, rings, name, yr }) - 1; const i = idOf(`future:${idx}`, `${name} · u/c${yr ? ` ${yr}` : ""}`);
-      for (const r of rings) { const outer = K.cleanRing(r.outer); if (!outer) continue; try { polys.push(K.polygonInstance({ outer, holes: r.holes }, { height: 0, extrudedHeight: 6, color: grey.withAlpha(0.55), id: i })); } catch {} }
-      const outer = rings[0] && K.cleanRing(rings[0].outer);
-      if (outer) { const [cx, cy] = ringCentroid(outer); S.futureItems[idx].lon = cx; S.futureItems[idx].lat = cy;
-        flabels.add({ position: C.Cartesian3.fromDegrees(cx, cy, 10), text: `${name}\nu/c${yr ? ` · ${yr}` : ""}${p.local_code ? ` · ${p.local_code}` : ""}`, id: i,
+      const outer0 = rings[0] && K.cleanRing(rings[0].outer); const [cx, cy] = outer0 ? ringCentroid(outer0) : [NaN, NaN];
+      for (const r of rings) { const outer = K.cleanRing(r.outer); if (!outer) continue; try { const fg = footGround(outer, cx, cy); polys.push(K.polygonInstance({ outer, holes: r.holes }, { height: fg.lo, extrudedHeight: fg.hi + 6, color: grey.withAlpha(0.55), id: i })); } catch {} }
+      if (outer0) { S.futureItems[idx].lon = cx; S.futureItems[idx].lat = cy;
+        flabels.add({ position: C.Cartesian3.fromDegrees(cx, cy, groundAt(cx, cy) + 10), text: `${name}\nu/c${yr ? ` · ${yr}` : ""}${p.local_code ? ` · ${p.local_code}` : ""}`, id: i,
           ...labelOpts(lc, { font: "500 11px system-ui, -apple-system, 'Segoe UI', sans-serif", fillColor: lc.fill.withAlpha(0.85), distanceDisplayCondition: new C.DistanceDisplayCondition(0, 16000) }) }); }
     }
   }
-  K.addPrim(P, "futureLines", K.linePrimitive(lines, { ground: true, dash: { color: grey, length: 14 } }), gprims);
+  K.addPrim(P, "futureLines", K.linePrimitive(lines, { ground: true, dash: { color: grey, length: 14 } }), groundColl());
   K.addPrim(P, "futureStn", K.fillPrimitive(polys, { translucent: true, closed: true }), prims);
 }
 const colourOther = p => { if (/^#[0-9a-f]{6}$/i.test(p.colour || "")) return p.colour; const s = `${p.system || ""} ${p.name || ""} ${p.network || ""} ${p.status || ""}`; for (const [re, c] of OTHER_COLOURS) if (re.test(s)) return c; return "#8a8f98"; };
@@ -231,34 +313,30 @@ function buildOther() {
       const coords = K.cleanLine(raw); if (!coords) continue; const idx = S.otherItems.push({ p, coords, name, colour, len: K.lineLengthM(coords), depot: isDepot }) - 1;
       const i = idOf(`other:${idx}`, `${name}${p.status ? ` · ${p.status}` : ""}`);
       try {
-        if (+p.depth_m < 0) deep.push(K.lineInstance(coords, { width: 3, height: +p.depth_m, color: col, id: i }));
-        else if (+p.elev_m > 0) elev.push(K.lineInstance(coords, { width: 2.5, height: +p.elev_m, color: col, id: i }));
-        else ground.push(K.lineInstance(coords, { width: 2.5, color: col, id: i, ground: true }));
+        if (+p.depth_m < 0) deep.push(reliefLine(coords, +p.depth_m, { width: 3, color: col, id: i }));
+        else if (+p.elev_m > 0) elev.push(reliefLine(coords, +p.elev_m, { width: 2.5, color: col, id: i }));
+        else ground.push(surfaceLine(coords, { width: 2.5, color: col, id: i }));
       } catch {}
     }
   }
-  K.addPrim(P, "otherG", K.linePrimitive(ground, { ground: true }), gprims); K.addPrim(P, "otherE", K.linePrimitive(elev), prims); K.addPrim(P, "otherD", K.linePrimitive(deep), prims);
+  K.addPrim(P, "otherG", K.linePrimitive(ground, { ground: true }), groundColl()); K.addPrim(P, "otherE", K.linePrimitive(elev), prims); K.addPrim(P, "otherD", K.linePrimitive(deep), prims);
 }
-/* J-02: does the "Underground structures (3D)" module draw this class in the x-ray right now? It places every bore and station box at
-   LOCAL ground + depth (structures.json); our tubes / deep lines / station boxes sit at ellipsoid-absolute depths, so in Underground
-   mode they would show as a second, lower copy of the same tunnel (at Raffles Place tens of metres apart). We yield when that module
-   is ready, its layer is on and its matching toggle is on; if the owner switches it off we draw our own again. */
-function xrayDraws(ctlLabel) {
-  if (!T.state.underground) return false;
-  const u = T.modules.get("underground"); if (!u?._ready || !T.layer?.isOn?.("underground")) return false;
-  const c = (u.controls || []).find(x => x?.kind === "toggle" && typeof x.label === "string" && x.label.startsWith(ctlLabel));
-  if (typeof c?.get !== "function") return true;
-  try { return !!c.get(); } catch { return true; }
+/* J-02 (terrain contract): in Underground (x-ray) mode the "Underground structures (3D)" layer owns every tunnel and station box — it
+   hangs them from the same local ground + depth, so two sets would overdraw. Our deep lines, hex tubes, station boxes and OSM deep lines
+   hide whenever that layer is on in x-ray (a layer that failed to load does not count) and return when it is switched off or outside
+   x-ray. Re-decided on the 'underground', 'layer' and 'module' events. */
+function xrayHides() {
+  if (!T.state?.underground || !T.layer?.isOn?.("underground")) return false;
+  return !T.modules.get("underground")?._failed;
 }
 function applyVisibility() {
   const on = visible, near = (lastCam?.height ?? 1e9) < TUBE_NEAR, lab = T.state.labels !== false;
-  const xTube = xrayDraws("MRT tunnels"), xStn = xrayDraws("Stations"), xFuture = xrayDraws("Future");
-  xray.tunnels = xTube; xray.stations = xStn;
+  const x = xrayHides(); xray.tunnels = x; xray.stations = x;
   const set = (k, v) => { if (P[k]) P[k].show = !!v; };
-  set("above", on); set("elev", on); set("stnA", on); set("stnU", on && !xStn);
-  set("trace", on && opts.trace); set("deep", on && !near && !xTube); set("tubes", on && near && !xTube);
+  set("above", on); set("elev", on); set("stnA", on); set("stnU", on && !x);
+  set("trace", on && opts.trace); set("deep", on && !near && !x); set("tubes", on && near && !x);
   set("futureLines", on && opts.future); set("futureStn", on && opts.future);
-  set("otherG", on && opts.other); set("otherE", on && opts.other); set("otherD", on && opts.other && !(xTube || xFuture));   // OSM deep lines (CRL / DTL3e / TEL5 u/c, depots) are x-ray future_rail / depot structures
+  set("otherG", on && opts.other); set("otherE", on && opts.other); set("otherD", on && opts.other && !x);   // OSM deep lines (CRL / DTL3e / TEL5 u/c, depots) are x-ray future_rail / depot structures
   labels.show = on && lab; flabels.show = on && lab && opts.future;
 }
 const segCounts = () => { let ug = 0, def = 0, via = 0; for (const s of S.segs) { if (s.ug) { ug++; if (s.depthSrc === "default") def++; } else if (s.elevDefault) via++; } return { ug, def, via }; };
@@ -281,6 +359,7 @@ function updateBadges() {
   const parts = [];
   if (defN || sc.def) parts.push(`${defN}/${ugN} underground stations and ${sc.def}/${sc.ug} tunnel segments drawn at the ${S.depthDefault} m line default (no published depth)`);
   if (sc.via) parts.push(`${sc.via} viaduct segments at the +${S.viaductDefault} m default height (OSM bridge tag, not a measured height)`);
+  const gm = groundModel(); parts.push(`heights hang from the local ground of a ${gm.word === "flat ellipsoid" ? "flat ellipsoid (no terrain grid)" : gm.text}`);
   const title = parts.length ? parts.join(" · ") : null;
   mod.badges = mod.badges.filter(b => b.kind !== "approx"); if (title) mod.badges.push({ text: "approx", kind: "approx", title });
   const wrap = mod._row?.querySelector?.(".tw-badges"); if (!wrap) return;
@@ -315,7 +394,7 @@ function belowAt(lon, lat, depth) {
   T.ui.card(T.ui.current()); T.camera.mode("underground");
   const [elon, elat] = offsetM(lon, lat, (T.camera.info().heading + 180) % 360, 90);
   // depth below LOCAL ground: main.js floors the x-ray camera at ground + minHeight and the x-ray tubes sit at ground + depth
-  let g = 0; try { g = T.geo?.groundHeight ? T.geo.groundHeight(elon, elat) : 0; } catch { g = 0; } if (!Number.isFinite(g)) g = 0;
+  const g = meshGroundAt(elon, elat);   // one mesh-corrected pick: the x-ray camera stands where the person looks
   const below = Math.max((cfg.underground?.minHeight ?? -80) + 3, depth + 6), h = g + below;
   scene.camera.setView({ destination: C.Cartesian3.fromDegrees(elon, elat, h), orientation: { heading: C.Math.toRadians(bearing(elon, elat, lon, lat)), pitch: C.Math.toRadians(-6), roll: 0 } });
   T.ui.toast(`Below ground at ${fmtNum(below, 0)} m — W A S D to move, R/F up and down`, 3500);
@@ -347,7 +426,7 @@ function xrayDepths(s) {
   return out.length ? out.join(" · ") : null;
 }
 function stationCard(name) {
-  const s = S.stations.get(name); if (!s) return; const dp = depthOf(s);
+  const s = S.stations.get(name); if (!s) return; const dp = depthOf(s); const gm = groundModel(), g = Number.isFinite(s.lon) ? meshGroundAt(s.lon, s.lat) : null;   // the card reads the rendered ground, fresh (F2)
   const badges = [{ text: "official", kind: "official", title: "Footprint + lines: URA Master Plan 2025 (data.gov.sg)" }];
   if (s.ug && dp.def) badges.push({ text: "approx", kind: "approx", title: "depth: default −20 m — no published figure" });
   const rows = [
@@ -355,7 +434,8 @@ function stationCard(name) {
     ["Lines", K.chips(s.lines.map(l => ({ text: l.code, colour: l.colour, title: l.name }))), { html: true }],
     ["Type", `${s.type} station${s.status && s.status !== "open" ? ` · ${s.status}` : ""}`],
     ["Ground level", Object.keys(s.levels || {}).length > 1 && s.levelList.length > 1 ? Object.entries(s.levels).map(([c, l]) => `${c} ${l}`).join(" · ") : s.levelList.map(title).join(" + ")],
-    ["Depth", s.ug ? (dp.def ? `${fmtNum(dp.d, 0)} m · line default (approx)` : `${fmtNum(dp.d, 0)} m${dp.conf ? ` · ${dp.conf} confidence` : ""}`) : null],
+    ["Ground here", g != null ? `${fmtNum(g, 0)} m · ${gm.word}${gm.word === "flat ellipsoid" ? "" : " (est.)"}` : null],
+    ["Depth", s.ug ? (dp.def ? `${fmtNum(dp.d, 0)} m below ground · line default (approx)` : `${fmtNum(dp.d, 0)} m below ground${dp.conf ? ` · ${dp.conf} confidence` : ""}`) : null],
     ["Depth note", dp.note && !dp.def ? dp.note : null],
     ["Platform depths (x-ray)", s.ug ? xrayDepths(s) : null],
     ["Opened", s.opened != null ? `${s.opened}${s.openedSrc ? ` (${String(s.openedSrc).replace(/^wikidata:/, "Wikidata ")})` : ""}` : null],
@@ -364,10 +444,10 @@ function stationCard(name) {
     ["Nearby places", nearPois(s)],
   ];
   const card = { key: `rail:stn:${name}`, title: s.name, subtitle: s.lines.map(l => l.name).join(" · "), badges, rows, sections: [], actions: [
-      { label: "Fly to", run: () => T.camera.lookAtTarget(s.lon, s.lat, 10, { distance: 450, heading: (T.camera.info().heading + 15) % 360, pitch: -36 }) },
+      { label: "Fly to", run: () => T.camera.lookAtTarget(s.lon, s.lat, meshGroundAt(s.lon, s.lat) + 10, { distance: 450, heading: (T.camera.info().heading + 15) % 360, pitch: -36 }) },
       ...(s.ug ? [{ label: "Below ground", title: "Underground mode beside the platforms", run: () => belowAt(s.lon, s.lat, dp.d) }] : []),
       { label: "Stand at an exit", title: "Walk mode at the first exit (or beside the station)", run: () => { const e = s.exits?.[0]; if (e) standAt(...offsetM(e[0], e[1], 200, 7), e[0], e[1], `${s.name} ${e[2]}`); else standAt(...offsetM(s.lon, s.lat, 180, 35), s.lon, s.lat, s.name); } }],
-    source: `Footprint + lines: URA Master Plan 2025 rail layers (data.gov.sg, Singapore Open Data Licence). ${s.ug ? (dp.def ? `Depth: default ${DEPTH_DEFAULT} m, no published figure (approx). ` : `Depth source: ${dp.src}. `) : ""}${have.stations ? (s.exitsSrc ? `Exits: ${s.exitsSrc}.` : "") : "Exits: OpenStreetMap (ODbL)."}` };
+    source: `Footprint + lines: URA Master Plan 2025 rail layers (data.gov.sg, Singapore Open Data Licence). ${s.ug ? (dp.def ? `Depth: default ${DEPTH_DEFAULT} m, no published figure (approx). ` : `Depth source: ${dp.src}. `) : ""}Heights: local ground + offset, ground = ${gm.text}. ${have.stations ? (s.exitsSrc ? `Exits: ${s.exitsSrc}.` : "") : "Exits: OpenStreetMap (ODbL)."}` };
   card.sections.push(exitsSection(s));
   if (!have.stations && !exitsLoaded) loadExitsOSM().then(() => { if (T.ui.current() === card) T.ui.cardSection(card, exitsSection(s)); });
   return card;
@@ -398,8 +478,9 @@ function lineCard(code, segIdx) {
     ["Underground share", `${share} %`], ["Elevated share", li.elevLen ? `${Math.round(100 * li.elevLen / li.len)} %` : null], ["Segments", li.segs]];
   if (sg) rows.push(
     ["Segment here", `${fmtNum(sg.len / 1000, 2)} km${sg.shared && sg.codes.length > 1 ? ` · shared with ${sg.codes.filter(c => c !== code).join(", ")}` : ""}`],
-    ["Depth here", sg.ug ? `${fmtNum(sg.depth, 0)} m · ${depthWord(sg)}` : null],
-    ["Elevation", sg.ug ? null : sg.elev > 0 ? `+${fmtNum(sg.elev, 0)} m viaduct · ${sg.elevDefault ? `default viaduct height (approx)${sg.elevSrc === "osm_bridge" ? ", OSM bridge tag" : sg.elevSrc ? `, ${sg.elevSrc}` : ""}` : (sg.elevSrc || "rail/lines.json")}` : "at grade"]);
+    ["Depth here", sg.ug ? `${fmtNum(sg.depth, 0)} m below local ground · ${depthWord(sg)}` : null],
+    ["Elevation", sg.ug ? null : sg.elev > 0 ? `+${fmtNum(sg.elev, 0)} m viaduct above local ground · ${sg.elevDefault ? `default viaduct height (approx)${sg.elevSrc === "osm_bridge" ? ", OSM bridge tag" : sg.elevSrc ? `, ${sg.elevSrc}` : ""}` : (sg.elevSrc || "rail/lines.json")}` : "at grade (clamped to the terrain)"],
+    ["Ground model", groundModel().text]);
   rows.push(["Tunnel depths", li.ugSegs ? `${li.defSegs}/${li.ugSegs} tunnel segments at the ${S.depthDefault} m line default (approx)${li.ugSegs > li.defSegs ? ` · ${li.ugSegs - li.defSegs} from researched station depths` : ""}` : null]);
   return { key: `rail:line:${code}${sg ? `:${segIdx}` : ""}`, title: li.name, subtitle: `${li.type} line · ${code}${sg ? ` · ${sg.ug ? "tunnel" : sg.elev > 0 ? "viaduct" : "at-grade"} segment` : ""}`, badges, rows,
     actions: [{ label: "Fit to line", run: () => T.camera.flyTo({ lon: (w + e) / 2, lat: (s0 + n) / 2, height: Math.max(3000, span * 1.25), heading: 0, pitch: -62, duration: 1.8 }) },
@@ -414,7 +495,7 @@ function futureCard(idx) {
     source: have.future ? "rail/future.json (URA Master Plan 2025 rail layer)" : "URA Master Plan 2025 rail layer via the Nation Tracker's mrt_future.geojson (data.gov.sg)" };
   return { key: `rail:future:${idx}`, title: it.name, subtitle: `${p.line || "future station"} · u/c${it.yr ? ` ${it.yr}` : ""}`, badges: [{ text: "official", kind: "official", title: "URA Master Plan 2025 reserved site" }],
     rows: [["Code", p.local_code || null], ["Line", p.line || null], ["Stage", p.stage || null], ["Target", it.yr], ["Status", p.status || "under construction / announced"], ["Level", p.ground_level ? title(p.ground_level) : null], ["Geometry", p.geometry_source || null]],
-    actions: [{ label: "Fly to", run: () => T.camera.lookAtTarget(it.lon, it.lat, 6, { distance: 400, heading: 20, pitch: -35 }) }],
+    actions: [{ label: "Fly to", run: () => T.camera.lookAtTarget(it.lon, it.lat, meshGroundAt(it.lon, it.lat) + 6, { distance: 400, heading: 20, pitch: -35 }) }],
     source: have.future ? "rail/future.json" : "URA Master Plan 2025 reserved-site footprint (data.gov.sg) via the Nation Tracker" };
 }
 function otherCard(idx) {
@@ -440,7 +521,7 @@ const mod = {
   /* CONTRACT §5 row badges; updateBadges() fills the APPROX title with the default-depth counts once the files are loaded (H6). */
   badges: [{ text: "official", kind: "official", title: "line geometry + station footprints: URA Master Plan 2025 rail layers (data.gov.sg)" },
     { text: "OSM", kind: "osm", title: "other rail (Sentosa Express, RTS Link, depots) and fallback exits: OpenStreetMap (ODbL)" },
-    { text: "approx", kind: "approx", title: `tunnel depths: researched station depths where known, else the ${DEPTH_DEFAULT} m line default (counts fill in once rail/*.json load)` }],
+    { text: "approx", kind: "approx", title: `tunnel depths: researched station depths where known, else the ${DEPTH_DEFAULT} m line default (counts fill in once rail/*.json load); heights hang from the terrain grid's local ground (est.)` }],
   legend: [["#D42E12", "NSL"], ["#009645", "EWL"], ["#9900AA", "NEL"], ["#FA9E0D", "CCL"], ["#005EC4", "DTL"], ["#9D5B25", "TEL"], ["#748477", "LRT"], ["#7d8590", "future (u/c)"]], legendKind: "line",
   async init(_T) {
     T = _T; scene = T.scene; K.initGround(scene);
@@ -453,15 +534,19 @@ const mod = {
     panel.toggle("depots", "Depot tracks", opts.depots, "#8a8f98", v => { opts.depots = v; saveOpts(); buildOther(); applyVisibility(); updatePanel(); }, "OSM depot / yard tracks (OSM)");
     panel.action("Reload", () => loadAll(true).then(() => T.ui.toast("Rail layers re-read", 1800)), "Re-read rail/*.json and stations_depth.json");
     T.on("underground", applyVisibility); T.on("labels", applyVisibility); T.on("theme", recolourLabels);
-    // J-02: re-decide who draws the tunnels when the x-ray module becomes ready, its layer is switched, or one of its toggles changes
+    // J-02: re-decide who draws the tunnels when the x-ray layer is switched or its module becomes ready / fails
     const ugEvt = e => { if (e?.id === "underground") applyVisibility(); };
-    T.on("module", ugEvt); T.on("layer", ugEvt); T.on("control", ugEvt);
+    T.on("module", ugEvt); T.on("layer", ugEvt);
+    // terrain contract: re-place every height when the GRID changes ("terrain" = a new T.terrain; onCamera also notices a swapped one).
+    // "terrain:ready" only says the mesh caught up with the grid we already stand on — nothing to re-place unless a newer grid slipped in
+    // between (F2: the unconditional rebuild here cost ≈13k mesh picks = seconds of freeze a few seconds after every boot).
+    T.on("terrain", () => scheduleRebuild("reloaded")); T.on("terrain:ready", () => { if (terrainChanged()) scheduleRebuild("ready on a newer grid"); });
     T.on("search:select", r => { if (r.module === "rail" && r.id) setTimeout(() => openKey(r.id), 300); });
     stopWatch = K.manifestWatch(retryMissing);
     await loadAll(false);
   },
   setVisible(on) { visible = on; applyVisibility(); },
-  onCamera(cam) { lastCam = cam; const near = cam.height < TUBE_NEAR; if (near !== wasNear) { wasNear = near; applyVisibility(); } },
+  onCamera(cam) { lastCam = cam; const near = cam.height < TUBE_NEAR; if (near !== wasNear) { wasNear = near; applyVisibility(); } if (terrainChanged()) scheduleRebuild("changed"); },
   pick(picked) { const id = picked?.id; if (!id || id.module !== "rail") return; return openKeyCard(id.key); },
   search(q) {
     const s = q.toLowerCase(); const out = [];
@@ -476,6 +561,7 @@ const mod = {
     const st = [...S.stations.values()], ug = st.filter(s => s.ug), sc = segCounts();
     return { lines: S.lineInfo.size, segments: S.segs.length, stations: st.length, underground_stations: ug.length, with_depth: ug.filter(s => !depthOf(s).def).length,
       tunnel_segments: sc.ug, default_depth_segments: sc.def, default_height_viaducts: sc.via, xray_draws: { ...xray },
+      ground_model: groundModel().word, terrain_bare: groundModel().bare ? 1 : 0, terrain_rebuilds: S.rebuilds, ground_samples: gCache.size, ground_read: "grid", mesh_reads: S.meshReads,
       future_lines: S.futureItems.filter(f => f.kind === "line").length, future_stations: S.futureItems.filter(f => f.kind === "station").length, other_lines: S.otherItems.length,
       labels: labels?.length ?? 0, official_files: Object.values(have).filter(Boolean).length, fallback: have.lines ? 0 : 1 };
   },
@@ -487,7 +573,7 @@ const mod = {
     if (docs.future !== undefined) S.future = docs.future; if (docs.other !== undefined) S.other = docs.other; rebuild(); return mod.stats();
   },
   stationNear(lon, lat, r = 400) { let best = null, bd = r; for (const s of S.stations.values()) { const d = distM(lon, lat, s.lon, s.lat); if (d < bd) { bd = d; best = s; } } return best ? { name: best.name, codes: best.codes, lines: best.lines.map(l => l.code), dist_m: Math.round(bd) } : null; },
-  destroy() { if (stopWatch) stopWatch(); K.clearPrims(P); try { scene.primitives.remove(prims); } catch {} },
+  destroy() { if (stopWatch) stopWatch(); if (rebuildTimer) { clearTimeout(rebuildTimer); rebuildTimer = null; } K.clearPrims(P); try { scene.primitives.remove(prims); } catch {} },
 };
 /* Keys: stn:<name> · line:<code> (search) · line:<code>:<segIdx> (picked segment) · future:<idx> · other:<idx>. */
 function openKeyCard(key) {

@@ -1,11 +1,20 @@
 /* Singapore twin — traffic simulation worker (lane S1). Owns the integration of N synthetic vehicles on roads/graph.json
    (CONTRACT §3.2) so the page thread only moves sprites. Everything here is SIMULATED: real vehicle positions are not public.
    Messages in : {type:"init", graphUrl, tunnelsUrl, n, seed, spawnBox, terrainUrl?, groundFallback?}  {type:"clock", simMs, speed, playing}
-                 {type:"describe", v}  {type:"reload"}  {type:"count", n}  {type:"nodes"}
+                 {type:"describe", v}  {type:"reload"}  {type:"count", n}  {type:"nodes"}  {type:"signals"} (re-post the signal table)
                  {type:"nodeZ", buf:Float32Array(nodes)} — ground height (m, ellipsoid) per graph node from the page thread (TWIN.geo.groundHeight)
    Messages out: {type:"ready", ...stats, needNodeZ, ground:"page"|"dem"|"none", nodeLL?:Float64Array(lon,lat per node; init/reload only)}
                  {type:"snap", buf:Float64Array(n*STRIDE), t:simMs, n, stepMs}  {type:"nodes", lonlat:Float64Array, n}  {type:"ground", source, n?, reason?}
                  {type:"load", ways:Int32Array, now:Uint16Array, perMin:Float32Array, t}  {type:"describe", v, info}  {type:"error", msg}
+                 {type:"signals", gen, n, t, cycle, windows, axisTol, colours, node:Int32Array, lon:Float64Array, lat:Float64Array, axis:Float32Array, offset:Float32Array}
+                   — the signal TABLE (one row per graph signal node: position, junction axis = bearing of its first incoming edge, cycle offset s),
+                   posted once after every graph load/reload; vehicles.js re-emits it as TWIN "sim:signals" so signs.js lights its heads on this clock
+                 {type:"signals:state", gen, n, t, phase:Uint8Array, colourA:Uint8Array, colourB:Uint8Array, nextA:Uint8Array, nextB:Uint8Array}
+                   — the colours the cars obey at sim time t, 1 Hz (phase = s into the 90 s cycle; colour 1 green 2 amber 3 red per approach group;
+                   next = s until that group's colour changes); vehicles.js re-emits it as "sim:signals:state"
+   Signals (J-04): every signal node runs the fixed CYCLE below; approaches within 45° of the node's axis (or its reverse) are group A
+   (green 0–40 s, amber 40–43), the rest group B (green 45–85, amber 85–88); the phase is (simMs/1000 + offset) mod CYCLE, the same
+   arithmetic signs.js applies to the scene clock, so the lights the user sees are the lights the simulated cars stop at.
    Ground (J-01, 12-24): the globe is the DEM (depthTestAgainstTerrain), so every vehicle sits at local ground + tunnel depth + VEH_Z, never at
    an absolute 0.6 m. Ground per node comes from the page (nodeZ) or, GROUND_GRACE_MS after "ready" without it, from terrain/terrain.json +
    heights.bin sampled here with the page's own pixel-centre bilinear formula (CONTRACT Additions E1b); no terrain file = flat globe = 0.
@@ -18,7 +27,8 @@ const CLASS_W = { motorway: 8, motorway_link: 4, trunk: 6, trunk_link: 3, primar
 const DEFAULT_SPEED_FALLBACK = { motorway: 90, trunk: 70, primary: 60, secondary: 50, tertiary: 50, residential: 40, service: 20 };
 const CYCLE = 90, GREEN_A = [0, 40], AMBER_A = [40, 43], GREEN_B = [45, 85], AMBER_B = [85, 88];
 const STOP_BACK = 8, VEH_LEN = 4.8, MIN_GAP = 8, HEADWAY_S = 0.6, ACC = 2.2, BRAKE = 5.5;
-const SNAP_MS = 100, LOAD_MS = 5000, MAX_SPEED_MULT = 60, SUBSTEP = 0.5;
+const SNAP_MS = 100, LOAD_MS = 5000, SIG_MS = 1000, MAX_SPEED_MULT = 60, SUBSTEP = 0.5;   // SIG_MS: signal-state post cadence (≤ 1 Hz, J-04)
+const SIG_AXIS_TOL = 45;      // degrees: an approach within this of the node's axis (or its reverse) is group A
 const VEH_Z = 0.6, MAX_SLOPE = 0.35, GROUND_GRACE_MS = 3000;   // metres above local ground · |dz/ds| cap for the slope velocity (DEM steps on short edges) · wait for the page's nodeZ
 const KIND_SPEED = [1.0, 1.02, 0.85, 0.82];
 
@@ -26,7 +36,7 @@ let G = null;                 // graph arrays
 let N = 0, rng = mulberry32(7);
 let V = null;                 // vehicle typed arrays
 let simMs = Date.now(), speed = 1, playing = true, lastClockReal = performance.now(), frozen = false;
-let stepMsAvg = 0, timer = null, loadTimer = 0, tunnelDepth = new Map(), inited = false, graphUrl = null, tunnelsUrl = null, spawnBox = null;
+let stepMsAvg = 0, timer = null, loadTimer = 0, sigTimer = 0, tunnelDepth = new Map(), inited = false, graphUrl = null, tunnelsUrl = null, spawnBox = null;
 let respawns = 0, uturns = 0, entriesRing = null, ringSlot = 0, lastRingT = 0;
 let nodeZ = null, pendingNodeZ = null, groundSrc = "none", groundTimer = 0, graphGen = 0, terrainUrl = null, groundFallback = true;   // ground per node (J-01)
 let demAt = null;             // fallback only: (lon,lat) → DEM height over the resident grid (18 MB); null once the page supplies nodeZ
@@ -79,9 +89,9 @@ async function loadGraph() {
   const compSize = new Map(); let bigRoot = -1, bigSize = 0;
   for (let i = 0; i < nN; i++) { const r = find(i); const s = (compSize.get(r) || 0) + 1; compSize.set(r, s); if (s > bigSize) { bigSize = s; bigRoot = r; } }
   const inBig = new Uint8Array(nN); for (let i = 0; i < nN; i++) inBig[i] = find(i) === bigRoot ? 1 : 0;
-  // signals: per node, the reference axis = heading of the first incoming edge
-  const isSignal = new Uint8Array(nN), sigAxis = new Float32Array(nN), sigOffset = new Float32Array(nN);
-  for (const n of g.signals || []) { isSignal[n] = 1; sigAxis[n] = -1; sigOffset[n] = ((n * 2654435761) >>> 0) % CYCLE; }
+  // signals: per node, the reference axis = heading of the first incoming edge; sigList = the distinct valid signal nodes in file order (the table's rows)
+  const isSignal = new Uint8Array(nN), sigAxis = new Float32Array(nN), sigOffset = new Float32Array(nN), sigList = [];
+  for (const n of g.signals || []) { if (!(Number.isInteger(n) && n >= 0 && n < nN) || isSignal[n]) continue; isSignal[n] = 1; sigAxis[n] = -1; sigOffset[n] = ((n * 2654435761) >>> 0) % CYCLE; sigList.push(n); }
   for (let i = 0; i < nE; i++) { if (isSignal[eTo[i]] && sigAxis[eTo[i]] < 0) sigAxis[eTo[i]] = eHead[i]; if (!eOneway[i] && isSignal[eFrom[i]] && sigAxis[eFrom[i]] < 0) sigAxis[eFrom[i]] = (eHead[i] + 180) % 360; }
   for (let n = 0; n < nN; n++) if (isSignal[n] && sigAxis[n] < 0) sigAxis[n] = 0;
   // tunnel depth per way (from underground/road_tunnels.json when present)
@@ -98,7 +108,7 @@ async function loadGraph() {
     if (!eOneway[i]) { cand.push(i * 2 + 1); acc += w * eLen[i]; cw.push(acc); }
   }
   G = { nN, nE, nodes, classes, classW, classSpeed, eFrom, eTo, eClass, eOneway, eLen, eLanes, eLimit, eWay, eHead, eZ, outStart, outList, inBig, bigSize, nComp: compSize.size,
-        isSignal, sigAxis, sigOffset, names: g.names || {}, cand: Int32Array.from(cand), cw: Float64Array.from(cw), bytes, src: g.src || "", nSignals: (g.signals || []).length,
+        isSignal, sigAxis, sigOffset, sigList: Int32Array.from(sigList), names: g.names || {}, cand: Int32Array.from(cand), cw: Float64Array.from(cw), bytes, src: g.src || "", nSignals: sigList.length,
         deHead: new Int32Array(nE * 2).fill(-1), deTail: new Int32Array(nE * 2).fill(-1), deCount: new Uint16Array(nE * 2) };
   graphGen++; nodeZ = null; groundSrc = "none"; if (groundTimer) { clearTimeout(groundTimer); groundTimer = 0; }   // node ids changed: ground must be re-sampled
   if (demAt) { nodeZ = sampleNodes(demAt); groundSrc = "dem"; }                                                    // resident DEM: new nodes sampled at once
@@ -215,13 +225,36 @@ function todFactor(ms) {
   if (h >= 22 || h < 6) return 1.0;
   return 0.8;
 }
+/* Signal clock (J-04). Allocation-free: step() asks per vehicle per substep. */
+const sigPhase = (node, ms) => ((ms / 1000) + G.sigOffset[node]) % CYCLE;                                   // seconds into the cycle
+const sigOnA = (node, hdg) => { const axis = G.sigAxis[node]; return angDiff(hdg, axis) <= SIG_AXIS_TOL || angDiff(hdg, (axis + 180) % 360) <= SIG_AXIS_TOL; };
+/* 1 green · 2 amber · 3 red for one approach group at cycle time t (s). */
+function groupColour(onA, t) {
+  const g0 = onA ? GREEN_A[0] : GREEN_B[0], g1 = onA ? GREEN_A[1] : GREEN_B[1], a0 = onA ? AMBER_A[0] : AMBER_B[0], a1 = onA ? AMBER_A[1] : AMBER_B[1];
+  if (t >= g0 && t < g1) return 1; if (t >= a0 && t < a1) return 2; return 3;
+}
+/* Seconds until that group's colour next changes (group B's red at 88–90 s runs on into the next cycle's 0–45 s). */
+function groupNext(onA, t) {
+  const g0 = onA ? GREEN_A[0] : GREEN_B[0], g1 = onA ? GREEN_A[1] : GREEN_B[1], a1 = onA ? AMBER_A[1] : AMBER_B[1];
+  if (t < g0) return g0 - t; if (t < g1) return g1 - t; if (t < a1) return a1 - t; return CYCLE - t + g0;
+}
 /* 0 none · 1 green · 2 amber · 3 red  for a vehicle approaching `node` with travel bearing `hdg` at sim time ms. */
 function signalState(node, hdg, ms) {
   if (!G.isSignal[node]) return 0;
-  const t = ((ms / 1000) + G.sigOffset[node]) % CYCLE;
-  const axis = G.sigAxis[node], onA = angDiff(hdg, axis) <= 45 || angDiff(hdg, (axis + 180) % 360) <= 45;
-  const [g0, g1] = onA ? GREEN_A : GREEN_B, [a0, a1] = onA ? AMBER_A : AMBER_B;
-  if (t >= g0 && t < g1) return 1; if (t >= a0 && t < a1) return 2; return 3;
+  return groupColour(sigOnA(node, hdg), sigPhase(node, ms));
+}
+/* The signal TABLE — static per graph generation (node ids, hence offsets, change on reload): one row per signal node. */
+function postSignalTable() {
+  const list = G.sigList, n = list.length, node = new Int32Array(n), lon = new Float64Array(n), lat = new Float64Array(n), axis = new Float32Array(n), offset = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const k = list[i]; node[i] = k; lon[i] = G.nodes[k * 2]; lat[i] = G.nodes[k * 2 + 1]; axis[i] = G.sigAxis[k]; offset[i] = G.sigOffset[k]; }
+  postMessage({ type: "signals", gen: graphGen, n, t: simMs, cycle: CYCLE, windows: { A: { green: GREEN_A.slice(), amber: AMBER_A.slice() }, B: { green: GREEN_B.slice(), amber: AMBER_B.slice() } },
+                axisTol: SIG_AXIS_TOL, colours: ["none", "green", "amber", "red"], node, lon, lat, axis, offset }, [node.buffer, lon.buffer, lat.buffer, axis.buffer, offset.buffer]);
+}
+/* The colours the cars obey right now, per table row, 1 Hz (≈ 26 KB for 5 k nodes). */
+function postSignalState() {
+  const list = G.sigList, n = list.length, phase = new Uint8Array(n), colourA = new Uint8Array(n), colourB = new Uint8Array(n), nextA = new Uint8Array(n), nextB = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { const t = sigPhase(list[i], simMs); phase[i] = t; colourA[i] = groupColour(true, t); colourB[i] = groupColour(false, t); nextA[i] = Math.ceil(groupNext(true, t)); nextB[i] = Math.ceil(groupNext(false, t)); }
+  postMessage({ type: "signals:state", gen: graphGen, n, t: simMs, phase, colourA, colourB, nextA, nextB }, [phase.buffer, colourA.buffer, colourB.buffer, nextA.buffer, nextB.buffer]);
 }
 function chooseNext(v, de) {
   const node = deTo(de), s = G.outStart[node], e = G.outStart[node + 1], rev = deReverse(de), hdg = deHeading(de), bus = V.kind[v] === 2;
@@ -289,6 +322,7 @@ function tickLoop() {
   const ms = performance.now() - t0; stepMsAvg = stepMsAvg ? stepMsAvg * 0.9 + ms * 0.1 : ms;
   postSnapshot(ms);
   if (nowReal - loadTimer >= LOAD_MS) { loadTimer = nowReal; rotateRing(); postLoad(); }
+  if (nowReal - sigTimer >= SIG_MS) { sigTimer = nowReal; postSignalState(); }
 }
 function postSnapshot(stepMs) {
   const buf = new Float64Array(N * STRIDE); let moving = 0, queued = 0, red = 0;
@@ -320,9 +354,13 @@ function describe(v) {
   const others = new Set(); for (let i = G.outStart[node]; i < G.outStart[node + 1]; i++) { const n2 = G.names[G.eWay[G.outList[i] >> 1]]; if (n2 && n2 !== name) others.add(n2); }
   const sig = V.sigAhead[v], f = deFrom(de), u = Math.min(1, V.pos[v] / G.eLen[e]);
   const gz = !nodeZ ? 0 : demAt ? demAt(G.nodes[f * 2] + (G.nodes[node * 2] - G.nodes[f * 2]) * u, G.nodes[f * 2 + 1] + (G.nodes[node * 2 + 1] - G.nodes[f * 2 + 1]) * u) : nodeZ[f] + (nodeZ[node] - nodeZ[f]) * u;
+  // the signal ahead as the table/state messages describe it: its phase now, seconds to its next colour for this approach, and that colour
+  let signalPhase = null, signalNextS = null, signalNext = null, signalGroup = null;
+  if (G.isSignal[node]) { const onA = sigOnA(node, hdg), t = sigPhase(node, simMs), nx = groupNext(onA, t); signalPhase = Math.floor(t); signalNextS = Math.ceil(nx); signalNext = ["none", "green", "amber", "red"][groupColour(onA, (t + nx + 0.5) % CYCLE)]; signalGroup = onA ? "A" : "B"; }
   return { kind: KIND[V.kind[v]], road: name, cls, ref: null, groundM: nodeZ ? +gz.toFixed(1) : null, groundSrc, speedKmh: Math.round(V.spd[v] * 3.6), limitKmh: Math.round(G.eLimit[e] * 3.6), oneway: !!G.eOneway[e], lanes: G.eLanes[e] || null,
            distToNode: Math.max(0, Math.round(G.eLen[e] - V.pos[v])), nextJunction: [...others].slice(0, 2).join(" / ") || null, signalNode: !!G.isSignal[node],
-           signal: ["none", "green", "amber", "red"][sig], state: ["moving", "stopped at signal", "queued", "frozen"][V.state[v]] || "moving", heading: Math.round(hdg), wayId: way, depth: G.eZ[e] || 0,
+           signal: ["none", "green", "amber", "red"][sig], signalPhase, signalNextS, signalNext, signalGroup, signalCycle: CYCLE, nodeId: node,
+           state: ["moving", "stopped at signal", "queued", "frozen"][V.state[v]] || "moving", heading: Math.round(hdg), wayId: way, depth: G.eZ[e] || 0,
            todFactor: todFactor(simMs) };
 }
 
@@ -337,8 +375,8 @@ async function init(msg) {
   await loadGraph(); entriesRing = new Map(); ringSlot = 0;
   if (pendingNodeZ) { if (pendingNodeZ.length === G.nN) { nodeZ = pendingNodeZ; groundSrc = "page"; } pendingNodeZ = null; }
   allocVehicles(msg.n || 4000); inited = true;
-  postReady(undefined, true);
-  if (timer) clearInterval(timer); loadTimer = performance.now(); timer = setInterval(tickLoop, SNAP_MS);
+  postReady(undefined, true); postSignalTable();
+  if (timer) clearInterval(timer); loadTimer = performance.now(); sigTimer = 0; timer = setInterval(tickLoop, SNAP_MS);   // sigTimer 0: the first tick posts a state at once
   scheduleGround();
 }
 onmessage = async ev => {
@@ -350,6 +388,7 @@ onmessage = async ev => {
     else if (m.type === "nodeZ") setNodeZ(m.buf ?? m.nodeZ ?? m.z);
     else if (m.type === "nodes" && G) { const ll = Float64Array.from(G.nodes); postMessage({ type: "nodes", lonlat: ll, n: G.nN }, [ll.buffer]); }
     else if (m.type === "count" && inited) { if (timer) clearInterval(timer); G.deHead.fill(-1); G.deTail.fill(-1); G.deCount.fill(0); allocVehicles(m.n); timer = setInterval(tickLoop, SNAP_MS); postReady(); }
-    else if (m.type === "reload" && inited) { if (timer) clearInterval(timer); timer = null; const n = N; await loadGraph(); entriesRing = new Map(); allocVehicles(n); postReady({ reloaded: true }, true); timer = setInterval(tickLoop, SNAP_MS); scheduleGround(); }
+    else if (m.type === "signals" && G) postSignalTable();   // a late consumer may ask for the table again
+    else if (m.type === "reload" && inited) { if (timer) clearInterval(timer); timer = null; const n = N; await loadGraph(); entriesRing = new Map(); allocVehicles(n); postReady({ reloaded: true }, true); postSignalTable(); sigTimer = 0; timer = setInterval(tickLoop, SNAP_MS); scheduleGround(); }
   } catch (e) { postMessage({ type: "error", msg: String(e && e.message || e) }); }
 };

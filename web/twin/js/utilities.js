@@ -22,9 +22,9 @@
    · the 9 MB official-names file is fetched + parsed in a Worker in an idle slot (only the names cross to the main thread);
    · every water feature draws somewhere (default fill · grey structure lines · street-range points), unnamed low-kV point
      substations and poles draw as 4 km dots, and a researched reservoir with no OSM polygon within 1.5 km gets an icon. */
-import cfg from "./config.js?v=4";
-import { esc, fmtNum, title, distM, ringsOf, ringCentroid } from "./util.js?v=4";
-import { icon } from "./sign_canvas.js?v=4";
+import cfg from "./config.js?v=5";
+import { esc, fmtNum, title, distM, ringsOf, ringCentroid } from "./util.js?v=5";
+import { icon } from "./sign_canvas.js?v=5";
 
 const C = window.Cesium;
 let T, scene, labelsOn = true, lastCam = null, wired = false;

@@ -1,8 +1,8 @@
 /* Singapore twin — planning areas, subzones and Master Plan land use (lane V1). Official URA boundaries from ../geo/,
    per-area figures from ../data/regions.json (SingStat + HDB via the Nation Tracker's own pipeline). Nothing is invented:
    a figure that is missing in regions.json is simply not shown. */
-import cfg from "./config.js?v=4";
-import { esc, fmtNum, title, ringsOf, ringCentroid, pointInRing, bboxOf, rad } from "./util.js?v=4";
+import cfg from "./config.js?v=5";
+import { esc, fmtNum, title, ringsOf, ringCentroid, pointInRing, bboxOf, rad } from "./util.js?v=5";
 
 const C = window.Cesium;
 let T, scene, labelsOn = true;

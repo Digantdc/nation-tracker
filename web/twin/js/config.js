@@ -9,7 +9,7 @@ export const DEV = q.get("dev") === "1";
 const CESIUM_VERSION = "1.148";
 
 export default {
-  version: 4,
+  version: 5,
   grid: { lon0: 103.55, lat0: 1.10, cell: 0.02, txMax: 27, tyMax: 19 },
   tileRadius: 2,              // grid cells streamed around the camera footprint (eye-level views) — overridden by the quality profile
   tileRadiusByHeight: [[3000, 2], [10000, 3], [Infinity, 4]],   // [maxCameraHeightM, radius]: wider ring from higher up (quality "high")
@@ -61,11 +61,11 @@ export default {
            transport: "transport", signs: "signs", heritage: "heritage" },   // transport/ = LTA bus stops, MRT exits, HDB car parks, cycling paths (CONTRACT Additions, E2)
 
   /* One file per layer module (§4). Missing files are tolerated: main.js logs console.info and moves on — but a missing file still
-     costs three import attempts (~1.5 s) before boot continues, so list a module only once its file exists. Pending:
-     "./transport.js" (group Transport, OFFICIAL; draws data/twin/transport/* in the street band — cfg.paths.transport and the
-     lod gate/lazy entries above are already in place; add the entry here when the file lands). */
+     costs three import attempts (~1.5 s) before boot continues, so list a module only once its file exists. "./transport.js" (group
+     Transport, OFFICIAL + OSM names; LTA bus stops, MRT exits, HDB car parks, cycling paths from data/twin/transport/*, street band,
+     lazy) joined 2026-12-25 — its lod gate/lazy entries above were in place already. */
   modules: ["./buildings.js", "./areas.js", "./rail.js", "./roads.js", "./underground.js", "./utilities.js", "./nature.js",
-            "./pois.js", "./aero_ports.js", "./live.js", "./flights.js", "./vehicles.js", "./trains.js", "./signs.js", "./underground_tools.js"],
+            "./pois.js", "./aero_ports.js", "./live.js", "./flights.js", "./vehicles.js", "./trains.js", "./signs.js", "./transport.js", "./underground_tools.js"],
   groups: ["City", "Transport", "Underground", "Utilities", "Nature", "Places", "Live", "Sim"],
 
   /* Orbit default: the whole island from the south, city centre ahead. */
@@ -91,7 +91,7 @@ export default {
       note: "55 m up a quay crane (schematic model) at Tuas Port, looking back along the berths." },
     { id: "jurong",   label: "Jurong Island",          lon: 103.7000, lat: 1.2667, height: 900, heading: 180, pitch: -38 },
     { id: "bktimah",  label: "Bukit Timah summit",     lon: 103.7763, lat: 1.3547, height: 170, agl: 6, heading: 135, pitch: -8,  stand: true,
-      note: "Summit 164 m. The DEM is a surface model (canopy reads ~15 m high), so the eye stands a little above the trees." },
+      note: "Summit 164 m (surveyed 163.6 m). The eye stands 6 m above the terrain grid's estimate of the ground here — the coverage board (i) names the grid's model." },
     { id: "causeway", label: "Woodlands Causeway",     lon: 103.7692, lat: 1.4480, height: 180, heading: 350, pitch: -22 },
     { id: "sentosa",  label: "Sentosa",                lon: 103.8303, lat: 1.2494, height: 450, heading: 20,  pitch: -32 },
     { id: "ubin",     label: "Pulau Ubin",             lon: 103.9620, lat: 1.4120, height: 600, heading: 90,  pitch: -36 },
@@ -129,9 +129,9 @@ export default {
       { what: "NParks Trees.SG (every street tree)", why: "terms require NParks consent for bulk use; OSM tree sample + Heritage Trees only", phase: null },
       { what: "Building textures / roof shapes / real 3D Tiles", why: "phase 2 (client-side extrusion today: flat roofs, class colours)", phase: 2 },
       { what: "Measured building heights",        why: "98.4 % of the 187,982 heights are estimates — storeys × 3.3 m or a class default (OSM height tags on 2,937 buildings; bld/stats.json estimated_share); surveyed heights / 3D Tiles in phase 2", phase: 2 },
-      { what: "Bus stops, MRT exits, HDB car parks, cycling paths on the map", why: "data/twin/transport/* is built (LTA / HDB via data.gov.sg) but no module draws it yet — transport.js is pending", phase: 1 },
+      { what: "Taxi stands",                         why: "transport.js draws data/twin/transport/taxi_stands.json (LTA via data.gov.sg) as soon as a pipeline writes it — not built yet", phase: 1 },
       { what: "Police posts / fire stations as their own building class", why: "the ETL files them under Civic / government; POI pins (SPF, SCDF) mark them until build_tiles.py gets police / fire classes", phase: 1 },
-      { what: "Bare-earth terrain",                  why: "the DEM is an SRTM surface model (canopy and tall-building clusters read high); own terrain in phase 2", phase: 2 },
+      { what: "Surveyed bare-earth terrain (DTM)",   why: "the served grid is a bare-earth ESTIMATE: the SRTM-type surface model with building and forest masks filled from the open ground around them (build_terrain.py; tight HDB precincts may keep a 5–15 m lift) — the coverage board's Terrain row names the model and its check points; a surveyed DTM / FABDEM-class model in phase 2", phase: 2 },
       { what: "Public site /nation/twin/",           why: "localhost-first; publishes only on the owner's word (phase 4)",             phase: 4 },
     ],
     phases: [

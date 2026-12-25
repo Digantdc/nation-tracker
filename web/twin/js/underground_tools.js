@@ -15,9 +15,15 @@
    and left out of the gap buckets — the same rule is applied here when the flag is missing; the
    ground is drawn flat (depths are metres below LOCAL ground); nothing here is a survey. Sources: URA Master Plan 2025 rail layer
    (data.gov.sg), LTA / operator / press publications, Wikipedia (CC BY-SA 4.0), Wikidata (CC0), OpenStreetMap (ODbL).
+   Ground (TERRAIN CONTRACT 2026-12-25): crossing markers, probes, section frames and camera targets stand on T.geo.groundHeight — the
+   bare-earth terrain grid when main.js serves one (T.terrain.bare === true; terrain.json model "bare-earth estimate"), nothing filtered
+   on top of it. While the served grid is still the SRTM-type surface model they borrow the x-ray layer's own bare-earth estimate
+   (underground.js api.ground) so they sit where the tubes are — markers built before that layer is ready stand on the surface and are
+   re-seated when it reports ready — and the probe card says which ground was used. The SVG figures keep depths below local ground,
+   ground drawn flat. Nothing here assumes which model the grid is.
    CONTRACT §4 module API + Additions (controls, stats, attribution). No per-frame work (no tick); markers drawn at every band. */
-import cfg from "./config.js?v=4";
-import { esc, fmtNum, distM, offsetM, clamp, pointInRing } from "./util.js?v=4";
+import cfg from "./config.js?v=5";
+import { esc, fmtNum, distM, offsetM, clamp, pointInRing } from "./util.js?v=5";
 
 const C = window.Cesium;
 const ID = "underground_tools";
@@ -26,12 +32,28 @@ const unsub = [];
 
 /* data (loaded once in init) · primitives · counters · last analyses (redrawn on theme change, re-opened from their markers) */
 const D = { ok: false, built: null, structures: [], byId: new Map(), crossings: [], byXid: new Map(), relations: [], profiles: { lines: {} }, index: null, sources: new Map(), defaults: {}, stations: [] };
-const P = { points: null, sticks: null, probe: null, probePts: null, probeLabels: null, section: null };
+const P = { points: null, sticks: null, probe: null, probePts: null, probeLabels: null, section: null, groundModel: null };   // groundModel = the ground the crossing markers were seated on
 const stats = { crossings: 0, parallels: 0, relations: 0, published_matches: 0, order_unknown: 0, probes: 0, sections: 0, profiles: 0 };
 const last = { probe: null, section: null, probeCard: null, sectionCard: null };
 
 /* ---------- small helpers ---------- */
-const gh = (lon, lat) => T.terrain ? T.terrain.heightAt(lon, lat) : 0;        // the same ground the tubes stand on (underground.js)
+/* Ground (TERRAIN CONTRACT 2026-12-25) — the same ground the tubes hang from. "bare": the served grid is the bare-earth estimate
+   (T.terrain.bare === true, or terrain.json's model word while a core without the flag serves one) → T.geo.groundHeight directly, no
+   second filter. "xray": surface grid still served and the x-ray layer (underground.js) is ready → its bare-earth estimate (api.ground),
+   so markers meet the tubes. "surface": surface grid served, x-ray layer not ready yet → T.geo.groundHeight (the surface; crossing markers
+   are re-seated when the layer reports ready). "flat": no DEM → T.geo.groundHeight (0 on the ellipsoid). */
+const bareGrid = () => { const t = T?.terrain; return !!t && (t.bare === true || /bare/i.test(String(t.meta?.model || t.model || ""))); };
+const viewGround = () => { const f = viewLane()?.api?.ground; return typeof f === "function" ? f : null; };
+const groundModel = () => bareGrid() ? "bare" : !T?.terrain ? "flat" : viewGround() ? "xray" : "surface";
+const GROUND_WORDS = { bare: "bare-earth terrain grid", xray: "x-ray layer's bare-earth estimate of the surface DEM", surface: "DEM surface model — the x-ray layer's bare-earth estimate is not loaded yet", flat: "no DEM, flat" };
+function gh(lon, lat) {
+  try {
+    if (groundModel() === "xray") { const h = viewGround()(lon, lat); if (Number.isFinite(h)) return h; }
+    const h = T.geo?.groundHeight ? T.geo.groundHeight(lon, lat) : (T.terrain ? T.terrain.heightAt(lon, lat) : 0);
+    return Number.isFinite(h) ? h : 0;
+  } catch { return 0; }
+}
+const groundNote = () => { const t = T?.terrain; return `${GROUND_WORDS[groundModel()]}${t?.px_m ? `, ${num(t.px_m)} m cells` : ""}`; };
 const pos = (lon, lat, h) => C.Cartesian3.fromDegrees(lon, lat, h);
 const col = (hex, a = 1) => { const c = C.Color.fromCssColorString(hex); return a === 1 ? c : c.withAlpha(a); };
 const num = (v, dp = 0) => fmtNum(v, dp) ?? "—";
@@ -239,7 +261,7 @@ function lineInstance(positions, hex, width, id) {
   return new C.GeometryInstance({ geometry: new C.PolylineGeometry({ positions, width, vertexFormat: C.PolylineColorAppearance.VERTEX_FORMAT, arcType: C.ArcType.NONE }), attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(col(hex)) }, id });
 }
 function buildCrossings() {
-  P.points = new C.PointPrimitiveCollection(); P.points.show = false;
+  P.points = new C.PointPrimitiveCollection(); P.points.show = false; P.groundModel = groundModel();
   const inst = [];
   for (const x of D.crossings) {
     const g = gh(x.lon, x.lat), da = Number.isFinite(x.depth_a) ? x.depth_a : -20, db = Number.isFinite(x.depth_b) ? x.depth_b : -20, mid = (da + db) / 2, hex = xColour(x);
@@ -259,6 +281,11 @@ function buildCrossings() {
   }
   if (inst.length) { P.sticks = new C.Primitive({ geometryInstances: inst, appearance: new C.PolylineColorAppearance({ translucent: false }), asynchronous: true, allowPicking: true, show: false }); scene.primitives.add(P.sticks); }
   scene.primitives.add(P.points);
+}
+/* The ground under the markers changed (the x-ray layer's bare-earth estimate became available while a surface grid is served): re-seat them. */
+function rebuildCrossings() {
+  for (const p of [P.points, P.sticks]) if (p) { try { scene.primitives.remove(p); } catch {} }
+  P.points = P.sticks = null; buildCrossings(); applyVisibility();
 }
 function applyVisibility() {
   const on = visible && !!T.state.underground;
@@ -441,11 +468,11 @@ function probeCard(lon, lat, g, hits) {
   const rows = hits.map((h, i) => [`${i + 1}`, `<b>${esc(shortName(h.s))}</b><div class="s">${esc(kindOf(h.s).l)} · ${esc(mm(h.depth))}${h.d > 1 ? ` · ${num(h.d)} m away` : " · right below"} ${srcBadge(h.s.depth_source)} <button class="ugt-mini" data-ugt="look" data-lon="${h.lon}" data-lat="${h.lat}" data-depth="${h.depth}">Look</button> <button class="ugt-mini" data-ugt="struct" data-arg="${esc(h.s.id)}">info</button></div>`, { html: true }]);
   const html = hits.length ? stackSvg(hits.map((h, i) => ({ n: i + 1, depth: h.depth, dist: h.d, diam: diamOf(h.s), colour: colourOf(h.s), rect: !!kindOf(h.s).rect, src: h.s.depth_source })))
                            : `<p class="muted">Nothing in the catalogue within 60 m of this point down to −150 m. The catalogue holds published tunnels, the official rail alignments and OSM tunnels — not every pipe and cable (those networks are not published).</p>`;
-  return { key: "ugt:probe", title: "Below this point", subtitle: `${lat.toFixed(5)}, ${lon.toFixed(5)} · ground ${num(g)} m (${T.terrain ? `DEM${T.terrain.px_m ? `, ${num(T.terrain.px_m)} m cells` : ""}` : "no DEM, flat"}) · ${hits.length} structure${hits.length === 1 ? "" : "s"} within 60 m`,
+  return { key: "ugt:probe", title: "Below this point", subtitle: `${lat.toFixed(5)}, ${lon.toFixed(5)} · ground ${num(g)} m (${groundNote()}) · ${hits.length} structure${hits.length === 1 ? "" : "s"} within 60 m`,
     badges: [{ text: "probe", kind: "" }, ...(anyApprox ? [{ text: "approx", kind: "approx", title: "at least one depth is a default or interpolated" }] : [])],
     html, sections: hits.length ? [{ id: "ugt-stack", title: "Shallowest first", rows }] : [],
     actions: [{ label: "Section here", run: () => sectionAt(lon, lat, lastCam?.heading ?? T.camera.info().heading ?? 0) }, { label: "Look", run: () => lookAt(lon, lat, hits[0]?.depth ?? -20, { distance: 180, pitch: -35 }) }, { label: "Clear probe", run: () => { clearProbe(); T.ui.card(null); } }],
-    source: "How computed: every catalogued structure whose alignment passes within 60 m (plan) of the click; depth = the structure's own depth at its nearest vertex (published / derived / interpolated / default / OSM layer, as badged), metres below local ground. Ground = the DEM height at the clicked point (bilinear between cells), so on a slope it can differ by tens of metres from a point 100 m away. Not a survey; unpublished pipe and cable networks are absent." };
+    source: "How computed: every catalogued structure whose alignment passes within 60 m (plan) of the click; depth = the structure's own depth at its nearest vertex (published / derived / interpolated / default / OSM layer, as badged), metres below local ground. Ground = T.geo.groundHeight at the clicked point — the bare-earth terrain grid when main.js serves one, else the x-ray layer's bare-earth estimate of the surface DEM (the subtitle says which; bilinear between cells) — so on a slope it can differ by tens of metres from a point 100 m away. Not a survey; unpublished pipe and cable networks are absent." };
 }
 function profileCard(L) {
   const st = Array.isArray(L.stations) ? L.stations : [], under = st.filter(t => t.ground_level === "underground"), S = Array.isArray(L.samples) ? L.samples : [];
@@ -650,6 +677,7 @@ const mod = {
     const ug = cfg.paths?.underground || "underground", j = f => T.data.json(`${ug}/${f}`).catch(e => { console.warn(`[underground_tools] ${f}: ${e.message}`); return null; });
     const [S, X, Pf, I] = await Promise.all([j("structures.json"), j("crossings.json"), j("profiles.json"), j("index.json")]);
     unsub.push(T.on("underground", on => { applyVisibility(); if (!on && probeOn) setProbe(false); }));
+    unsub.push(T.on("module", m => { if (m?.id === "underground" && m.ready && P.points && P.groundModel !== groundModel()) rebuildCrossings(); }));   // x-ray layer ready: its estimate now seats the markers
     unsub.push(T.on("theme", () => { if (last.probe) drawProbe(last.probe.lon, last.probe.lat, last.probe.g, last.probe.hits); if (last.section) drawSectionTrace(last.section.lon, last.section.lat, last.section.hdg); }));
     unsub.push(T.on("underground:profile", openProfile));
     unsub.push(T.on("pick", onPickEvent));
@@ -661,7 +689,7 @@ const mod = {
   setVisible(on) { visible = !!on; applyVisibility(); },
   onCamera(cam) { lastCam = cam; },
   pick, search,
-  stats: () => ({ structures: D.structures.length, crossings: stats.crossings, parallels: stats.parallels, relations: stats.relations, published_matches: stats.published_matches, order_unknown: stats.order_unknown, probes: stats.probes, sections: stats.sections, profiles: stats.profiles, probe_on: probeOn ? 1 : 0 }),
+  stats: () => ({ structures: D.structures.length, crossings: stats.crossings, parallels: stats.parallels, relations: stats.relations, published_matches: stats.published_matches, order_unknown: stats.order_unknown, probes: stats.probes, sections: stats.sections, profiles: stats.profiles, probe_on: probeOn ? 1 : 0, ground_model: groundModel(), terrain_bare: bareGrid() ? 1 : 0 }),
   destroy() {
     for (const u of unsub) { try { u(); } catch {} } unsub.length = 0;
     for (const p of [P.points, P.sticks, P.probe, P.probePts, P.probeLabels, P.section]) if (p) { try { scene.primitives.remove(p); } catch {} }
@@ -671,4 +699,4 @@ const mod = {
 };
 export default mod;
 /* pure helpers for a node-side check (no Cesium needed): load → nearest / structuresNear / collectSection / the SVG builders */
-export const _test = { D, stats, load, nearest, structuresNear, collectSection, stackSvg, pairSvg, profileSvg, sectionSvg, sepClass, xClass, orderOf, isWeak, aboveOf, handle, shortName, titleOf, crossingCard, listCard, rankingsCard, search, cell500, nearestStation, lengthOf, setT: t => { T = t; } };
+export const _test = { D, stats, P, load, gh, groundModel, groundNote, probeCard, buildCrossings, rebuildCrossings, setScene: s => { scene = s; }, nearest, structuresNear, collectSection, stackSvg, pairSvg, profileSvg, sectionSvg, sepClass, xClass, orderOf, isWeak, aboveOf, handle, shortName, titleOf, crossingCard, listCard, rankingsCard, search, cell500, nearestStation, lengthOf, setT: t => { T = t; } };

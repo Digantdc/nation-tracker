@@ -10,13 +10,18 @@
      rectangle (quantised to the 0.02° grid plus one cell of margin, clamped to ±0.05° around the camera) have .show = true;
      that pass runs in onCamera only when the cell box or the band changed. Name labels within 650 m of the view centre
      below 1,600 m. Every billboard exists once (built in chunks at load, hidden above 3 km); nothing is created per frame.
-   Both chip sets are built once per category change and switched by LabelCollection.show, so a band change costs nothing. */
-import cfg from "./config.js?v=4";
-import { esc, title, distM, bearing, offsetM, pointInRing, bboxOf, ringCentroid } from "./util.js?v=4";
-import * as K from "./icons.js?v=4";
+   Both chip sets are built once per category change and switched by LabelCollection.show, so a band change costs nothing.
+   Ground (TERRAIN CONTRACT): pins, name labels and chips stand on the served height grid + their own offset (PIN_Z / CHIP_Z); the
+   module never assumes the grid is a surface or a bare-earth model — T.terrain.bare says which, the layer row and every card repeat
+   it. Positions are seated at build and re-seated when the grid changes (a "terrain" event, or a different terrainStamp() seen on a
+   camera step); the "ground" section below says where T.geo.groundHeight's rendered-mesh correction is applied. */
+import cfg from "./config.js?v=5";
+import { esc, title, fmtNum, distM, bearing, offsetM, pointInRing, bboxOf, ringCentroid } from "./util.js?v=5";
+import * as K from "./icons.js?v=5";
 
 const C = window.Cesium;
 const PIN_H = 3000, PIN_REACH = 0.05, PIN_FAR = 9000, LABEL_H = 1600, LABEL_R = 650, LABEL_MAX = 120, BUILD_CHUNK = 3000;
+const PIN_Z = 1.5, CHIP_Z = 20, SEAT_CHUNK = 2500;   // metres above local ground: pin tip (+ its name label) · cluster chip; pins re-seated per SEAT_CHUNK slice
 const CELL = cfg.grid?.cell || 0.02, STREET_H = cfg.lod?.streetH ?? 2500, ISLAND_H = cfg.lod?.islandH ?? 12000;
 const CHIP_FONT = "700 11px system-ui, -apple-system, 'Segoe UI', sans-serif", CHIP_FONT_ISLAND = "700 12px system-ui, -apple-system, 'Segoe UI', sans-serif";
 const OPTS_KEY = "sgtwin-pois-cats";
@@ -40,6 +45,8 @@ const GROUPS = { safety: ["Safety", "#1f5fbf"], health: ["Health", "#e0457b"], e
 
 let T, scene, prims, bb, nameLabels, chipsIsland, chipsDistrict, panel, lastCam = null, visible = true, band = "island", stopWatch = null, loading = null, lastLabelKey = "", destroyed = false;
 let pinKey = "", pinsDrawn = 0, officialN = 0, buildGen = 0;
+let GZ = null, GM = null, seatedN = 0, reseats = 0, seatGen = 0, building = 0, groundStamp = "";   // ground per item (m) · 1 = mesh-corrected · pins seated in the last pass · re-seat passes · re-seat generation · buildGen of a build in progress · grid the positions stand on
+const chipGround = new Map();   // planning area → ground at its chip centroid (cleared whenever the grid changes)
 let N = 0, LON = null, LAT = null, CATI = null, BILL = [], CATS = [], onFlag = null;   // parallel arrays over items, built once per load: the per-camera passes read these, never the mixed-shape item objects
 const labelById = new Map();   // item index → name Label on screen (diffed on each camera step, not rebuilt)
 let PIN_SBD, PIN_DDC, CHIP_SBD, CHIP_PAD, LBL_OFF, LBL_SBD, SCRATCH3;   // shared immutable Cesium option objects (created in init; Billboard/Label keep them by reference)
@@ -50,6 +57,39 @@ const P = {};
 const saved = (() => { try { return JSON.parse(localStorage.getItem(OPTS_KEY) || "{}"); } catch { return {}; } })();
 const saveOpts = () => { try { const o = {}; for (const [k, c] of cats) o[k] = c.on; o._cons = consOn; localStorage.setItem(OPTS_KEY, JSON.stringify(o)); } catch {} };
 let consOn = saved._cons !== false;
+
+/* ---------- ground ---------- */
+/* TERRAIN CONTRACT: everything stands on the served height grid + its own offset; the module never assumes the grid is a surface or
+   a bare-earth model (T.terrain.bare says which). Mass seating — every pin at build, and again whenever the grid changes — reads
+   T.terrain.heightAt, the grid T.geo.groundHeight itself stands on. groundHeight's rendered-mesh correction is a globe pick that scans
+   every triangle of a tile (≈ 0.4 ms a call; 10.6k pins = seconds, the densest pin box alone holds 4.6k), so it is applied where it
+   can be seen and afforded: each labelled pin once, as its name label appears (a handful per camera step, ≤ LABEL_MAX), the ≤ 60
+   cluster-chip centroids (cached per grid), card rows and camera targets. Below 3 km the globe is rendered from the same grid at
+   ≤ 19 m sample spacing, so grid and mesh agree to well under a metre there. */
+const gridAt = (lon, lat) => { try { const f = T?.terrain?.heightAt; if (typeof f !== "function") return 0; const g = f(lon, lat); return Number.isFinite(g) ? g : 0; } catch { return 0; } };
+const ground = (lon, lat) => { try { if (typeof T?.geo?.groundHeight !== "function") return gridAt(lon, lat); const g = T.geo.groundHeight(lon, lat); return Number.isFinite(g) ? g : gridAt(lon, lat); } catch { return gridAt(lon, lat); } };
+const bareGrid = () => { const t = T?.terrain; return !!t && (t.bare === true || /bare/i.test(String(t.meta?.model || t.model || ""))); };
+const terrainStamp = () => { const t = T?.terrain; return t ? `${bareGrid() ? "bare" : "surface"}|${t.built || t.meta?.built || ""}|${t.kind || ""}|${t.meta?.w || ""}x${t.meta?.h || ""}` : "none"; };
+const groundWord = () => !T?.terrain ? "no DEM — ellipsoid 0 m" : bareGrid() ? "bare-earth est." : "surface DEM (est.; may read rooftops / canopy)";
+/* seat pin i at ground g (+ PIN_Z); mesh = g came from T.geo.groundHeight (rendered mesh where a fine tile exists) */
+function seatPin(i, g, mesh) { const b = BILL[i]; if (b === null) return; GZ[i] = g; GM[i] = mesh ? 1 : 0; b.position = C.Cartesian3.fromDegrees(LON[i], LAT[i], g + PIN_Z, undefined, SCRATCH3); }
+function chipGroundAt(pa, c) { let g = chipGround.get(pa); if (g === undefined) { g = ground(c[0], c[1]); chipGround.set(pa, g); } return g; }
+/* Re-seat every pin on the current grid in SEAT_CHUNK slices, then the chips (fresh centroid ground) and the name labels (re-added at
+   the new positions, each pin mesh-corrected again as its label appears). Skipped while a build runs: build() seats as it creates and
+   re-seats at its end if the grid changed meanwhile. */
+async function seatAll(why) {
+  if (destroyed || building || !N) return;
+  const gen = ++seatGen, bgen = buildGen; groundStamp = terrainStamp(); chipGround.clear(); clearNameLabels();
+  let n = 0;
+  for (let i = 0; i < N; i++) {
+    if (destroyed || gen !== seatGen || bgen !== buildGen) return;
+    if (BILL[i] === null) continue; seatPin(i, gridAt(LON[i], LAT[i]), false); n++;
+    if ((i + 1) % SEAT_CHUNK === 0 && i + 1 < N) await idle();
+  }
+  seatedN = n; reseats++;
+  recluster(); if (lastCam) updateNameLabels(lastCam);
+  console.info(`[pois] ${n} pins re-seated on ${groundWord()} (${why})`);
+}
 
 /* ---------- loading ---------- */
 async function loadAll(fresh) {
@@ -62,10 +102,10 @@ async function loadAll(fresh) {
     let her = null; try { her = await K.loadJSON("heritage/sites.json", { fresh }); have.heritage = true; } catch { have.heritage = false; }
     try { consDoc = await K.loadJSON("heritage/conservation_areas.json", { fresh }); have.conservation = true; } catch { have.conservation = false; consDoc = null; }
     const list = Array.isArray(doc) ? doc : (doc?.items || doc?.pois || doc?.features?.map(f => ({ ...f.properties, lon: f.geometry?.coordinates?.[0], lat: f.geometry?.coordinates?.[1] })) || []);
-    items = list.filter(x => x && x.lon != null && x.lat != null && Number.isFinite(+x.lon) && Number.isFinite(+x.lat)).map((x, i) => ({ ...x, id: x.id || `poi_${i}`, n: x.n || x.name || "", lon: +x.lon, lat: +x.lat, cat: x.cat || "other", official: !/openstreetmap|\bosm\b/i.test(x.src || "") }));
+    items = list.filter(x => x && x.lon != null && x.lat != null && Number.isFinite(+x.lon) && Number.isFinite(+x.lat)).map((x, i) => ({ ...x, id: x.id || `poi_${i}`, n: x.n || x.name || "", lon: +x.lon, lat: +x.lat, cat: x.cat || "other", official: typeof x.official === "boolean" ? x.official : !/openstreetmap|\bosm\b/i.test(x.src || "") }));   // the pipeline's boolean first (QA H13); the text test only for files without it
     const herList = Array.isArray(her) ? her : her?.sites || her?.items || her?.features?.map(f => ({ ...f.properties, lon: f.geometry?.coordinates?.[0], lat: f.geometry?.coordinates?.[1] })) || [];
     for (const h of herList) if (h && h.lon != null && h.lat != null && Number.isFinite(+h.lon) && Number.isFinite(+h.lat)) items.push({ id: h.id || `her_${items.length}`, n: h.n || h.name || "Heritage site", cat: "heritage", sub: h.kind || "historic_site", lon: +h.lon, lat: +h.lat, a: h.a || null,
-      src: h.src || "NHB via data.gov.sg", bld: h.bld || null, photo: h.photo || null, desc: h.desc || null, props: { url: h.url || null, kind: h.kind || null }, official: !/openstreetmap|\bosm\b/i.test(h.src || "") });
+      src: h.src || "NHB via data.gov.sg", bld: h.bld || null, photo: h.photo || null, desc: h.desc || null, props: { url: h.url || null, kind: h.kind || null }, official: typeof h.official === "boolean" ? h.official : !/openstreetmap|\bosm\b/i.test(h.src || "") });
     officialN = 0; for (const it of items) if (it.official) officialN++;
     buildCats(); await build(); buildConservation();
     const prevPA = paPending; if (prevPA) prevPA.catch(() => {}).then(() => assignPA()); else assignPA();   // a pass still running for the previous items aborts on the new buildGen; re-run it for these items
@@ -97,17 +137,20 @@ async function build() {
   bb.removeAll(); clearNameLabels(); pinKey = ""; pinsDrawn = 0; bb.show = false;
   CATS = [...cats.values()]; const catIndex = new Map(CATS.map((c, i) => [c, i])); onFlag = new Uint8Array(CATS.length);
   N = items.length; LON = new Float64Array(N); LAT = new Float64Array(N); CATI = new Uint16Array(N); BILL = new Array(N).fill(null);
+  building = gen; groundStamp = terrainStamp(); chipGround.clear(); GZ = new Float32Array(N); GM = new Uint8Array(N); seatedN = 0;   // seated on the grid as created (see "ground")
   for (let i = 0; i < N; i++) { const it = items[i]; it._cat = cats.get(it.cat) || cats.get("other"); it._b = null; LON[i] = it.lon; LAT[i] = it.lat; CATI[i] = catIndex.get(it._cat); }
   for (let i = 0; i < N; i++) {
     if (destroyed || gen !== buildGen) return;
-    const it = items[i], c = it._cat;
-    const b = bb.add({ position: C.Cartesian3.fromDegrees(it.lon, it.lat, 1.5, undefined, SCRATCH3), verticalOrigin: C.VerticalOrigin.BOTTOM, scale: 0.68, show: false,
+    const it = items[i], c = it._cat, g = gridAt(it.lon, it.lat); GZ[i] = g;
+    const b = bb.add({ position: C.Cartesian3.fromDegrees(it.lon, it.lat, g + PIN_Z, undefined, SCRATCH3), verticalOrigin: C.VerticalOrigin.BOTTOM, scale: 0.68, show: false,
       scaleByDistance: PIN_SBD, distanceDisplayCondition: PIN_DDC, disableDepthTestDistance: Number.POSITIVE_INFINITY,
       id: { module: "pois", key: it.id, tip: `${it.n || c.label}${c.label && it.n ? ` · ${c.label}` : ""}${it.official ? "" : " (OSM)"}` } });
     b.setImage(`p1pin|${it.cat}|${c.colour}|${c.glyph}`, K.pinCanvas(c.glyph, c.colour)); it._b = b; BILL[i] = b;
     if ((i + 1) % BUILD_CHUNK === 0 && i + 1 < N) await idle();
   }
+  seatedN = N; if (building === gen) building = 0;
   pinKey = ""; recluster(); applyVisibility(); if (lastCam) updateNameLabels(lastCam);
+  if (terrainStamp() !== groundStamp) seatAll("grid changed during build");
 }
 function buildConservation() {
   K.removePrim(P, "cons"); S_cons.length = 0;
@@ -159,7 +202,7 @@ function recluster() {
   for (const [pa, m] of counts) {
     const c = PA.centroid.get(pa); if (!c) continue;
     const groups = [...m.entries()].sort((a, b) => b[1] - a[1]); let total = 0; for (const [, n] of groups) total += n;
-    const pos = C.Cartesian3.fromDegrees(c[0], c[1], 20), [g0, n0] = groups[0], G0 = GROUPS[g0] || GROUPS.other;
+    const pos = C.Cartesian3.fromDegrees(c[0], c[1], chipGroundAt(pa, c) + CHIP_Z), [g0, n0] = groups[0], G0 = GROUPS[g0] || GROUPS.other;
     chipsIsland.add({ ...base, position: pos, text: `${glyphOfGroup(g0)} ${total}`, font: CHIP_FONT_ISLAND, backgroundColor: K.color(G0[1], 0.92), pixelOffset: C.Cartesian2.ZERO,
       id: { module: "pois", key: `cluster:${pa}:*`, tip: `${paName(pa)} · ${total} places (${G0[0]} ${n0})` } });
     const top = groups.slice(0, 3), cols = top.length;
@@ -231,10 +274,12 @@ function updateNameLabels(cam) {
   for (const [i, l] of labelById) if (!want.has(i)) { nameLabels.remove(l); labelById.delete(i); }
   const lc = K.labelColors(T);
   for (let k = 0; k < sel.length; k++) { const i = sel[k][1]; if (labelById.has(i)) continue; const it = items[i]; if (!it.n) continue;
-    labelById.set(i, nameLabels.add({ position: C.Cartesian3.fromDegrees(it.lon, it.lat, 1.5, undefined, SCRATCH3), text: it.n.length > 38 ? it.n.slice(0, 36) + "…" : it.n, font: "500 11px system-ui, -apple-system, 'Segoe UI', sans-serif", fillColor: lc.fill, outlineColor: lc.outline, outlineWidth: 3,
+    if (GM[i] === 0) seatPin(i, ground(LON[i], LAT[i]), true);   // the rendered mesh under this pin, once per seating (a handful of picks per camera step)
+    labelById.set(i, nameLabels.add({ position: it._b.position, text: it.n.length > 38 ? it.n.slice(0, 36) + "…" : it.n, font: "500 11px system-ui, -apple-system, 'Segoe UI', sans-serif", fillColor: lc.fill, outlineColor: lc.outline, outlineWidth: 3,
       style: C.LabelStyle.FILL_AND_OUTLINE, verticalOrigin: C.VerticalOrigin.TOP, horizontalOrigin: C.HorizontalOrigin.CENTER, pixelOffset: LBL_OFF, scaleByDistance: LBL_SBD, disableDepthTestDistance: Number.POSITIVE_INFINITY, id: it._b.id })); }
   sel.length = 0;
 }
+const meshCount = () => { let n = 0; if (GM) for (let i = 0; i < GM.length; i++) n += GM[i]; return n; };   // pins whose ground came from the rendered mesh
 /* after any category change: rebuild both chip sets, redo the pin pass for the current box, refresh the name labels */
 function afterCats() { pinKey = ""; lastLabelKey = ""; recluster(); applyVisibility(); if (lastCam) updateNameLabels(lastCam); }
 function setCat(k, on) { const c = cats.get(k); if (!c) return; c.on = on; saveOpts(); afterCats(); }
@@ -244,6 +289,7 @@ function updatePanel() {
     { label: "categories", ok: have.categories, note: have.categories ? "pois/categories.json" : "pois/categories.json not fetched yet → built-in table" },
     { label: "heritage", ok: have.heritage, note: have.heritage ? `heritage/sites.json · ${items.filter(i => i.cat === "heritage").length} sites` : "heritage/sites.json not fetched yet" },
     { label: "conservation", ok: have.conservation, note: have.conservation ? `heritage/conservation_areas.json · ${S_cons.length} areas` : "heritage/conservation_areas.json not fetched yet" },
+    { label: "ground", ok: !!T.terrain, miss: !T.terrain, note: `${groundWord()} · pins ${PIN_Z} m and chips ${CHIP_Z} m above local ground`, title: "Pins, name labels and chips stand on the served height grid (T.geo.groundHeight) plus their own offset; re-seated when the grid changes" },
   ]);
   for (const [k, c] of cats) panel.count(k, c.n || null);
 }
@@ -264,14 +310,15 @@ const isUrl = v => /^https?:\/\//i.test(String(v));
 function cardFor(it) {
   const c = it._cat || {}; const sub = it.sub && it.sub !== it.cat ? title(String(it.sub).replace(/_/g, " ")) : null;
   const badges = [it.official ? { text: "official", kind: "official", title: it.src || "Singapore government data (data.gov.sg)" } : { text: "OSM", kind: "osm", title: "OpenStreetMap (ODbL)" }];
-  const rows = [["Category", c.label || title(it.cat)], ["Type", sub], ["Address", it.a || null], ["Planning area", it.pa && !it.pa.startsWith("cell") ? title(it.pa) : null], ["Agency / dataset", it.src || null], ["Building", it.bld || null], ["ID", it.id]];
+  const g = ground(it.lon, it.lat);   // lookAtTarget takes an ABSOLUTE height: the pin stands on local ground, so the camera targets must too
+  const rows = [["Category", c.label || title(it.cat)], ["Type", sub], ["Address", it.a || null], ["Planning area", it.pa && !it.pa.startsWith("cell") ? title(it.pa) : null], ["Ground", T.terrain ? `${fmtNum(g, 1)} m · ${groundWord()}` : null], ["Agency / dataset", it.src || null], ["Building", it.bld || null], ["ID", it.id]];
   const props = it.props && typeof it.props === "object" ? Object.entries(it.props).filter(([, v]) => v != null && v !== "" && typeof v !== "object").slice(0, 28) : [];
   const desc = it.desc || it.props?.description || it.props?.desc || null;
   const card = { key: `poi:${it.id}`, title: it.n || c.label || "Place", subtitle: [c.label, sub].filter(Boolean).join(" · "), badges, rows, sections: [], image: it.photo || it.props?.photo || null,
     html: desc ? `<p>${esc(String(desc)).slice(0, 900)}</p>` : null,
     actions: [
       { label: "Go there", title: "Walk mode at the door", run: () => goThere(it) },
-      { label: "Fly to", run: () => T.camera.lookAtTarget(it.lon, it.lat, 4, { distance: 240, heading: (T.camera.info().heading + 20) % 360, pitch: -33 }) },
+      { label: "Fly to", run: () => T.camera.lookAtTarget(it.lon, it.lat, ground(it.lon, it.lat) + 4, { distance: 240, heading: (T.camera.info().heading + 20) % 360, pitch: -33 }) },
       ...(it.bld ? [{ label: "Show building", title: "Open the building this place sits in", run: () => showBuilding(it) }] : []),
     ],
     source: `${it.src || (it.official ? "data.gov.sg" : "OpenStreetMap")} · ${it.official ? "Singapore Open Data Licence" : "ODbL"}` };
@@ -288,7 +335,7 @@ function clusterCard(pa, g) {
   const c = PA?.centroid.get(pa) || [list[0]?.lon, list[0]?.lat];
   const card = { key: `poi:cluster:${pa}:${g}`, title: `${paName(pa)} — ${G[0]}`, subtitle: `${list.length} places · zoom below 3 km for pins`,
     badges: [...(nOff ? [{ text: "official", kind: "official", title: `${nOff} government records (data.gov.sg)` }] : []), ...(nOsm ? [{ text: "OSM", kind: "osm", title: `${nOsm} OpenStreetMap places (ODbL)` }] : [])],
-    rows: [["Official / OSM", `${nOff} / ${nOsm}`], ...[...byCat].sort((a, b) => b[1].n - a[1].n).map(([k, e]) => [k, mix(e.n, e.off)])], sections: [], actions: [{ label: "Zoom in", title: "Pins and name labels appear below 3 km", run: () => T.camera.flyTo({ lon: c[0], lat: c[1], height: 2200, heading: 0, pitch: -60, duration: 1.6 }) }],
+    rows: [["Official / OSM", `${nOff} / ${nOsm}`], ...[...byCat].sort((a, b) => b[1].n - a[1].n).map(([k, e]) => [k, mix(e.n, e.off)])], sections: [], actions: [{ label: "Zoom in", title: "Pins and name labels appear below 3 km", run: () => T.camera.flyTo({ lon: c[0], lat: c[1], height: ground(c[0], c[1]) + 2200, heading: 0, pitch: -60, duration: 1.6 }) }],
     source: "Counts per planning area (URA) of the visible categories · official = government records via data.gov.sg (Singapore Open Data Licence), OSM = OpenStreetMap (ODbL)" };
   if (all && byGroup.size > 1) card.sections.push({ id: "groups", title: "By group", rows: [...byGroup].sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, String(n)]) });
   return card;
@@ -304,7 +351,7 @@ function goThere(it) {
 function showBuilding(it) {
   T.emit("pick:building", { id: it.bld, lon: it.lon, lat: it.lat, name: it.n, from: "pois" });
   T.emit("search:select", { module: "buildings", id: it.bld, tile: T.geo.tileKey(it.lon, it.lat), label: it.n, lon: it.lon, lat: it.lat });
-  T.camera.lookAtTarget(it.lon, it.lat, 10, { distance: 260, heading: (T.camera.info().heading + 25) % 360, pitch: -30 });
+  T.camera.lookAtTarget(it.lon, it.lat, ground(it.lon, it.lat) + 10, { distance: 260, heading: (T.camera.info().heading + 25) % 360, pitch: -30 });
 }
 
 /* ---------- manifest watcher ---------- */
@@ -326,12 +373,13 @@ const mod = {
     nameLabels = prims.add(new C.LabelCollection()); chipsIsland = prims.add(new C.LabelCollection()); chipsDistrict = prims.add(new C.LabelCollection());
     panel = K.subPanel(mod);
     T.on("labels", () => applyVisibility()); T.on("theme", () => { clearNameLabels(); if (lastCam) updateNameLabels(lastCam); });
+    T.on("terrain", () => { if (N && !building) seatAll("terrain ready"); });   // main.js announces a (re)loaded grid; a camera step also notices a changed terrainStamp()
     T.on("search:select", r => { if (r.module === "pois" && r.id) { const it = items.find(x => x.id === r.id); if (it) setTimeout(() => T.ui.card(cardFor(it)), 300); } });
     stopWatch = K.manifestWatch(retryMissing);
     await loadAll(false); wirePanel(); updatePanel(); applyVisibility();
   },
   setVisible(on) { visible = on; applyVisibility(); if (on && lastCam) updateNameLabels(lastCam); else if (!on) clearNameLabels(); },
-  onCamera(cam) { lastCam = cam; applyVisibility(); updateNameLabels(cam); },
+  onCamera(cam) { lastCam = cam; if (N && !building && terrainStamp() !== groundStamp) seatAll("grid changed"); applyVisibility(); updateNameLabels(cam); },
   pick(picked) {
     const id = picked?.id; if (!id || id.module !== "pois") return;
     if (String(id.key).startsWith("cluster:")) { const [, pa, g] = id.key.split(":"); return clusterCard(pa, g); }
@@ -349,9 +397,10 @@ const mod = {
     let pinsOn = 0; for (const c of cats.values()) if (c.on) pinsOn += c.n;
     const chips = (chipsIsland?.show ? chipsIsland.length : 0) + (chipsDistrict?.show ? chipsDistrict.length : 0);
     const out = { total: items.length, drawn: bb?.show ? pinsDrawn : 0, pins_on: pinsOn, chips, chips_total: (chipsIsland?.length ?? 0) + (chipsDistrict?.length ?? 0), clusters: chips, cluster_mode: band === "street" ? 0 : 1,
-      labels: nameLabels?.show ? nameLabels.length : 0, band, official: officialN, conservation_areas: S_cons.length, official_file: have.pois ? 1 : 0 };
+      labels: nameLabels?.show ? nameLabels.length : 0, band, official: officialN, conservation_areas: S_cons.length, official_file: have.pois ? 1 : 0,
+      terrain: !T?.terrain ? "none" : bareGrid() ? "bare" : "surface", seated: seatedN, seated_mesh: meshCount(), reseats, pin_z: PIN_Z, chip_z: CHIP_Z, ground_stamp: groundStamp };
     for (const [k, c] of cats) if (c.on) out[k] = c.n; return out;
   },
-  destroy() { destroyed = true; buildGen++; if (stopWatch) { stopWatch(); stopWatch = null; } labelById.clear(); lastCam = null; try { panel?.el?.remove(); } catch {} K.clearPrims(P); try { scene.primitives.remove(prims); } catch {} },
+  destroy() { destroyed = true; buildGen++; seatGen++; if (stopWatch) { stopWatch(); stopWatch = null; } labelById.clear(); lastCam = null; try { panel?.el?.remove(); } catch {} K.clearPrims(P); try { scene.primitives.remove(prims); } catch {} },
 };
 export default mod;
