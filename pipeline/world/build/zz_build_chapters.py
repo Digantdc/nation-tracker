@@ -76,6 +76,15 @@ def thin(labels, series, most=66):
     return [labels[i] for i in idx], [{**s, "v": [s["v"][i] for i in idx]} for s in series]
 
 
+def whole(name, blocks):
+    """A page's own chart may cut a long name short ("publicly-funded univers (2025)"); its table has the full one."""
+    cut = re.match(r"(.{40,}?)( \(\d{4}\))$", name)
+    if cut:
+        cells = (str(c) for b in blocks if b["type"] == "table" for r in b["rows"] for c in r[:2])
+        name = next((c for c in cells if c.startswith(cut[1]) and len(c) > len(cut[1])), cut[1]) + cut[2]
+    return name.replace(" -- ", ": ")
+
+
 def chart_of(blocks, title, how, opt):
     b = next((b for b in blocks if title and str(b.get("title", "")).startswith(title) and b["type"] in ("line", "bar", "rank")), None)
     missed = b is None
@@ -83,7 +92,7 @@ def chart_of(blocks, title, how, opt):
     if b is None:
         return None, True
     if b["type"] == "rank":
-        items = [{"n": it["name"], "v": rnd(it["value"])} for it in b["items"] if it.get("value") is not None]
+        items = [{"n": whole(it["name"], blocks), "v": rnd(it["value"])} for it in b["items"] if it.get("value") is not None]
         return {"how": "rank", "t": b["title"], "u": b.get("unit") or "", "rows": items[: opt.get("n", 8)], "of": len(items)}, missed
     series = [{"n": s.get("name") or b["title"], "v": [rnd(v) if isinstance(v, (int, float)) else None for v in s["values"]]} for s in b["series"]]
     series = [s for s in series if any(v is not None for v in s["v"])]

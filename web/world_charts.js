@@ -140,30 +140,37 @@ function lineTip(svg, e) {
 
 /* ------------------------------------------------------------ two measures against each other, flags as marks */
 /** pts: [{id, x, y, flag, n, t, st}] · dx/dy: domains · zones: [{x, y, t}] corner captions ("tl" "tr" "bl" "br") · diag: text along x = y */
-export function scatter(w, { pts, dx, dy, fx, fy, tx, ty, mx = [], my = [], corners = {}, diag = null, h = 470, pick = null, bad = null }) {
+export function scatter(w, { pts, dx, dy, fx, fy, tx, ty, mx = [], my = [], diag = null, h = 470, pick = null, bad = null }) {
   const L = 46, R = 14, T = 26, B = 40, X = v => L + (clamp(v, dx) - dx[0]) / (dx[1] - dx[0]) * (w - L - R), Y = v => T + (dy[1] - clamp(v, dy)) / (dy[1] - dy[0]) * (h - T - B);
-  const gx = ticks(dx[0], dx[1], w < 520 ? 3 : 6), gy = ticks(dy[0], dy[1], 5);
-  const grid = gx.map(v => `<line class="w-grid" x1="${n1(X(v))}" x2="${n1(X(v))}" y1="${T}" y2="${h - B}"/><text class="w-ax" x="${n1(X(v))}" y="${h - B + 15}" text-anchor="middle">${esc(fx(v))}</text>`).join("")
-    + gy.map(v => `<line class="w-grid" x1="${L}" x2="${w - R}" y1="${n1(Y(v))}" y2="${n1(Y(v))}"/><text class="w-ax" x="${L - 6}" y="${n1(Y(v) + 3.5)}" text-anchor="end">${esc(fy(v))}</text>`).join("");
+  const gx = ticks(dx[0], dx[1], w < 520 ? 3 : 6), gy = ticks(dy[0], dy[1], 5), lx = even(gx.map(v => fx(v))), ly = even(gy.map(v => fy(v)));
+  const grid = gx.map((v, i) => `<line class="w-grid" x1="${n1(X(v))}" x2="${n1(X(v))}" y1="${T}" y2="${h - B}"/><text class="w-ax" x="${n1(X(v))}" y="${h - B + 15}" text-anchor="middle">${esc(lx[i])}</text>`).join("")
+    + gy.map((v, i) => `<line class="w-grid" x1="${L}" x2="${w - R}" y1="${n1(Y(v))}" y2="${n1(Y(v))}"/><text class="w-ax" x="${L - 6}" y="${n1(Y(v) + 3.5)}" text-anchor="end">${esc(ly[i])}</text>`).join("");
   const zone = bad ? `<rect class="w-badband" x="${n1(X(bad.x0 ?? dx[0]))}" y="${n1(Y(bad.y1 ?? dy[1]))}" width="${n1(X(bad.x1 ?? dx[1]) - X(bad.x0 ?? dx[0]))}" height="${n1(Y(bad.y0 ?? dy[0]) - Y(bad.y1 ?? dy[1]))}"/>` : "";
-  const mk = mx.map(m => `<line class="w-mark" x1="${n1(X(m.v))}" x2="${n1(X(m.v))}" y1="${T}" y2="${h - B}"/><text class="w-marktx" x="${n1(X(m.v) + 4)}" y="${h - B - 5}">${esc(m.t)}</text>`).join("")
-    + my.map(m => `<line class="w-mark" x1="${L}" x2="${w - R}" y1="${n1(Y(m.v))}" y2="${n1(Y(m.v))}"/><text class="w-marktx" x="${w - R - 4}" y="${n1(Y(m.v) - 4)}" text-anchor="end">${esc(m.t)}</text>`).join("");
-  let dg = "";
-  if (diag) { const a = Math.max(dx[0], dy[0]), b = Math.min(dx[1], dy[1]); dg = `<line class="w-mark" x1="${n1(X(a))}" y1="${n1(Y(a))}" x2="${n1(X(b))}" y2="${n1(Y(b))}"/><text class="w-marktx" x="${n1(X(b) - 6)}" y="${n1(Y(b) + 14)}" text-anchor="end">${esc(diag)}</text>`; }
-  const cap = { tl: [L + 6, T + 13, "start"], tr: [w - R - 6, T + 13, "end"], bl: [L + 6, h - B - 18, "start"], br: [w - R - 6, h - B - 18, "end"] };
-  const zones = Object.entries(corners).map(([k, t]) => `<text class="w-corner" x="${cap[k][0]}" y="${cap[k][1]}" text-anchor="${cap[k][2]}">${esc(t)}</text>`).join("");
-  // names: right, left, above, below; the first that hits nothing already placed, picked countries first
-  const P = pts.map(p => ({ ...p, px: X(p.x), py: Y(p.y) })), box = P.map(p => [p.px - 9, p.py - 8, p.px + 9, p.py + 8]), lab = [];
+  // flags first (one pushed to an edge stays inside the frame), then the line labels, then names: each takes the first free spot that crosses the fewest lines
+  const off = (v, d) => v < d[0] || v > d[1];
+  const P = pts.map(p => ({ ...p, px: off(p.x, dx) ? clamp(X(p.x), [L + 12, w - R - 12]) : X(p.x), py: off(p.y, dy) ? clamp(Y(p.y), [T + 12, h - B - 12]) : Y(p.y) }));
+  const box = [...P.map(p => [p.px - 10.5, p.py - 10, p.px + 10.5, p.py + 10]), [0, 0, ty.length * 5.7 + 18, 17]], vx = mx.map(m => X(m.v)), hy = my.map(m => Y(m.v));
   const hit = b => box.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]) || b[0] < L || b[2] > w - 2 || b[1] < 0 || b[3] > h - B;
-  for (const p of P.slice().sort((a, b) => (pick?.has(b.id) ? 1 : 0) - (pick?.has(a.id) ? 1 : 0))) {
-    const tw = p.n.length * 5.9 + 2;
-    for (const [bx, by, a, tx0, ty0] of [[p.px + 11, p.py - 6, "start", p.px + 11, p.py + 4], [p.px - 11 - tw, p.py - 6, "end", p.px - 11, p.py + 4], [p.px - tw / 2, p.py - 21, "middle", p.px, p.py - 11], [p.px - tw / 2, p.py + 9, "middle", p.px, p.py + 19]]) {
-      const b = [bx, by, bx + tw, by + 12]; if (hit(b)) continue;
-      box.push(b); lab.push(`<text class="w-nm${pick?.has(p.id) ? " me" : ""}" x="${n1(tx0)}" y="${n1(ty0)}" text-anchor="${a}">${esc(p.n)}</text>`); break;
+  const cuts = b => vx.filter(x => b[0] < x && b[2] > x).length + hy.filter(y => b[1] + 2 < y && b[3] - 2 > y).length;
+  const put = (t, cw, spots) => {
+    let best = null, least = 9;
+    for (const [x, y, a] of spots) {
+      const tw = t.length * cw + 2, x0 = a === "start" ? x : a === "end" ? x - tw : x - tw / 2, b = [x0, y - 10, x0 + tw, y + 2], c = hit([b[0] - (a === "start" ? 0 : 3), b[1], b[2] + (a === "end" ? 0 : 3), b[3]]) ? 9 : cuts(b);
+      if (c < least) { best = { x, y, a, b }; least = c; }
     }
-  }
+    if (best) box.push(best.b);
+    return best;
+  };
+  const words = (cls, t, s) => s ? `<text class="${cls}" x="${n1(s.x)}" y="${n1(s.y)}" text-anchor="${s.a}">${esc(t)}</text>` : "";
+  const mk = mx.map((m, i) => `<line class="w-mark" x1="${n1(vx[i])}" x2="${n1(vx[i])}" y1="${T}" y2="${h - B}"/>` + words("w-marktx", m.t, put(m.t, 5.3, [[vx[i] + 4, h - B - 5, "start"], [vx[i] - 4, h - B - 5, "end"], [vx[i] + 4, T + 11, "start"], [vx[i] - 4, T + 11, "end"]]))).join("")
+    + my.map((m, i) => `<line class="w-mark" x1="${L}" x2="${w - R}" y1="${n1(hy[i])}" y2="${n1(hy[i])}"/>` + words("w-marktx", m.t, put(m.t, 5.3, [[w - R - 4, hy[i] - 4, "end"], [L + 4, hy[i] - 4, "start"], [w - R - 4, hy[i] + 12, "end"], [L + 4, hy[i] + 12, "start"]]))).join("");
+  let dg = "";
+  if (diag) { const a = Math.max(dx[0], dy[0]), b = Math.min(dx[1], dy[1]); dg = `<line class="w-mark" x1="${n1(X(a))}" y1="${n1(Y(a))}" x2="${n1(X(b))}" y2="${n1(Y(b))}"/>` + words("w-marktx", diag, put(diag, 5.3, [[X(b) - 6, Y(b) + 14, "end"], [X(a) + 26, Y(a) - 6, "start"]])); }
+  const lab = P.slice().sort((a, b) => (pick?.has(b.id) ? 1 : 0) - (pick?.has(a.id) ? 1 : 0)).map(p => words("w-nm" + (pick?.has(p.id) ? " me" : ""), p.n, put(p.n, 5.9, [
+    [p.px + 11, p.py + 4, "start"], [p.px - 11, p.py + 4, "end"], [p.px, p.py - 11, "middle"], [p.px, p.py + 20, "middle"], [p.px + 5, p.py + 20, "start"], [p.px - 5, p.py + 20, "end"], [p.px + 5, p.py - 11, "start"], [p.px - 5, p.py - 11, "end"],
+    [p.px + 11, p.py + 12, "start"], [p.px + 11, p.py - 4, "start"], [p.px - 11, p.py + 12, "end"], [p.px - 11, p.py - 4, "end"]])));
   const marks = P.map(p => `<g class="w-pt${pick?.has(p.id) ? " me" : ""}" data-id="${p.id}" data-t="${esc(p.t)}"><circle cx="${n1(p.px)}" cy="${n1(p.py)}" r="11"/><text x="${n1(p.px)}" y="${n1(p.py + 5.5)}" text-anchor="middle">${p.flag}</text></g>`).join("");
-  return `<svg class="w-svg w-scatter" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(ty + " against " + tx)}">${zone}${grid}${mk}${dg}${zones}${lab.join("")}${marks}
+  return `<svg class="w-svg w-scatter" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(ty + " against " + tx)}">${zone}${grid}${mk}${dg}${lab.join("")}${marks}
     <text class="w-axt" x="${w - R}" y="${h - 6}" text-anchor="end">${esc(tx)} →</text><text class="w-axt" x="4" y="13">↑ ${esc(ty)}</text></svg>`;
 }
 
@@ -221,7 +228,7 @@ export function gauge(w, { now, was, line, worse, move, f, h = 30 }) {
 /* a country cut into its regions, shaded in five steps */
 export function outline(w, { map, i, f, name }) {
   const v = map.shapes.map(s => s.v[i]).filter(x => x != null).sort((a, b) => a - b), q = p => v[Math.min(v.length - 1, Math.floor(p * v.length))], cut = [q(0.2), q(0.4), q(0.6), q(0.8)];
-  const h = Math.round(Math.min(w * map.h / map.w, 520)), step = x => x == null ? "x" : cut.filter(c => x >= c).length;
+  const h = Math.round(Math.min(w * map.h / map.w, 470)), step = x => x == null ? "x" : cut.filter(c => x >= c).length;
   return `<svg class="w-svg w-map" width="${w}" height="${h}" viewBox="0 0 ${map.w} ${map.h}" role="img" aria-label="${esc(name)}">${map.shapes.map(s => `<path class="q${step(s.v[i])}" d="${s.d}" data-t="<b>${esc(s.n)}</b>${s.v[i] == null ? "too few residents" : esc(f(s.v[i]))}"/>`).join("")}</svg>
     <div class="w-ramp"><span>${esc(f(v[0]))}</span>${[0, 1, 2, 3, 4].map(k => `<i class="q${k}"></i>`).join("")}<span>${esc(f(v.at(-1)))}</span></div>`;
 }

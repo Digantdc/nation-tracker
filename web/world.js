@@ -315,7 +315,7 @@ const reach = t => `${t.past ? "past" : "clear of"} ${yard(t.k, t.l.v)} · ${t.f
 function countryPage(main, id) {
   const c = BY[id], tw = wires(c);
   main.innerHTML = `${head(c)}
-    <div class="w-tiles">${TILES.map(k => { const s = c.st[k]; return `<div class="w-tile" data-m="${id}:${k}"><span class="k">${esc(K[k].s)}${c.note[k] ? "<sup>*</sup>" : ""}</span><span class="v">${esc(txt(k, v0(c, k)))}${s ? `<i class="k st-${s}" title="${WORD[s]}"></i>` : ""}</span><span class="s" data-tick="${k}"></span><span class="q">${rankTxt(c, k) || esc(per(c.m[k]?.[1]))}</span></div>`; }).join("")}</div>
+    <div class="w-tiles">${TILES.map(k => { const s = c.st[k]; return `<div class="w-tile" data-m="${id}:${k}"><span class="k">${esc(K[k].s)}${c.note[k] ? "<sup>*</sup>" : ""}</span><span class="v">${esc(txt(k, v0(c, k)))}${s ? `<i class="k st-${s}" title="${WORD[s]}"></i>` : ""}</span><span class="s" data-tick="${k}"></span><span class="q">${rankTxt(c, k) || (v0(c, k) == null ? "not published" : esc(per(c.m[k]?.[1])))}</span></div>`; }).join("")}</div>
     <div class="w-three w-sides"><div class="w-col">${side(c, c.strong, "good", "What is strong")}${living(c)}</div><div class="w-col">${side(c, c.weak, "bad", "Where the pressure is")}${pushes(c)}</div>
       <div class="w-col"><div class="card w-side w-wires"><h3>Lines it is closest to crossing</h3>${tw.map((t, i) => `<details><summary><span class="t">${esc(K[t.k].s)} <small class="${t.far <= 1 ? "near" : ""}">${esc(reach(t))}</small></span><span class="v">${esc(exact(t.k, t.now, t.l.v))}</span><span class="s" data-wire="${i}"></span></summary><p>A normal year moves this by ${esc(txt(t.k, t.move).replace(/^\+/, ""))} (the bar around the dot). The shaded side of the line is the strained one; the ring is the year before.</p></details>`).join("") || `<p class="w-none">Not enough history</p>`}</div></div></div>
     ${next(c)}
@@ -364,7 +364,7 @@ function unitFmt(u) {
 function topicPage(main, id, topic, D) {
   const c = BY[id], t = D.topics.find(x => x.k === topic), cards = D.cards[id].filter(x => x.topic === topic), M = D.maps[id];
   const card = (k, i) => `<div class="card w-ch"><h3><a href="${esc(k.href)}">${esc(k.q)}</a></h3><p class="w-cap">${esc(k.name)}</p>${
-    k.note ? `<p class="w-cap">${esc(k.note)}</p>` : `<div class="w-more">${k.k.slice(0, 3).map(n => `<div><span>${esc(n.l)}</span><b>${esc(n.v)}<u>${esc(n.u)}</u></b><small>${esc(n.t)}</small></div>`).join("")}</div>`}
+    k.note ? `<p class="w-cap">${esc(k.note)}</p>` : `<div class="w-more">${k.k.slice(0, 3).map(n => `<div><span title="${esc(n.l)}">${esc(n.l)}</span><b${/\d/.test(n.v) ? "" : ' class="w"'}>${esc(n.v)}<u>${esc(n.u)}</u></b><small>${esc(n.t)}</small></div>`).join("")}</div>`}
     ${k.c ? `<p class="w-cap w-ct">${esc(k.c.t)}</p><div data-card="${i}"></div>${k.c.how === "cols" ? legend(k.c.s) : ""}` : k.note ? "" : `<div class="w-chips sm">${M.m.map((m, j) => `<button type="button" class="chip${j ? "" : " on"}" data-shade="${j}">${esc(m)}</button>`).join("")}</div><div data-map></div>`}
     <a class="w-open" href="${esc(k.href)}">Open the full page →</a></div>`;
   const at = cards.findIndex(k => !k.c && !k.note), rest = cards.map((k, i) => i === at ? "" : card(k, i)).join("") + twin(id, topic);
@@ -372,7 +372,7 @@ function topicPage(main, id, topic, D) {
   cards.forEach((k, i) => {
     const el = main.querySelector(`[data-card="${i}"]`); if (!el) return;
     const f = unitFmt(k.c.u);
-    if (k.c.how === "rank") el.innerHTML = bars(k.c.rows.map(r => ({ k: esc(r.n), v: r.v, lab: f(r.v), t: `<b>${esc(r.n)}</b>${esc(f(r.v))}` })), { cls: "slim" }) + (k.c.of > k.c.rows.length ? `<p class="w-cap">top ${k.c.rows.length} of ${k.c.of}</p>` : "");
+    if (k.c.how === "rank") el.innerHTML = bars(k.c.rows.map(r => ({ k: esc(r.n), v: r.v, lab: f(r.v), t: `<b>${esc(r.n)}</b>${esc(f(r.v))}` })), { cls: k.c.rows.some(r => r.n.length > 30) ? "stack" : "slim" }) + (k.c.of > k.c.rows.length ? `<p class="w-cap">top ${k.c.rows.length} of ${k.c.of}</p>` : "");
     else if (k.c.how === "cols") live(el, w => columns(w, { x: k.c.x, series: k.c.s, f, label: k.c.t }));
     else { live(el, w => lines(w, { x: k.c.x, h: 150, f, label: k.c.t, named: false, series: k.c.s.map((s, j) => ({ ...s, c: "s" + (j + 1) })) })); el.insertAdjacentHTML("afterend", legend(k.c.s)); }
   });
