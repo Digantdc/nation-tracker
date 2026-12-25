@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """etl_osm.py — stream the Singapore OpenStreetMap extract (PBF) into per-layer NDJSON.
 
-Input : data/twin/raw/sg.osm.pbf  (BBBike Singapore extract, ODbL; see pipeline/twin/README.md)
+Input : data/twin/raw/msb.osm.pbf  (Geofabrik malaysia-singapore-brunei extract, ODbL; --source bbbike = data/twin/raw/sg.osm.pbf)
+        Only objects whose geometry touches the filter bbox (default 103.55–104.12 E / 1.10–1.50 N = the twin grid) are kept;
+        tagged nodes / ways / areas entirely outside it are dropped while streaming (see pipeline/twin/README.md).
 Output: data/twin/raw/osm/<layer>.ndjson   one feature per line:
         {"id":"w123"|"n123"|"r123","g":<GeoJSON geometry>,"t":{tags kept for that layer},"nodes":[osm node ids] (roads only)}
         data/twin/raw/osm/_meta.json         counts, bbox of all nodes, source file date
@@ -11,9 +13,12 @@ The handler never keeps raw tag dicts for untagged nodes; node locations live in
 (≈2.9 M nodes → well under 1 GB). Areas (closed ways + multipolygon relations) come from pyosmium's area
 assembler so multipolygon buildings keep their holes.
 
-Usage: python3 pipeline/twin/etl_osm.py [--pbf PATH] [--out DIR] [--supplement FILE ...]
+Usage: python3 pipeline/twin/etl_osm.py [--source geofabrik|bbbike] [--pbf PATH] [--out DIR] [--bbox w,s,e,n|none]
+                                        [--idx sparse_mem_array|flex_mem] [--supplement FILE ...]
+  --source      picks the default --pbf path and the source label written to _meta.json (geofabrik = default)
+  --bbox        filter box; "none" keeps everything (BBBike-sized extracts only)
   --supplement  extra .osm/.pbf files (e.g. an Overpass pull for islands outside the BBBike polygon); objects already
-                seen in an earlier file are skipped (dedupe by id).
+                seen in an earlier file are skipped (dedupe by id; the id sets are only kept when supplements exist).
 Run from anywhere; paths default relative to the repo root (two levels up from this file).
 """
 from __future__ import annotations
@@ -24,6 +29,15 @@ import osmium
 
 REPO = Path(__file__).resolve().parents[2]
 ROUND = 7  # decimal places for coordinates (≈1 cm)
+FILTER_BBOX = (103.55, 1.10, 104.12, 1.50)  # twin grid (CONTRACT §2) — everything outside is dropped while parsing
+SOURCES = {
+    "geofabrik": {"pbf": "data/twin/raw/msb.osm.pbf", "url": "https://download.geofabrik.de/asia/malaysia-singapore-brunei-latest.osm.pbf",
+                  "label": "Geofabrik malaysia-singapore-brunei extract (download.geofabrik.de), © OpenStreetMap contributors, ODbL 1.0",
+                  "note": "whole island incl. Pulau Tekong and the southern islands; bbox-filtered to the twin grid while parsing"},
+    "bbbike": {"pbf": "data/twin/raw/sg.osm.pbf", "url": "https://download.bbbike.org/osm/bbbike/Singapore/Singapore.osm.pbf",
+               "label": "BBBike Singapore extract (download.bbbike.org/osm/bbbike/Singapore/), © OpenStreetMap contributors, ODbL 1.0",
+               "note": "fallback: polygon cuts Pulau Tekong and everything south of lat 1.2385"},
+}
 
 # ---------------------------------------------------------------- tag key sets kept per layer
 COMMON = {"name", "name:en", "alt_name", "official_name", "short_name", "old_name", "wikidata", "wikipedia",
@@ -176,6 +190,24 @@ class Writer:
         self.out = out
         self.files = {k: open(out / f"{k}.ndjson", "w", encoding="utf-8") for k in KEEP}
         self.counts = {k: 0 for k in KEEP}
+        self.bbox = [999.0, 999.0, -999.0, -999.0]  # extent of every geometry written (= the real data extent)
+
+    def _track(self, geom):
+        b = self.bbox
+        t = geom["type"]; c = geom["coordinates"]
+        if t == "Point":
+            pts = (c,)
+        elif t == "LineString":
+            pts = c
+        elif t == "Polygon":
+            pts = c[0]
+        else:  # MultiPolygon: outer rings
+            pts = [q for poly in c for q in poly[0]]
+        for x, y in pts:
+            if x < b[0]: b[0] = x
+            if y < b[1]: b[1] = y
+            if x > b[2]: b[2] = x
+            if y > b[3]: b[3] = y
 
     def write(self, layer: str, oid: str, geom, tags: dict, extra: dict | None = None):
         keep = KEEP[layer]
@@ -183,6 +215,7 @@ class Writer:
         rec = {"id": oid, "g": geom, "t": t}
         if extra:
             rec.update(extra)
+        self._track(geom)
         self.files[layer].write(json.dumps(rec, ensure_ascii=False, separators=(",", ":")) + "\n")
         self.counts[layer] += 1
 
@@ -196,11 +229,12 @@ class Handler(osmium.SimpleHandler):
         super().__init__()
         self.w = writer
         self.n_nodes = self.n_ways = self.n_rels = self.n_areas = 0
-        self.bbox = [999, 999, -999, -999]
-        self.seen_ways: set[int] = set()   # dedupe across supplement files
-        self.seen_rels: set[int] = set()
+        self.skip_nodes = self.skip_ways = self.skip_areas = 0  # tagged objects dropped by the bbox filter
+        self.box = None                    # (w, s, e, n) filter or None
+        self.seen_ways: set[int] = set()   # dedupe across supplement files (only filled when track_seen)
         self.seen_nodes: set[int] = set()
-        self.dedupe = False
+        self.track_seen = False            # True when supplement files follow (ids must be remembered)
+        self.dedupe = False                # True while reading a supplement file
         self.t0 = time.time()
         self.bad_geom = 0
 
@@ -210,12 +244,27 @@ class Handler(osmium.SimpleHandler):
         return {t.k: t.v for t in o.tags}
 
     def _line(self, w):
+        """Way coordinates; [] when the way lies entirely outside the filter box (counted in skip_ways)."""
         pts = []
+        x0 = y0 = 999.0; x1 = y1 = -999.0
         for n in w.nodes:
             loc = n.location
             if loc.valid():
-                pts.append([round(loc.lon, ROUND), round(loc.lat, ROUND)])
+                x, y = loc.lon, loc.lat
+                pts.append([round(x, ROUND), round(y, ROUND)])
+                if x < x0: x0 = x
+                if y < y0: y0 = y
+                if x > x1: x1 = x
+                if y > y1: y1 = y
+        b = self.box
+        if b is not None and pts and (x1 < b[0] or x0 > b[2] or y1 < b[1] or y0 > b[3]):
+            self.skip_ways += 1
+            return []
         return pts
+
+    def _in_box(self, x, y):
+        b = self.box
+        return b is None or (b[0] <= x <= b[2] and b[1] <= y <= b[3])
 
     def _progress(self, what):
         if (self.n_nodes + self.n_ways + self.n_areas) % 500000 == 0:
@@ -225,20 +274,18 @@ class Handler(osmium.SimpleHandler):
     # ---- nodes
     def node(self, n):
         self.n_nodes += 1
-        loc = n.location
-        if loc.valid():
-            lon, lat = loc.lon, loc.lat
-            b = self.bbox
-            if lon < b[0]: b[0] = lon
-            if lat < b[1]: b[1] = lat
-            if lon > b[2]: b[2] = lon
-            if lat > b[3]: b[3] = lat
         if len(n.tags) == 0:
             return
-        if self.dedupe:
-            if n.id in self.seen_nodes:
-                return
-        self.seen_nodes.add(n.id)
+        loc = n.location
+        if not loc.valid():
+            return
+        if not self._in_box(loc.lon, loc.lat):
+            self.skip_nodes += 1
+            return
+        if self.dedupe and n.id in self.seen_nodes:
+            return
+        if self.track_seen:
+            self.seen_nodes.add(n.id)
         t = self.tags_of(n)
         g = {"type": "Point", "coordinates": [round(loc.lon, ROUND), round(loc.lat, ROUND)]}
         oid = f"n{n.id}"
@@ -277,7 +324,8 @@ class Handler(osmium.SimpleHandler):
             return
         if self.dedupe and w.id in self.seen_ways:
             return
-        self.seen_ways.add(w.id)
+        if self.track_seen:
+            self.seen_ways.add(w.id)
         t = self.tags_of(w)
         if t.get("area") == "yes" and t.get("highway") not in {"footway", "pedestrian", "path"}:
             return  # pure polygon → area()
@@ -327,8 +375,6 @@ class Handler(osmium.SimpleHandler):
 
     def relation(self, r):
         self.n_rels += 1
-        if self.dedupe:
-            self.seen_rels.add(r.id)
 
     # ---- areas (closed ways with polygon tags + multipolygon relations)
     def area(self, a):
@@ -340,16 +386,22 @@ class Handler(osmium.SimpleHandler):
         oid = ("w" if from_way else "r") + str(a.orig_id())
         if from_way and not self.is_polygon_tags(t):
             return  # a closed road/rail/pipe loop is linear; way() handled it
-        if self.dedupe and ((from_way and oid in self.seen_area_ids) or (not from_way and oid in self.seen_area_ids)):
+        if self.dedupe and oid in self.seen_area_ids:
             return
-        if self.dedupe:
+        if self.track_seen:
             self.seen_area_ids.add(oid)
         try:
             polys = []
+            x0 = y0 = 999.0; x1 = y1 = -999.0
             for outer in a.outer_rings():
                 ring = [[round(n.lon, ROUND), round(n.lat, ROUND)] for n in outer]
                 if len(ring) < 4:
                     continue
+                for x, y in ring:
+                    if x < x0: x0 = x
+                    if y < y0: y0 = y
+                    if x > x1: x1 = x
+                    if y > y1: y1 = y
                 holes = []
                 for inner in a.inner_rings(outer):
                     h = [[round(n.lon, ROUND), round(n.lat, ROUND)] for n in inner]
@@ -361,6 +413,10 @@ class Handler(osmium.SimpleHandler):
             return
         if not polys:
             self.bad_geom += 1
+            return
+        b = self.box
+        if b is not None and (x1 < b[0] or x0 > b[2] or y1 < b[1] or y0 > b[3]):
+            self.skip_areas += 1
             return
         g = {"type": "Polygon", "coordinates": polys[0]} if len(polys) == 1 else {"type": "MultiPolygon", "coordinates": polys}
         self.route_area(oid, g, t)
@@ -455,35 +511,54 @@ def centroid(g) -> list[float]:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--pbf", default=str(REPO / "data/twin/raw/sg.osm.pbf"))
+    ap.add_argument("--source", choices=sorted(SOURCES), default="geofabrik", help="extract provider (sets the default --pbf and the label)")
+    ap.add_argument("--pbf", default=None, help="input .osm.pbf (default by --source)")
     ap.add_argument("--out", default=str(REPO / "data/twin/raw/osm"))
+    ap.add_argument("--bbox", default=",".join(map(str, FILTER_BBOX)), help='"w,s,e,n" filter box or "none"')
+    ap.add_argument("--idx", default="sparse_mem_array", help="pyosmium node location index (sparse_mem_array|flex_mem|dense_mem_array)")
     ap.add_argument("--supplement", nargs="*", default=[], help="extra OSM files merged in (deduped by id)")
     args = ap.parse_args()
+    src = SOURCES[args.source]
+    pbf = args.pbf or str(REPO / src["pbf"])
+    box = None if args.bbox.lower() == "none" else tuple(float(v) for v in args.bbox.split(","))
     out = Path(args.out)
     writer = Writer(out)
     h = Handler(writer)
+    h.box = box
     t0 = time.time()
-    files = [args.pbf] + list(args.supplement)
+    files = [pbf] + list(args.supplement)
+    h.track_seen = len(files) > 1
+    rss = lambda: int(os.popen(f"ps -o rss= -p {os.getpid()}").read() or 0) // 1024
     for i, fn in enumerate(files):
-        print(f"[etl_osm] reading {fn} ({os.path.getsize(fn)/1e6:.1f} MB)", flush=True)
+        print(f"[etl_osm] reading {fn} ({os.path.getsize(fn)/1e6:.1f} MB) source={args.source} bbox={box} idx={args.idx}", flush=True)
         h.dedupe = i > 0
-        h.apply_file(fn, locations=True, idx="flex_mem")
+        h.apply_file(fn, locations=True, idx=args.idx)
         print(f"[etl_osm] done {fn}: nodes {h.n_nodes} ways {h.n_ways} rels {h.n_rels} areas {h.n_areas} bad_geom {h.bad_geom} "
-              f"{time.time()-t0:.0f}s", flush=True)
+              f"| dropped by bbox: nodes {h.skip_nodes} ways {h.skip_ways} areas {h.skip_areas} | {time.time()-t0:.0f}s rss {rss()} MB", flush=True)
     writer.close()
     try:
-        rd = osmium.io.Reader(args.pbf, osmium.osm.osm_entity_bits.NOTHING)
-        ts = rd.header().get("osmosis_replication_timestamp") or None
+        rd = osmium.io.Reader(pbf, osmium.osm.osm_entity_bits.NOTHING)
+        hdr = rd.header()
+        ts = hdr.get("osmosis_replication_timestamp", "") or hdr.get("timestamp", "") or None
         rd.close()
     except Exception:
         ts = None
-    meta = {"osm_file": os.path.relpath(args.pbf, REPO), "osm_timestamp": ts, "osm_file_mtime": time.strftime("%Y-%m-%d", time.gmtime(os.path.getmtime(args.pbf))),
-            "files": [os.path.relpath(f, REPO) for f in files], "nodes": h.n_nodes, "ways": h.n_ways, "relations": h.n_rels, "areas": h.n_areas,
-            "bad_geom": h.bad_geom, "bbox_nodes": [round(v, 5) for v in h.bbox], "counts": writer.counts,
-            "seconds": round(time.time() - t0, 1), "built": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
-    (out / "_meta.json").write_text(json.dumps(meta, indent=1))
+    def rel(f):
+        try:
+            return os.path.relpath(f, REPO)
+        except ValueError:
+            return os.path.basename(f)
+    meta = {"osm_file": rel(pbf), "osm_source": args.source, "osm_source_label": src["label"], "osm_source_url": src["url"],
+            "osm_timestamp": ts, "osm_file_mtime": time.strftime("%Y-%m-%d", time.gmtime(os.path.getmtime(pbf))),
+            "files": [rel(f) for f in files], "filter_bbox": list(box) if box else None,
+            "nodes": h.n_nodes, "ways": h.n_ways, "relations": h.n_rels, "areas": h.n_areas,
+            "dropped_by_bbox": {"nodes": h.skip_nodes, "ways": h.skip_ways, "areas": h.skip_areas},
+            "bad_geom": h.bad_geom, "bbox_data": [round(v, 5) for v in writer.bbox], "counts": writer.counts,
+            "seconds": round(time.time() - t0, 1), "peak_rss_mb": rss(), "built": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+    tmp = out / "_meta.json.tmp"
+    tmp.write_text(json.dumps(meta, indent=1)); os.replace(tmp, out / "_meta.json")
     print("[etl_osm] counts:", json.dumps(writer.counts), flush=True)
-    print("[etl_osm] bbox of nodes:", meta["bbox_nodes"], flush=True)
+    print("[etl_osm] bbox of written data:", meta["bbox_data"], "| peak rss MB", meta["peak_rss_mb"], flush=True)
     sizes = {k: os.path.getsize(out / f"{k}.ndjson") for k in KEEP}
     print("[etl_osm] bytes:", json.dumps(sizes), flush=True)
 

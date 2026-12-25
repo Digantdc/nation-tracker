@@ -1,8 +1,8 @@
 /* Singapore twin — planning areas, subzones and Master Plan land use (lane V1). Official URA boundaries from ../geo/,
    per-area figures from ../data/regions.json (SingStat + HDB via the Nation Tracker's own pipeline). Nothing is invented:
    a figure that is missing in regions.json is simply not shown. */
-import cfg from "./config.js?v=1";
-import { esc, fmtNum, title, ringsOf, ringCentroid, pointInRing, bboxOf, rad } from "./util.js?v=1";
+import cfg from "./config.js?v=4";
+import { esc, fmtNum, title, ringsOf, ringCentroid, pointInRing, bboxOf, rad } from "./util.js?v=4";
 
 const C = window.Cesium;
 let T, scene, labelsOn = true;
@@ -90,7 +90,7 @@ async function loadLanduse() {
 
 /* ---------- sub-modules (registered by areas.init) ---------- */
 const subzones = {
-  id: "subzones", label: "Subzones", group: "City", defaultOn: false, provenance: "URA Master Plan 2019 subzones (data.gov.sg)", legendKind: "line", legend: [["#6f7f94", "Subzone"]],
+  id: "subzones", parent: "areas", label: "Subzones", group: "City", defaultOn: false, provenance: "URA Master Plan 2019 subzones (data.gov.sg)", legendKind: "line", legend: [["#6f7f94", "Subzone"]],
   async init() { },
   async ensure() { if (S.sz) return; S.sz = await T.data.geojson("../geo/subzones.geojson"); S.szIdx = indexFeatures(S.sz, "name"); L.sz = outlines(S.szIdx, "#6f7f94", 1.4, "sz"); scene.primitives.add(L.sz); LB.sz = labels(S.szIdx, 250, 9000, 11, 500); },
   setVisible(on) { if (on) subzones.ensure().then(() => { if (L.sz) L.sz.show = subzones._on; if (LB.sz) LB.sz.show = subzones._on && labelsOn; }); if (L.sz) L.sz.show = on; if (LB.sz) LB.sz.show = on && labelsOn; },
@@ -98,6 +98,7 @@ const subzones = {
     const id = picked?.id; if (id?.module === "areas" && id.kind === "sz") { const it = S.szIdx.find(x => x.name === id.key); if (it) return szCard(it); }
   },
   async search(q) { await subzones.ensure(); const s = q.toLowerCase(); return S.szIdx.filter(it => it.name.toLowerCase().includes(s)).slice(0, 6).map(it => ({ label: title(it.name), sub: `subzone · ${title(it.f.properties.planning_area)}`, lon: it.centroid[0], lat: it.centroid[1], height: 2200 })); },
+  stats() { return { subzones: S.szIdx.length, loaded: S.sz ? 1 : 0 }; },
   destroy() { if (L.sz) scene.primitives.remove(L.sz); if (LB.sz) scene.primitives.remove(LB.sz); },
 };
 function szCard(it) {
@@ -109,7 +110,7 @@ function szCard(it) {
   return card;
 }
 const landuse = {
-  id: "landuse", label: "Land use (Master Plan)", group: "City", defaultOn: false, provenance: "URA Master Plan 2019 land use (data.gov.sg), dissolved by class · 10 MB, loads on demand",
+  id: "landuse", parent: "areas", label: "Land use (Master Plan)", group: "City", defaultOn: false, provenance: "URA Master Plan 2019 land use (data.gov.sg), dissolved by class · 10 MB, loads on demand",
   legend: ["RESIDENTIAL", "COMMERCIAL", "BUSINESS 1", "BUSINESS 2", "BUSINESS PARK", "PARK", "OPEN SPACE", "EDUCATIONAL INSTITUTION", "HEALTH & MEDICAL CARE", "PLACE OF WORSHIP", "CIVIC & COMMUNITY INSTITUTION", "TRANSPORT FACILITIES", "PORT / AIRPORT", "UTILITY", "WATERBODY", "RESERVE SITE"].map(k => [cfg.landUse[k], title(k)]),
   async init() { },
   setVisible(on) { if (on) loadLanduse().then(() => { for (const p of L.lu) p.show = landuse._on; }).catch(() => {}); for (const p of L.lu) p.show = on; },
@@ -119,6 +120,7 @@ const landuse = {
     if (pa) return paCard(pa, sz, [["Land use here", title(id.key)]]);
     return { key: `lu:${id.key}`, title: `Land use: ${title(id.key)}`, badges: [{ text: "official", kind: "official" }], rows: [["Class", title(id.key)]], source: "URA Master Plan 2019 land use (data.gov.sg)" };
   },
+  stats() { return { classes_drawn: L.lu.length, loaded: L.lu.length ? 1 : 0 }; },
   destroy() { for (const p of L.lu) scene.primitives.remove(p); L.lu = []; },
 };
 
@@ -147,6 +149,7 @@ const areas = {
   },
   search(q) { const s = q.toLowerCase(); return S.paIdx.filter(it => it.name.toLowerCase().includes(s)).slice(0, 6).map(it => ({ label: title(it.name), sub: `planning area · ${title(it.f.properties.region)}`, lon: it.centroid[0], lat: it.centroid[1], height: 6500 })); },
   locate: (lon, lat) => { const pa = locate(S.paIdx, lon, lat), sz = S.szIdx.length ? locate(S.szIdx, lon, lat) : null; return { planning_area: pa?.name || null, subzone: sz?.name || null, region: pa?.f.properties.region || null }; },
+  stats() { return { planning_areas: S.paIdx.length, with_figures: S.regions ? Object.keys(S.regions.areas || S.regions || {}).length : 0, labels: LB.pa ? LB.pa.length : 0 }; },
   destroy() { if (L.pa) scene.primitives.remove(L.pa); if (LB.pa) scene.primitives.remove(LB.pa); },
 };
 export default areas;

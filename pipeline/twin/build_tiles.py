@@ -9,7 +9,11 @@ Outputs (CONTRACT §3; lane E1 owns these):
   utilities/power.json, water.json, pipelines.json                §3.5
   nature/trees/{tx}_{ty}.json + index.json (coverage "osm"), nature/woods.json   §3.6
   aero/aero.json, ports/ports.json                                §3.8
-  osm_pois.json (§3.7 shape, src OpenStreetMap), coastline.json, manifest.json
+  osm_pois.json (§3.7 shape, src OpenStreetMap), nature/coastline.json, manifest.json
+Clipping (CONTRACT Additions 2026-12-24): roads/graph/junctions/signals/crossings/exits/bus stops/tunnels, trees, woods, utilities,
+  rail/other and osm_pois are clipped to Singapore = URA planning areas buffered 1 km (features entirely outside are dropped,
+  features touching it are kept whole); buildings outside the planning areas stay with x:1. Every output is written atomically
+  (.tmp → rename) so a page reading the tiles never sees a half-written file. Ground z comes from terrain/heights.bin (bilinear).
 Usage: python3 pipeline/twin/build_tiles.py [--raw data/twin/raw/osm] [--out data/twin] [--only bld,roads,...] [--no-validate]
 Paths relative to the repo root; absolute paths accepted. Memory stays ≈1–2 GB (buildings held once as shapely + dicts).
 """
@@ -43,10 +47,39 @@ def dumps(o):
 
 
 def write_json(path: Path, obj) -> int:
+    """Atomic: write <name>.tmp then rename, so readers never see a partial file."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    s = dumps(obj)
-    path.write_text(s, encoding="utf-8")
-    return len(s.encode("utf-8"))
+    data = dumps(obj).encode("utf-8")
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, path)
+    return len(data)
+
+
+EXTENT = [999.0, 999.0, -999.0, -999.0]  # bbox of everything actually written (→ manifest.extract_bbox)
+
+
+def track_extent(bb):
+    e = EXTENT
+    if bb[0] < e[0]: e[0] = bb[0]
+    if bb[1] < e[1]: e[1] = bb[1]
+    if bb[2] > e[2]: e[2] = bb[2]
+    if bb[3] > e[3]: e[3] = bb[3]
+
+
+def flat_coords(g: dict) -> list:
+    """Every [x, y] of a GeoJSON geometry (all rings / parts)."""
+    t = g["type"]; c = g["coordinates"] if t != "GeometryCollection" else None
+    if t == "Point":
+        return [c]
+    if t in ("LineString", "MultiPoint"):
+        return c
+    if t in ("Polygon", "MultiLineString"):
+        return [q for ring in c for q in ring]
+    if t == "MultiPolygon":
+        return [q for poly in c for ring in poly for q in ring]
+    return [q for gg in g["geometries"] for q in flat_coords(gg)]
 
 
 def ndjson(raw: Path, layer: str):
@@ -133,6 +166,7 @@ class TileSet:
     def add(self, feat: dict, bbox, ring_fields: list[str], geom_type: str):
         """ring_fields: keys holding coordinate lists to encode per tile (list of rings for polygons, one line otherwise)."""
         self.n += 1
+        track_extent((max(bbox[0], BOX_B[0]), max(bbox[1], BOX_B[1]), min(bbox[2], BOX_B[2]), min(bbox[3], BOX_B[3])))
         for t in tiles_for_bbox(*bbox):
             if feat["i"] in self.seen[t]:
                 continue
@@ -149,8 +183,6 @@ class TileSet:
 
     def write(self, extra_per_tile=None) -> dict:
         self.folder.mkdir(parents=True, exist_ok=True)
-        for p in self.folder.glob("*_*.json"):
-            p.unlink()
         index = {}
         total = 0
         for (tx, ty), feats in sorted(self.tiles.items()):
@@ -165,7 +197,18 @@ class TileSet:
             total += b
         idx = {"v": 1, "cell": CELL, "o": [LON0, LAT0], **self.extra_index, "tiles": index}
         total += write_json(self.folder / "index.json", idx)
+        remove_stale_tiles(self.folder, index)
         return {"tiles": len(index), "features": self.n, "bytes": total}
+
+
+def remove_stale_tiles(folder: Path, index: dict):
+    """Delete {tx}_{ty}.json files that the new index no longer lists (after the new tiles + index are in place)."""
+    for p in folder.glob("*_*.json"):
+        if TILE_NAME.match(p.name) and p.stem not in index:
+            p.unlink()
+
+
+TILE_NAME = re.compile(r"^\d+_\d+\.json$")  # never touch bus_stops_osm.json & co.
 
 
 # ---------------------------------------------------------------- parsers
@@ -245,21 +288,29 @@ def shapes_of(feats):
 
 
 class Terrain:
-    """Optional: data/twin/terrain/heights.png (16-bit grey) + terrain.json → ground z in metres."""
+    """Optional: data/twin/terrain/terrain.json + heights.bin (uint16 LE, build_terrain.py) or heights.png → ground z (m, bilinear)."""
 
     def __init__(self, folder: Path):
         self.ok = False
-        meta, png = folder / "terrain.json", folder / "heights.png"
-        if not (meta.exists() and png.exists()):
+        self.m = {}
+        meta = folder / "terrain.json"
+        if not meta.exists():
             return
         try:
-            from PIL import Image
             self.m = json.loads(meta.read_text())
-            im = Image.open(png)
-            self.arr = np.array(im, dtype=np.float64)
+            W, H = int(self.m["w"]), int(self.m["h"])
+            if self.m.get("bin"):
+                raw = np.fromfile(folder / self.m["bin"], dtype="<u2")
+                if raw.size != W * H:
+                    raise ValueError(f"heights.bin has {raw.size} samples, expected {W}x{H}")
+                self.arr = raw.reshape(H, W).astype(np.float32)
+            else:
+                from PIL import Image
+                self.arr = np.array(Image.open(folder / "heights.png"), dtype=np.float32)
             self.h, self.w = self.arr.shape[:2]
+            self.scale, self.offset = float(self.m.get("scale", 0.1)), float(self.m.get("offset", 0))
             self.ok = True
-            log("terrain loaded", self.m.get("source"), self.arr.shape)
+            log("terrain loaded", self.m.get("source"), self.arr.shape, "range", self.m.get("height_range_m"))
         except Exception as e:  # pragma: no cover
             log("terrain unreadable:", e)
 
@@ -267,10 +318,58 @@ class Terrain:
         if not self.ok:
             return 0.0
         w, s, e, n = self.m["bbox"]
-        px = int((lon - w) / (e - w) * (self.w - 1)); py = int((n - lat) / (n - s) * (self.h - 1))
-        if not (0 <= px < self.w and 0 <= py < self.h):
+        fx = (lon - w) / (e - w) * self.w - 0.5
+        fy = (n - lat) / (n - s) * self.h - 0.5
+        if not (-0.5 <= fx <= self.w - 0.5 and -0.5 <= fy <= self.h - 0.5):
             return 0.0
-        return round(float(self.arr[py, px]) * self.m.get("scale", 0.1) + self.m.get("offset", 0), 1)
+        x0 = min(max(int(math.floor(fx)), 0), self.w - 1); y0 = min(max(int(math.floor(fy)), 0), self.h - 1)
+        x1 = min(x0 + 1, self.w - 1); y1 = min(y0 + 1, self.h - 1)
+        tx = min(max(fx - x0, 0.0), 1.0); ty = min(max(fy - y0, 0.0), 1.0)
+        a = self.arr
+        v = (a[y0, x0] * (1 - tx) + a[y0, x1] * tx) * (1 - ty) + (a[y1, x0] * (1 - tx) + a[y1, x1] * tx) * ty
+        return round(max(float(v) * self.scale + self.offset, 0.0), 1)
+
+
+class SGMask:
+    """Singapore = union of the URA planning areas buffered 1 km (covers Tekong, Ubin, Jurong Island, the southern islands),
+    rasterised at ~55 m so point / vertex tests are O(1). Features with no vertex inside are 'outside Singapore'."""
+    RES = 0.0005
+
+    def __init__(self):
+        pa = load_fc(GEO / "planning_areas.geojson")
+        self.geom = shapely.unary_union(shapes_of(pa)).buffer(1000 / 111320.0)
+        self.w, self.s = BOX_B[0], BOX_B[1]
+        self.nx = int(math.ceil((BOX_B[2] - BOX_B[0]) / self.RES)); self.ny = int(math.ceil((BOX_B[3] - BOX_B[1]) / self.RES))
+        xs = self.w + (np.arange(self.nx) + 0.5) * self.RES
+        ys = self.s + (np.arange(self.ny) + 0.5) * self.RES
+        X, Y = np.meshgrid(xs, ys)
+        shapely.prepare(self.geom)
+        self.mask = shapely.contains_xy(self.geom, X.ravel(), Y.ravel()).reshape(self.ny, self.nx)
+        self.n_dropped = Counter()
+        log(f"SG mask: {len(pa)} planning areas + 1 km buffer → {self.nx}x{self.ny} cells, {int(self.mask.sum())} inside")
+
+    def inside(self, x, y) -> bool:
+        i = int((x - self.w) / self.RES); j = int((y - self.s) / self.RES)
+        return 0 <= i < self.nx and 0 <= j < self.ny and bool(self.mask[j, i])
+
+    def any_inside(self, coords) -> bool:
+        a = np.asarray(coords, dtype=float)
+        if a.ndim != 2 or len(a) == 0:
+            return False
+        i = np.floor((a[:, 0] - self.w) / self.RES).astype(int); j = np.floor((a[:, 1] - self.s) / self.RES).astype(int)
+        ok = (i >= 0) & (i < self.nx) & (j >= 0) & (j < self.ny)
+        if not ok.any():
+            return False
+        return bool(self.mask[j[ok], i[ok]].any())
+
+    def touches(self, g: dict, layer: str) -> bool:
+        r = self.any_inside(flat_coords(g))
+        if not r:
+            self.n_dropped[layer] += 1
+        return r
+
+
+SG: SGMask | None = None  # built once in main()
 
 
 # ---------------------------------------------------------------- §3.1 buildings
@@ -451,21 +550,32 @@ def build_buildings(raw: Path, out: Path, osm_date: str, terrain: Terrain) -> di
             return [g["coordinates"]]
         return g["coordinates"]  # MultiPolygon: list of polygons (each list of rings)
 
+    zmin, zmax = [1e9], [-1e9]
+
     def push(feat, g):
+        """Tiles the feature; returns the id the search index must use (first part id for MultiPolygons, Additions 12-24)."""
         bb = geom_bbox(g)
         polys = rings_of(g)
+        z = feat.get("z", 0)
+        if z < zmin[0]: zmin[0] = z
+        if z > zmax[0]: zmax[0] = z
         if len(polys) == 1:
             feat["p"] = polys[0]
             ts.add(feat, bb, ["p"], "rings")
-        else:  # MultiPolygon → one feature per part (id suffixed) so the viewer extrudes each
-            for k, rings in enumerate(polys):
-                f2 = dict(feat); f2["i"] = f"{feat['i']}_{k}"; f2["p"] = rings
-                ts.add(f2, ring_bbox(rings[0]), ["p"], "rings")
+            return feat["i"]
+        for k, rings in enumerate(polys):  # MultiPolygon → one feature per part (id suffixed) so the viewer extrudes each
+            f2 = dict(feat); f2["i"] = f"{feat['i']}_{k}"; f2["p"] = rings
+            ts.add(f2, ring_bbox(rings[0]), ["p"], "rings")
+        return f"{feat['i']}_0"
 
+    n_edge = 0
     for idx, r in enumerate(recs):
         t = r["t"]
         hdbp = hdb_for.get(idx, (0, None))[1]
         is_hdb = hdbp is not None
+        if not is_hdb and not inside(geom_bbox(r["g"])):
+            n_edge += 1  # polygon crosses the grid edge (JB / Batam fringe kept by the ETL bbox filter) → not tiled
+            continue
         c = classify(t, lu_of[idx], is_hdb)
         h = parse_num(t.get("height"), 1, 400)
         lv = parse_num(t.get("building:levels"), 1, 150)
@@ -513,12 +623,12 @@ def build_buildings(raw: Path, out: Path, osm_date: str, terrain: Terrain) -> di
             feat["x"] = 1  # outside every URA planning area → Johor Bahru / Batam parts of the extract
             n_outside += 1
         feat = {k: v for k, v in feat.items() if v is not None}
-        push(feat, r["g"])
+        first_id = push(feat, r["g"])
         stats_cls[c] += 1
         hist[min(int(h // 10) * 10, 300)] += 1
         if nm and not outside and not UNIT_NAME.match(nm):
             n_named += 1
-            names.append([nm, round(cx, 5), round(cy, 5), "%d_%d" % tile_of(cx, cy), r["id"], c, 1 if is_hdb else 0])
+            names.append([nm, round(cx, 5), round(cy, 5), "%d_%d" % tile_of(cx, cy), first_id, c, 1 if is_hdb else 0])
 
     # ---- official HDB footprints with no OSM polygon
     for k, hi in enumerate(uncovered):
@@ -533,28 +643,31 @@ def build_buildings(raw: Path, out: Path, osm_date: str, terrain: Terrain) -> di
                 "hdb": {"blk": p["blk"], "street": p["street"], "storeys": p["storeys"], "units": p["units"], "year": p["year"],
                         "town": p["town"], "postal": p["postal"], "eid": p["entity_id"]}}
         feat = {k2: v for k2, v in feat.items() if v is not None}
-        push(feat, g)
+        first_id = push(feat, g)
         stats_cls["hdb"] += 1; n_est += 1; n_named += 1
         hist[min(int(feat["h"] // 10) * 10, 300)] += 1
-        names.append([nm, round(c.x, 5), round(c.y, 5), "%d_%d" % tile_of(c.x, c.y), feat["i"], "hdb", 1])
+        names.append([nm, round(c.x, 5), round(c.y, 5), "%d_%d" % tile_of(c.x, c.y), first_id, "hdb", 1])
 
     res = ts.write()
+    log(f"buildings: {n_edge} polygons crossing the grid edge dropped")
     # names index: ≤60k rows — non-HDB names first, then HDB block names
     names.sort(key=lambda r: (r[6], r[0]))
     names = [r[:6] for r in names[:60000]]
     nb = write_json(out / "bld/names.json", names)
-    total = len(recs) + len(uncovered)
+    total = len(recs) + len(uncovered) - n_edge
     sg_total = total - n_outside
     stats = {"total": total, "singapore": sg_total, "outside_sg_planning_areas": n_outside, "osm_polygons": len(recs), "hdb_only_footprints": len(uncovered),
              "hdb_joined": len(hdb_for), "named": n_named, "named_share": round(n_named / sg_total, 3), "with_height_tag": n_htag,
              "estimated_height": n_est, "estimated_share": round(n_est / total, 3), "by_class": dict(stats_cls.most_common()),
              "height_hist_m": {f"{k}-{k+10}" if k < 300 else "300+": v for k, v in sorted(hist.items())},
              "names_rows": len(names), "src": f"OpenStreetMap {osm_date} + HDB (data.gov.sg) + URA planning areas / subzones / Master Plan land use",
+             "z_range_m": [round(zmin[0], 1), round(zmax[0], 1)] if total else [0, 0], "z_source": terrain.m.get("source") if terrain.ok else None,
              "tiles": res["tiles"], "bytes": res["bytes"] + nb}
     sb = write_json(out / "bld/stats.json", stats)
-    log(f"buildings: total {total} (outside SG planning areas {n_outside}) named {n_named} height-tag {n_htag} est {n_est} hdb_joined {len(hdb_for)} tiles {res['tiles']} bytes {res['bytes']+nb+sb}")
+    log(f"buildings: total {total} (outside SG planning areas {n_outside}) named {n_named} height-tag {n_htag} est {n_est} hdb_joined {len(hdb_for)} "
+        f"z {stats['z_range_m']} tiles {res['tiles']} bytes {res['bytes']+nb+sb}")
     return {"total": total, "singapore": sg_total, "outside_sg": n_outside, "named": n_named, "with_height_tag": n_htag, "estimated": n_est, "hdb_joined": len(hdb_for),
-            "hdb_only_footprints": len(uncovered), "tiles": res["tiles"], "bytes": res["bytes"] + nb + sb}
+            "hdb_only_footprints": len(uncovered), "grid_edge_dropped": n_edge, "z_range_m": stats["z_range_m"], "tiles": res["tiles"], "bytes": res["bytes"] + nb + sb}
 
 
 # ---------------------------------------------------------------- §3.2 roads
@@ -575,9 +688,11 @@ def clip_geom(g: dict):
     """GeoJSON geometry → GeoJSON clipped to the grid box (None if nothing left)."""
     bb = geom_bbox(g)
     if inside(bb):
+        track_extent(bb)
         return g
     if bb[2] < BOX_B[0] or bb[0] > BOX_B[2] or bb[3] < BOX_B[1] or bb[1] > BOX_B[3]:
         return None
+    track_extent((max(bb[0], BOX_B[0]), max(bb[1], BOX_B[1]), min(bb[2], BOX_B[2]), min(bb[3], BOX_B[3])))
     try:
         s = shape(g)
         if not s.is_valid:
@@ -624,6 +739,8 @@ def build_roads(raw: Path, out: Path, osm_date: str) -> dict:
     tunnels, ped_ug = [], []
     dropped = 0
     n_tiles_feats = 0
+    outside_sg = 0
+    dropped_graph_nodes: set[int] = set()   # node ids of drivable ways entirely outside Singapore (JB / Batam)
     for r in ndjson(raw, "roads"):
         t = r["t"]; hw = t.get("highway")
         coords = r["g"]["coordinates"]
@@ -634,6 +751,11 @@ def build_roads(raw: Path, out: Path, osm_date: str) -> dict:
         nodes = r["nodes"]
         c = CLASS_MAP.get(hw, hw)
         wid = int(r["id"][1:])
+        if SG is not None and not SG.any_inside(coords):
+            outside_sg += 1
+            if c in GRAPH_CLASSES:
+                dropped_graph_nodes.update(nodes)
+            continue
         nm = t.get("name") or t.get("name:en")
         if hw == "construction":
             construction.append({"type": "Feature", "geometry": r["g"], "properties": {"id": r["id"], "name": nm, "construction": t.get("construction"),
@@ -695,7 +817,7 @@ def build_roads(raw: Path, out: Path, osm_date: str) -> dict:
                                "properties": {"id": r["id"], "name": nm, "kind": kind, "highway": hw, "level": t.get("level"), "layer": ly,
                                               "depth_m": depth, "length_m": round(line_len(coords), 1), "source": "OpenStreetMap"}})
     res = ts.write()
-    log(f"roads: {n_tiles_feats} ways tiled ({dropped} outside grid), {len(construction)} under construction")
+    log(f"roads: {n_tiles_feats} ways tiled ({dropped} outside grid, {outside_sg} outside Singapore+1 km dropped), {len(construction)} under construction")
     write_json(out / "roads/construction.json", {"type": "FeatureCollection", "features": construction, "source": "OpenStreetMap"})
 
     # ---- graph: dense nodes, simplify pure shape nodes (deviation ≤ 1 m), per-segment edges
@@ -744,18 +866,67 @@ def build_roads(raw: Path, out: Path, osm_date: str) -> dict:
             if a == b:
                 continue
             edges.append([a, b, ci, ow, round(haversine(*coords[i], *coords[j]), 1), lanes, ms, wid])
+    # ---- connectivity: weak components (union-find); drop islands < MIN_COMP nodes, re-index densely, rank components by size
+    MIN_COMP = 20
+    n0 = len(nodes_flat) // 2
+    parent = list(range(n0))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]; a = parent[a]
+        return a
+    for a, b, *_ in edges:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+    roots = [find(i) for i in range(n0)]
+    size = Counter(roots)
+    n_comp_before = len(size)
+    largest_before = max(size.values()) / n0 if n0 else 0
+    keep_roots = {r for r, k in size.items() if k >= MIN_COMP}
+    rank = {r: i for i, (r, _) in enumerate(sorted(((r, k) for r, k in size.items() if r in keep_roots), key=lambda x: -x[1]))}
+    remap = {}
+    new_nodes: list[float] = []
+    comp_of: list[int] = []
+    for i in range(n0):
+        r = roots[i]
+        if r in keep_roots:
+            remap[i] = len(new_nodes) // 2
+            new_nodes.append(nodes_flat[2 * i]); new_nodes.append(nodes_flat[2 * i + 1])
+            comp_of.append(rank[r])
+    new_edges = [[remap[a], remap[b], *rest] for a, b, *rest in edges if a in remap and b in remap]
+    dropped_nodes = n0 - len(remap)
+    comp_sizes = sorted(size[r] for r in keep_roots)[::-1]
+    nodes_flat, edges = new_nodes, new_edges
+    nid_map = {nid: remap[k] for nid, k in nid_map.items() if k in remap}
+    n_nodes = len(nodes_flat) // 2
+    jb_removed = len(dropped_graph_nodes - set(nid_map.keys()))
+    still_outside = 0
+    if SG is not None:
+        for k in range(n_nodes):
+            if not SG.inside(nodes_flat[2 * k], nodes_flat[2 * k + 1]):
+                still_outside += 1
     signals_idx = sorted(nid_map[s] for s in signal_ids if s in nid_map)
-    graph = {"v": 1, "src": f"OpenStreetMap {osm_date}", "classes": GRAPH_CLASSES, "n_nodes": len(nodes_flat) // 2, "n_edges": len(edges),
+    graph = {"v": 1, "src": f"OpenStreetMap {osm_date}", "classes": GRAPH_CLASSES, "n_nodes": n_nodes, "n_edges": len(edges),
              "default_speed": {"motorway": 90, "trunk": 70, "primary": 60, "secondary": 50, "tertiary": 50, "residential": 40, "service": 20},
+             "clip": "Singapore = URA planning areas + 1 km buffer; ways entirely outside dropped; components < %d nodes dropped" % MIN_COMP,
+             "n_components": len(comp_sizes), "largest_component_share": round(comp_sizes[0] / n_nodes, 4) if n_nodes else 0,
+             "component_sizes": comp_sizes[:200], "component": comp_of,
              "nodes": nodes_flat, "edges": edges, "signals": signals_idx, "names": names}
     gb = write_json(out / "roads/graph.json", graph)
-    log(f"roads: graph nodes {len(nodes_flat)//2} edges {len(edges)} (shape nodes removed {removed}) signals {len(signals_idx)} bytes {gb}")
+    log(f"roads: graph nodes {n_nodes} edges {len(edges)} (shape nodes removed {removed}; JB/Batam nodes removed {jb_removed}; "
+        f"tiny-component nodes dropped {dropped_nodes} from {n_comp_before - len(comp_sizes)} components; before: {n_comp_before} components, largest {largest_before:.1%}; "
+        f"after: {len(comp_sizes)} components, largest {graph['largest_component_share']:.1%}; {still_outside} nodes still outside SG+1 km on border-crossing ways) "
+        f"signals {len(signals_idx)} bytes {gb}")
 
     # ---- signals / crossings / exits / bus stops
     sig, cro, exits, stops = [], [], [], []
     for r in ndjson(raw, "road_nodes"):
         x, y = r["g"]["coordinates"]
         if not (BOX_B[0] <= x <= BOX_B[2] and BOX_B[1] <= y <= BOX_B[3]):
+            continue
+        if SG is not None and not SG.inside(x, y):
+            SG.n_dropped["road_nodes"] += 1
             continue
         t = r["t"]; hw = t.get("highway")
         if hw == "traffic_signals":
@@ -813,7 +984,10 @@ def build_roads(raw: Path, out: Path, osm_date: str) -> dict:
     b7 = write_json(out / "underground/pedestrian.json", {"type": "FeatureCollection", "features": ped_ug,
                                                          "note": "OSM footways with tunnel/building_passage, negative level, or underground location; depth_m default -6"})
     log(f"underground: road tunnels {len(tun_feats)} (from {len(tunnels)} ways), pedestrian links {len(ped_ug)}")
-    return {"ways": n_tiles_feats, "tiles": res["tiles"], "bytes_tiles": res["bytes"], "graph_nodes": len(nodes_flat) // 2, "graph_edges": len(edges),
+    return {"ways": n_tiles_feats, "ways_outside_sg_dropped": outside_sg, "tiles": res["tiles"], "bytes_tiles": res["bytes"], "graph_nodes": n_nodes, "graph_edges": len(edges),
+            "graph_components": len(comp_sizes), "graph_largest_component_share": graph["largest_component_share"], "graph_jb_batam_nodes_removed": jb_removed,
+            "graph_tiny_component_nodes_dropped": dropped_nodes, "graph_components_before_drop": n_comp_before, "graph_largest_share_before_drop": round(largest_before, 4),
+            "graph_nodes_outside_sg_after": still_outside,
             "graph_bytes": gb, "signals": len(sig), "crossings": len(cro), "exits": len(exits), "bus_stops": len(stops), "junctions": len(junctions),
             "construction_ways": len(construction), "road_tunnels": len(tun_feats), "road_tunnel_ways": len(tunnels), "pedestrian_ug": len(ped_ug),
             "bytes": res["bytes"] + gb + b1 + b2 + b3 + b4 + b5 + b6 + b7}
@@ -859,7 +1033,7 @@ def build_rail(raw: Path, out: Path, osm_date: str) -> dict:
                  "covered_by_official": covered, "near_official_line": near_line, "source": "OpenStreetMap"}
         feat = {"type": "Feature", "geometry": g, "properties": props}
         all_feats.append(feat)
-        if not covered:
+        if not covered and (SG is None or SG.touches(g, "rail_other")):
             nm = (props["name"] or "").lower()
             system = f"depot / yard tracks ({near_line})" if t.get("service") in ("yard", "siding", "spur", "crossover") and near_line else \
                 "Sentosa Express" if "sentosa" in nm or (t.get("railway") == "monorail" and "sentosa" in (t.get("operator") or "").lower()) else \
@@ -884,11 +1058,11 @@ def build_rail(raw: Path, out: Path, osm_date: str) -> dict:
                  "name_zh": t.get("name:zh"), "name_ms": t.get("name:ms"), "name_ta": t.get("name:ta"), "polygon_id": r.get("poly"), "source": "OpenStreetMap"}
         geom = r.get("polygon") or g
         node_feats.append({"type": "Feature", "geometry": geom, "properties": props})
-        if otree is not None and len(otree.query(Point(x, y), predicate="dwithin", distance=150 / 111320.0)):
+        if otree is not None and len(otree.query(Point(x, y), predicate="dwithin", distance=150 / 111320.0)) and (SG is None or SG.inside(x, y)):
             if t.get("railway") in ("station", "stop", "halt", "subway_entrance", "platform") or t.get("public_transport") == "station":
                 other_pts.append({"type": "Feature", "geometry": g, "properties": props})
     b1 = write_json(out / "rail/other.json", {"type": "FeatureCollection", "features": other + other_pts,
-                                              "note": "OSM railways not matched (≥70 % of vertices within 60 m) to the official MP2025 MRT/LRT geometry: Sentosa Express, Changi Skytrain, "
+                                              "note": "OSM railways not matched (≥50 % of vertices within 60 m) to the official MP2025 MRT/LRT geometry: Sentosa Express, Changi Skytrain, "
                                                       "lines under construction (CRL/JRL…), the former KTM corridor; station/entrance points within 150 m of them. depth_m default -20 for tunnels."})
     b2 = write_json(out / "rail/osm_rail.json", {"type": "FeatureCollection", "features": all_feats + node_feats,
                                                  "note": "every OSM railway way (with covered_by_official flag, tunnel/layer depth hints) + every station/stop/entrance node "
@@ -916,6 +1090,8 @@ def build_utilities(raw: Path, out: Path) -> dict:
     log("utilities")
     power = []
     for r in ndjson(raw, "power"):
+        if SG is not None and not SG.touches(r["g"], "power"):
+            continue
         g = clip_geom(r["g"])
         if g is None:
             continue
@@ -933,6 +1109,8 @@ def build_utilities(raw: Path, out: Path) -> dict:
     PLANT_RX = (("newater", "newater_plant"), ("desalination", "desalination_plant"), ("water reclamation", "water_reclamation_plant"),
                 ("waterworks", "waterworks"), ("water works", "waterworks"))
     for r in ndjson(raw, "water"):
+        if SG is not None and not SG.touches(r["g"], "water"):
+            continue
         g = clip_geom(r["g"])
         if g is None:
             continue
@@ -972,6 +1150,8 @@ def build_utilities(raw: Path, out: Path) -> dict:
 
     pipes = []
     for r in ndjson(raw, "pipelines"):
+        if SG is not None and not SG.touches(r["g"], "pipelines"):
+            continue
         g = clip_geom(r["g"])
         if g is None:
             continue
@@ -998,6 +1178,10 @@ def build_nature(raw: Path, out: Path) -> dict:
         x, y = r["g"]["coordinates"]
         if not (BOX_B[0] <= x <= BOX_B[2] and BOX_B[1] <= y <= BOX_B[3]):
             continue
+        if SG is not None and not SG.inside(x, y):
+            SG.n_dropped["trees"] += 1
+            continue
+        track_extent((x, y, x, y))
         t = r["t"]
         sp = t.get("species") or t.get("species:en") or t.get("genus") or t.get("taxon") or ""
         tile = tile_of(x, y)
@@ -1009,8 +1193,6 @@ def build_nature(raw: Path, out: Path) -> dict:
         n += 1
     folder = out / "nature/trees"
     folder.mkdir(parents=True, exist_ok=True)
-    for p in folder.glob("*_*.json"):
-        p.unlink()
     index, total = {}, 0
     for (tx, ty), d in sorted(per_tile.items()):
         species = [None] * len(d["species"])
@@ -1020,8 +1202,11 @@ def build_nature(raw: Path, out: Path) -> dict:
         index[f"{tx}_{ty}"] = {"n": len(d["t"]), "bytes": b}; total += b
     total += write_json(folder / "index.json", {"v": 1, "cell": CELL, "o": [LON0, LAT0], "coverage": "osm", "n": n, "tiles": index,
                                                 "note": "OSM natural=tree only (≈5.5k); NParks trees (lane E2) replace this when present"})
+    remove_stale_tiles(folder, index)
     woods = []
     for r in ndjson(raw, "woods"):
+        if SG is not None and not SG.touches(r["g"], "woods"):
+            continue
         g = clip_geom(r["g"])
         if g is None:
             continue
@@ -1127,7 +1312,10 @@ def build_ports(raw: Path, out: Path) -> dict:
     # coastline as its own small layer (sea/land for the viewer)
     cl = [{"type": "Feature", "geometry": clip_geom(r["g"]), "properties": {"id": r["id"], "source": "OpenStreetMap"}} for r in ndjson(raw, "coastline")]
     cl = [f for f in cl if f["geometry"]]
-    cb = write_json(out / "coastline.json", {"type": "FeatureCollection", "features": cl})
+    cb = write_json(out / "nature/coastline.json", {"type": "FeatureCollection", "features": cl, "note": "OSM natural=coastline ways within the twin grid (moved from the data root 2026-12-24)"})
+    old = out / "coastline.json"
+    if old.exists():
+        old.unlink()
     log(f"ports: {len(feats)} {dict(kinds.most_common(12))}; coastline ways {len(cl)}")
     return {"features": len(feats), "kinds": dict(kinds), "coastline_ways": len(cl), "bytes": b + cb}
 
@@ -1152,7 +1340,7 @@ def build_pois(raw: Path, out: Path, bld_index=None) -> dict:
                 pass
         bld_index = (STRtree(np.array(geoms, dtype=object)), ids)
     tree, ids = bld_index
-    pa = load_fc(GEO / "planning_areas.geojson"); pa_tree = STRtree(shapes_of(pa))
+    pa_tree = None if SG is not None else STRtree(shapes_of(load_fc(GEO / "planning_areas.geojson")))
     rows, pts = [], []
     n_outside = 0
     for r in ndjson(raw, "pois"):
@@ -1167,9 +1355,10 @@ def build_pois(raw: Path, out: Path, bld_index=None) -> dict:
             continue
         if not nm and cat not in ALWAYS_KEEP:
             continue
-        if not len(pa_tree.query(Point(x, y), predicate="within")):
+        if (SG is not None and not SG.inside(x, y)) or (pa_tree is not None and not len(pa_tree.query(Point(x, y), predicate="within"))):
             n_outside += 1  # Johor Bahru / Batam parts of the extract
             continue
+        track_extent((x, y, x, y))
         props = {k: v for k, v in t.items() if k in ("operator", "wikidata", "wikipedia", "religion", "denomination", "description", "start_date", "website",
                                                       "capacity", "brand", "isced:level", "school", "diplomatic", "country", "target", "heritage", "historic",
                                                       "inscription", "memorial", "artwork_type", "information", "museum", "stars", "rooms", "beds",
@@ -1319,7 +1508,7 @@ def folder_bytes(out: Path):
 
 OWN = ["bld", "roads", "rail/other.json", "rail/osm_rail.json", "underground/road_tunnels.json", "underground/pedestrian.json",
        "utilities/power.json", "utilities/water.json", "utilities/pipelines.json", "nature/trees", "nature/woods.json", "aero/aero.json",
-       "ports/ports.json", "osm_pois.json", "coastline.json"]
+       "ports/ports.json", "osm_pois.json", "nature/coastline.json"]
 
 
 def main():
@@ -1328,12 +1517,15 @@ def main():
     ap.add_argument("--out", default=str(REPO / "data/twin"))
     ap.add_argument("--only", default="", help="comma list of steps: bld,roads,rail,utilities,nature,aero,ports,pois")
     ap.add_argument("--no-validate", action="store_true")
+    ap.add_argument("--no-clip", action="store_true", help="skip the Singapore (planning areas + 1 km) clip")
     args = ap.parse_args()
     raw, out = Path(args.raw), Path(args.out)
     steps = set(args.only.split(",")) if args.only else {"bld", "roads", "rail", "utilities", "nature", "aero", "ports", "pois"}
     meta = json.loads((raw / "_meta.json").read_text()) if (raw / "_meta.json").exists() else {}
     osm_date = (meta.get("osm_timestamp") or meta.get("osm_file_mtime") or "unknown")[:10]
     terrain = Terrain(out / "terrain")
+    global SG
+    SG = None if args.no_clip else SGMask()
     counts = {}
     if "bld" in steps:
         counts["bld"] = build_buildings(raw, out, osm_date, terrain)
@@ -1354,10 +1546,20 @@ def main():
     report = None if args.no_validate else validate(out, OWN)
     manifest_path = out / "manifest.json"
     manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {"v": 1}
+    manifest.pop("extract_bbox", None)
     manifest.update({"built": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "osm_file": meta.get("osm_file"), "osm_date": osm_date,
-                     "osm_source": "BBBike Singapore extract (download.bbbike.org/osm/bbbike/Singapore/), © OpenStreetMap contributors, ODbL 1.0",
-                     "extract_bbox": meta.get("bbox_nodes"), "grid": {"o": [LON0, LAT0], "cell": CELL, "tx": [0, TX_MAX], "ty": [0, TY_MAX]},
-                     "terrain": terrain.ok})
+                     "osm_source": meta.get("osm_source_label") or "BBBike Singapore extract (download.bbbike.org/osm/bbbike/Singapore/), © OpenStreetMap contributors, ODbL 1.0",
+                     "osm_source_id": meta.get("osm_source", "bbbike"), "osm_source_url": meta.get("osm_source_url"),
+                     "etl_filter_bbox": meta.get("filter_bbox"), "etl_data_bbox": meta.get("bbox_data"),
+                     "extract_bbox": [round(v, 5) for v in EXTENT] if EXTENT[0] < EXTENT[2] else (manifest.get("extract_bbox")),
+                     "extract_bbox_note": "bbox of the features actually written to the tiles/files (clipped to the grid), not the PBF header",
+                     "grid": {"o": [LON0, LAT0], "cell": CELL, "tx": [0, TX_MAX], "ty": [0, TY_MAX]},
+                     "clip": None if SG is None else {"rule": "URA planning areas + 1 km buffer (features touching it kept whole; buildings outside planning areas keep x:1)",
+                                                      "dropped": {**((manifest.get("clip") or {}).get("dropped") or {}), **dict(SG.n_dropped)}},
+                     "singapore_bbox": None if SG is None else [round(v, 5) for v in SG.geom.bounds],
+                     "singapore_bbox_note": "URA planning areas + 1 km buffer (incl. Tekong, Ubin, Jurong Island, southern islands); extract_bbox also holds JB/Batam fringes inside the grid",
+                     "terrain": {"ok": terrain.ok, "source": terrain.m.get("source"), "attribution": terrain.m.get("attribution"),
+                                 "px_m": terrain.m.get("px_m"), "height_range_m": terrain.m.get("height_range_m")}})
     manifest.setdefault("counts", {}).update(counts)
     manifest["bytes"] = folder_bytes(out)
     if report:

@@ -70,8 +70,8 @@ button,select,input{font:inherit;color:inherit}
 .tw-ib.on{color:var(--text);background:color-mix(in srgb,var(--accent) 16%,var(--panel))}
 .tw-ib.mono{font-family:var(--mono);min-width:38px;text-align:center}
 
-/* left layer panel */
-.tw-layers{position:fixed;left:10px;top:54px;bottom:34px;width:272px;z-index:20;display:flex;flex-direction:column;
+/* left layer panel (bottom follows the attribution strip's height, --attrib-h, set by main.js) */
+.tw-layers{position:fixed;left:10px;top:54px;bottom:calc(var(--attrib-h,24px) + 10px);width:272px;z-index:20;display:flex;flex-direction:column;
   background:var(--glass);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:10px;overflow:hidden;transition:transform .2s}
 .tw-layers.hide{transform:translateX(-300px)}
 .tw-layers header{display:flex;align-items:center;justify-content:space-between;padding:8px 10px 6px;font-weight:600;font-size:12px;border-bottom:1px solid var(--line)}
@@ -87,7 +87,9 @@ button,select,input{font:inherit;color:inherit}
 .tw-mod .leg i{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:-1px;margin-right:4px;box-shadow:0 0 0 1px var(--line2)}
 .tw-mod .leg.line i{height:3px;border-radius:2px;vertical-align:2px}
 .tw-mod.off .prov,.tw-mod.off .leg{display:none}
-.tw-mod.pending .name{color:var(--dim)}
+.tw-mod.pending .name{color:var(--dim)}            /* initialising or failed */
+.tw-mod.deferred .name{color:var(--text)}          /* healthy, waits for zoom / its switch — never dimmed like a failure */
+.tw-mod .lodnote{font-size:10.5px;padding-left:21px;line-height:1.35;margin-top:1px;color:var(--accent,#f0a832);opacity:.8}   /* its own class: an OFF row keeps its note */
 .tw-badges{display:inline-flex;gap:3px}
 .tw-b{font-size:9px;font-weight:700;letter-spacing:.06em;padding:1px 5px;border-radius:4px;border:1px solid var(--line2);color:var(--muted);line-height:1.4;text-transform:uppercase}
 .tw-b.official{color:var(--green);border-color:color-mix(in srgb,var(--green) 50%,transparent)}
@@ -117,6 +119,7 @@ button,select,input{font:inherit;color:inherit}
 .tw-card .r:last-child{border-bottom:0}
 .tw-card .r span:first-child{color:var(--muted)}
 .tw-card .r span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.tw-card .r i.sw{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:-1px;margin-right:5px;box-shadow:0 0 0 1px var(--line2)}   /* class swatch (buildings card) */
 .tw-card .sec{padding:8px 12px 4px;border-top:1px solid var(--line)}
 .tw-card .sec h3{margin:0 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);font-weight:600;display:flex;justify-content:space-between;align-items:center}
 .tw-card .sec p{margin:4px 0;font-size:12px;line-height:1.5}
@@ -128,18 +131,20 @@ button,select,input{font:inherit;color:inherit}
 .tw-card .html p{margin:4px 0}
 .tw-card .src{padding:6px 12px 9px;font-size:10.5px;color:var(--dim);border-top:1px solid var(--line)}
 
-/* bottom attribution strip + status pill */
-.tw-attrib{position:fixed;left:0;right:0;bottom:0;height:24px;z-index:25;display:flex;align-items:center;gap:14px;padding:0 10px;font-size:10.5px;color:var(--muted);
-  background:var(--glass);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top:1px solid var(--line);white-space:nowrap;overflow:hidden}
+/* bottom attribution strip + status pill. The strip WRAPS: every source name (OneMap, OSM, data.gov.sg, NEA, adsb.fi, LTA, Wikipedia,
+   CesiumJS, terrain) must be on screen, not clipped after the first 1,400 px (CONTRACT §5). main.js publishes its height as --attrib-h. */
+.tw-attrib{position:fixed;left:0;right:0;bottom:0;min-height:24px;z-index:25;display:flex;flex-wrap:wrap;align-items:center;gap:2px 14px;padding:3px 10px;font-size:10.5px;line-height:1.3;color:var(--muted);
+  background:var(--glass);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top:1px solid var(--line)}
 .tw-attrib span{opacity:.9}
+.tw-attrib span.long{opacity:.75}                  /* the licence sentences (data.gov.sg, USGS terrain) sit after the source names */
 .tw-attrib .cesium-credit-textContainer,.tw-attrib .cesium-credit-expand-link{display:none}
 .tw-attrib .cesium-credit-logoContainer{display:none}
-.tw-status{position:fixed;right:10px;bottom:32px;z-index:26;display:flex;gap:10px;align-items:center;padding:4px 10px;border-radius:999px;
+.tw-status{position:fixed;right:10px;bottom:calc(var(--attrib-h,24px) + 8px);z-index:26;display:flex;gap:10px;align-items:center;padding:4px 10px;border-radius:999px;
   background:var(--glass);border:1px solid var(--line);font-family:var(--mono);font-size:10.5px;color:var(--muted);white-space:nowrap}
 .tw-status b{color:var(--text);font-weight:600}
 .tw-status .ok{color:var(--green)} .tw-status .stale{color:var(--amber)} .tw-status .bad{color:var(--red)}
 .tw-depth{color:var(--cyan)}
-.tw-help-hint{position:fixed;left:50%;bottom:32px;transform:translateX(-50%);z-index:24;font-size:11px;color:var(--muted);background:var(--glass);border:1px solid var(--line);border-radius:999px;padding:3px 10px;pointer-events:none;opacity:0;transition:opacity .3s}
+.tw-help-hint{position:fixed;left:50%;bottom:calc(var(--attrib-h,24px) + 8px);transform:translateX(-50%);z-index:24;font-size:11px;color:var(--muted);background:var(--glass);border:1px solid var(--line);border-radius:999px;padding:3px 10px;pointer-events:none;opacity:0;transition:opacity .3s}
 .tw-help-hint.show{opacity:1}
 
 /* tooltip, toast, help */
@@ -165,3 +170,64 @@ button,select,input{font:inherit;color:inherit}
 @media(max-width:1360px){.tw-brand small{display:none}.tw-back{display:none}}
 @media(max-width:1100px){.tw-time small{display:none}.tw-modes button{padding:4px 6px}}
 @media(max-width:900px){.tw-layers{width:230px}.tw-card{width:min(360px,calc(100vw - 20px))}.tw-search{min-width:90px}}
+
+/* ---- V1b additions: error badge, declared controls / extras, quality selector, coverage board ---- */
+.tw-b.err{color:var(--red);border-color:color-mix(in srgb,var(--red) 60%,transparent)}
+.tw-mod .ctl{padding:3px 0 0 21px;display:flex;flex-direction:column;gap:3px}
+.tw-mod .ctl label.row{font-size:11.5px;color:var(--muted)}
+.tw-mod .ctl .name{flex:1}
+.tw-mod .ctl .ctlbtn{align-self:flex-start;border:1px solid var(--line2);font-size:11px;padding:2px 8px}
+.tw-mod .extra{padding-left:21px}
+.tw-mod.off .ctl,.tw-mod.off .extra{display:none}
+.tw-sel.sm{height:20px;font-size:11px;padding:0 4px;max-width:120px}
+.tw-q{flex:0 0 auto;max-width:136px;min-width:96px}
+.tw-covbtn{border:1px solid var(--line);background:var(--panel);white-space:nowrap;font-size:11.5px;padding:4px 9px}
+.tw-covbtn:hover{border-color:var(--accent)}
+.tw-ib.sm{font-size:11px;padding:2px 7px;border:1px solid var(--line2)}
+@media(max-width:1280px){.tw-covbtn{font-size:0;padding:4px 7px}.tw-covbtn::before{content:"ⓘ";font-size:13px}}
+@media(max-width:1180px){.tw-q{min-width:70px;max-width:92px}}
+
+.tw-cov{position:fixed;inset:0;z-index:58;background:rgba(0,0,0,.5);display:none;align-items:flex-start;justify-content:center;padding:48px 16px 24px;overflow:auto}
+.tw-cov.open{display:flex}
+.tw-cov .box{position:relative;background:var(--panel);border:1px solid var(--line2);border-radius:12px;padding:16px 20px 18px;width:min(1180px,96vw);max-height:calc(100vh - 72px);overflow:auto;box-shadow:var(--shadow)}
+.tw-cov .close{position:absolute;right:8px;top:8px}
+.tw-cov h2{margin:0 0 6px;font-size:16px;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.tw-cov h2 small{font-weight:500;font-size:11.5px;color:var(--muted)}
+.tw-cov h3{margin:14px 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);display:flex;gap:10px;align-items:baseline}
+.tw-cov h3 small{text-transform:none;letter-spacing:0;font-weight:500;color:var(--dim)}
+.tw-cov .lead{margin:0 0 4px;font-size:12px;line-height:1.55;color:var(--muted)}
+.tw-cov code{font-family:var(--mono);font-size:11px;background:var(--panel2);padding:0 4px;border-radius:3px}
+.tw-cov .cols{display:grid;grid-template-columns:1fr;gap:0 24px}
+.tw-cov .cols.two{grid-template-columns:3fr 2fr}
+@media(max-width:900px){.tw-cov .cols.two{grid-template-columns:1fr}}
+.tw-cov table.cov{width:100%;border-collapse:collapse;font-size:12px}
+.tw-cov table.cov th{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);font-weight:600;text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}
+.tw-cov table.cov tr.g th{padding:10px 6px 3px;color:var(--text);letter-spacing:.08em;border-bottom:1px solid var(--line2)}
+.tw-cov table.cov td{padding:5px 6px;border-bottom:1px solid color-mix(in srgb,var(--line) 70%,transparent);vertical-align:top}
+.tw-cov table.cov td.n{width:30%;min-width:200px}
+.tw-cov table.cov td.n .tw-badges{margin-left:6px;vertical-align:1px}
+.tw-cov table.cov td.n .prov{font-size:10.5px;color:var(--dim);line-height:1.35;margin-top:2px}
+.tw-cov table.cov td.s{width:34%}
+.tw-cov table.cov td.d{width:24%;font-size:11px;color:var(--muted);line-height:1.4}
+.tw-cov table.cov td.e{white-space:nowrap}
+.tw-cov .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--line2);vertical-align:0;margin-right:4px}
+.tw-cov .dot.on{background:var(--green)}
+.tw-cov .chip{display:inline-block;font-size:10.5px;color:var(--muted);background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:1px 6px;margin:1px 3px 1px 0;white-space:nowrap}
+.tw-cov .chip b{color:var(--text);font-variant-numeric:tabular-nums;font-weight:600}
+.tw-cov .chip.bad{color:var(--red)}
+.tw-cov .chips{margin-top:4px}
+.tw-cov .dim{color:var(--dim)} .tw-cov .small{font-size:11px}
+.tw-cov ul.notyet{margin:0;padding:0 0 0 18px;font-size:12px;line-height:1.6;columns:2;column-gap:28px}
+@media(max-width:900px){.tw-cov ul.notyet{columns:1}}
+.tw-cov ul.notyet li{break-inside:avoid;margin-bottom:2px}
+.tw-cov table.kv{width:100%;border-collapse:collapse;font-size:12px}
+.tw-cov table.kv th{text-align:left;color:var(--muted);font-weight:600;width:120px;padding:5px 8px 5px 0;vertical-align:top;border-bottom:1px solid var(--line)}
+.tw-cov table.kv td{padding:5px 0;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.45}
+.tw-cov table.kv.phases th{width:28px}
+.tw-cov table.kv.phases td:last-child{white-space:nowrap;padding-left:8px}
+.tw-cov table.sub{width:100%;border-collapse:collapse;font-size:11px;margin-top:4px}
+.tw-cov table.sub th{font-weight:600;color:var(--dim);text-align:left;padding:2px 6px 2px 0;border-bottom:1px solid var(--line)}
+.tw-cov table.sub td{padding:2px 6px 2px 0;border-bottom:1px solid color-mix(in srgb,var(--line) 60%,transparent)}
+.tw-cov table.sub td.num{text-align:right;font-variant-numeric:tabular-nums}
+.tw-cov details summary{cursor:pointer;color:var(--blue);font-size:11px}
+.tw-cov .tw-b{vertical-align:1px}
