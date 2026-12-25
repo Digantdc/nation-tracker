@@ -8,9 +8,17 @@
    every frame: 120 ms/frame and 193 extra draw commands for 29k ways at the street band.) Hover, selection and density colours
    are per-instance attribute writes (getGeometryInstanceAttributes, matched by the id object's identity). Geometry is built in
    Cesium's web workers (asynchronous: true): a primitive is only written to once `ready`, and one whose tile is dropped before
-   then is parked hidden and destroyed when it becomes ready (or after ZOMBIE_MS). */
-import cfg from "./config.js?v=3";
-import { esc, distM, title } from "./util.js?v=3";
+   then is parked hidden and destroyed when it becomes ready (or after ZOMBIE_MS).
+   Coverage + memory (review fixes P1 + P2, 2026-12-24): the three tiers are capped separately — tier 0 (expressway … secondary)
+   for every cell of cam.tiles, tier 1 (tertiary · residential) for the nearest 12, tier 2 (service · foot · cycle: three quarters
+   of all ways) for the nearest 5 — and the camera's own cell with its 8 neighbours is in every shown tier, so the roads under
+   the viewer are drawn whatever the ground pick at screen centre says (cam.tiles is the ring around THAT pick, which sits 2–3
+   cells ahead of a standing viewer). Tiles are fetched directly (T.data.json's memo would keep every visited tile's parsed JSON
+   for the session) and RELEASED when out of range, not hidden: at most SPARE_TILES idle tiles and SPARE_TIERS[tier] idle tier
+   primitives stay (hidden) for a quick return, and setVisible(false) — the user toggle or the cfg.lod gate above 2.5 km — hides
+   at once and drops everything after RELEASE_GRACE_MS. */
+import cfg from "./config.js?v=4";
+import { esc, distM, title } from "./util.js?v=4";
 
 const C = window.Cesium;
 const DEFAULT_SPEED = { motorway: 90, motorway_link: 60, trunk: 70, trunk_link: 50, primary: 60, secondary: 50, tertiary: 50, residential: 40, service: 20, living_street: 30, unclassified: 50, busway: 50 };
@@ -22,21 +30,31 @@ const STYLE = {   // [hex, alpha, width px]
   service: ["#6f7a86", 0.45, 1], busway: ["#5fb37a", 0.9, 2], pedestrian: ["#9ec5e8", 0.7, 1.5], footway: ["#9ec5e8", 0.75, 1.2], cycleway: ["#7fd0a8", 0.8, 1.2], path: ["#9ec5e8", 0.6, 1], steps: ["#9ec5e8", 0.6, 1.5],
 };
 const TIER_MAX_H = [Infinity, 8000, 2500];        // tier shown while camera height < this
+/* Per band, per tier: how many of cam.tiles (grid cells around the ground pick, nearest first) draw the tier; the camera's own
+   cell and its CAM_RING neighbours are added to every shown tier. island = nothing (the cfg.lod gate hides Roads above 2.5 km). */
+const TIER_CAP = { street: [Infinity, 12, 5], district: [25, 12, 0], island: [0, 0, 0] };
+const CAM_RING = 1;                               // cells around the camera's own cell always drawn (1 → the 3×3 block under the viewer)
+const SPARE_TILES = 8;                            // loaded tiles no tier wants that stay (hidden) for a quick return; the rest are released
+const SPARE_TIERS = [8, 6, 4];                    // idle tier primitives kept per tier (tier 2 is the heavy one: up to 3.5k ways a tile)
+const RELEASE_GRACE_MS = 2500;                    // setVisible(false) hides at once and releases after this (no thrash at the 2.5 km gate)
+const FETCH_RETRIES = 3;                          // network failures (the local server resets sockets under load); HTTP errors are not retried
 const LABEL_R = 600, LABEL_MAX = 40, LABEL_MAX_H = 1500;
 const DENSITY = [["#4b5563", 0.55], ["#3fae6a", 0.95], ["#f2c531", 1], ["#ef3340", 1]];  // per-km buckets: 0 · <3 · <8 · ≥8 vehicles/km
 const HOVER_HEX = "#ffd166", SELECT_HEX = "#ef3340";   // same highlight colours as buildings.js
-const TILE_CAP = { street: 9, district: 25, island: 0 };   // nearest grid cells drawn per band (cam.tiles is sorted nearest first)
 const ZOMBIE_MS = 20000;   // a parked primitive whose workers never report back is destroyed after this long anyway
 
 let T, scene, root, labels, visible = false, lastCam = null, tunnelDepth = new Map(), densityOn = false;
-const tiles = new Map();       // key → { doc, prims: [Primitive|null ×3], built: [bool×3], ways: Map(id → way), order: [[way]×3] (instance order per tier) }
-                               // way = { r, id (the GeometryInstance id object — getGeometryInstanceAttributes matches by identity), tier, lenKm, lk, mid, base, cur }
-const loading = new Set(); let queue = [], inflight = 0, tierShown = 0, wanted = new Set();   // wanted = the capped tile list of the last camera
+const tiles = new Map();       // key → tile { key, tx, ty, o, rows: [[r]×3] | null (this tile's ways per tier — first vertex inside the cell; null = empty / failed),
+                               //   prims: [Primitive|null ×3], built: [bool×3], ways: Map(id → way), order: [[way]×3] (instance order per tier) }
+                               // way = { r, id (the GeometryInstance id object — getGeometryInstanceAttributes matches by identity), tier, lenKm, lk, mid, base, cur, attr }
+const loading = new Map();     // key → AbortController (fetch in flight) | null (queued)
+let queue = [], inflight = 0, tierShown = 0;
+let wanted = new Set(), wantTier = [new Set(), new Set(), new Set()];   // tiles any tier wants / per tier, from the last camera
 let loadNow = {}, labelPool = [], drawn = 0, tunnels = 0, bridges = 0, live = 0;
 const pending = new Map();     // Primitive → { key, tier }: built, geometry still in Cesium's workers (not `ready`)
 const zombies = [];            // [{ p, t0 }]: primitives of dropped tiles that were not ready yet — hidden, destroyed once ready
-let hover = null, selected = null;   // { t, w }
-let densV = null, hovV = null, selV = null, densityTimer = null, labelTimer = null;
+let hover = null, selected = null, selectedKey = null;   // { t, w }; selectedKey = the selected way's id, re-applied when its tile is rebuilt
+let densV = null, hovV = null, selV = null, selC = null, densityTimer = null, labelTimer = null, releaseTimer = null, zombieTimer = null;
 const offs = [];               // TWIN event unsubscribers
 
 /* One Cesium Color + one Uint8Array attribute value per (hex, alpha), shared by every way of that style: `cur === v` says "already that colour". */
@@ -52,59 +70,84 @@ function heightOf(r) {
 }
 
 let tileIndex = null;          // keys of roads/index.json: tiles that exist on the server (sea cells are not fetched)
+const exists = key => !tileIndex || tileIndex.has(key);
+const inGrid = (tx, ty) => tx >= 0 && ty >= 0 && tx <= (cfg.grid?.txMax ?? 27) && ty <= (cfg.grid?.tyMax ?? 19);
 /* ---------- tiles ---------- */
-function ensureTile(key) {
-  if (tileIndex && !tileIndex.has(key)) return;
-  if (tiles.has(key) || loading.has(key)) return; loading.add(key); queue.push(key); pump();
-}
-const blankTile = doc => ({ doc, prims: [null, null, null], built: [false, false, false], ways: new Map(), order: [[], [], []] });
-function pump() {
-  while (inflight < (cfg.maxConcurrentFetch || 4) && queue.length) {
-    const key = queue.shift(); if (!wanted.has(key)) { loading.delete(key); continue; }
-    inflight++;
-    T.data.json(`${cfg.paths.roads}/${key}.json`).then(doc => { if (!wanted.has(key)) return; tiles.set(key, blankTile(doc)); buildTiers(key); })   // camera moved on while in flight → not built (T.data.json memoises the fetch)
-      .catch(e => { if (!/404/.test(e.message)) console.warn("[twin] roads tile", key, e.message); if (!wanted.has(key)) return; const t = blankTile(null); t.built = [true, true, true]; tiles.set(key, t); })
-      .finally(() => { inflight--; loading.delete(key); pump(); });
+/* Direct fetch, no memo (see the header). 404 → null; network failures retried with backoff; an aborted fetch rejects with AbortError. */
+async function fetchTile(key, ctl) {
+  const url = T.data.url(`${cfg.paths.roads}/${key}.json`);
+  for (let a = 0; ; a++) {
+    try { const r = await fetch(url, { signal: ctl.signal }); if (r.status === 404) return null; if (!r.ok) { const e = new Error(`${r.status} ${key}`); e.status = r.status; throw e; } return await r.json(); }
+    catch (e) { if (e.name === "AbortError" || e.status || a >= FETCH_RETRIES) throw e; await new Promise(res => setTimeout(res, 300 * (a + 1) + Math.random() * 300)); }
   }
 }
-function buildTiers(key) {
-  const t = tiles.get(key); if (!t?.doc) return;
-  for (let tier = 0; tier <= tierShown; tier++) if (!t.built[tier]) buildTier(key, t, tier);
+function ensureTile(key) {
+  if (!exists(key) || tiles.has(key) || loading.has(key)) return;
+  loading.set(key, null); queue.push(key); pump();
 }
-/* One Primitive per tile per tier: every way of the tier whose first vertex lies in this tile (features crossing tiles are written
-   into every tile they touch — the first-vertex rule draws each exactly once). Built only when the band needs the tier. */
-function buildTier(key, t, tier) {
-  t.built[tier] = true; const doc = t.doc, o = doc.o, [tx, ty] = key.split("_").map(Number), rect = T.geo.tileRect(tx, ty);
-  const inst = [], order = t.order[tier]; let n = 0;
-  for (const r of doc.r || []) {
-    if (!r.p || r.p.length < 4 || TIER(r.c) !== tier) continue;
+function pump() {
+  while (inflight < (cfg.maxConcurrentFetch || 4) && queue.length) {
+    const key = queue.shift();
+    if (!wanted.has(key)) { if (loading.get(key) === null) loading.delete(key); continue; }   // the camera moved on while it queued
+    if (loading.get(key) !== null) continue;                                                   // pruned by onCamera, or already in flight
+    const ctl = new AbortController(); loading.set(key, ctl); inflight++;
+    fetchTile(key, ctl)
+      .then(doc => { if (!root || loading.get(key) !== ctl || !wanted.has(key)) return; const t = makeTile(key, doc); tiles.set(key, t); buildTiers(t); })
+      .catch(e => { if (e.name === "AbortError" || !root) return; console.warn("[twin] roads tile", key, e.message); if (loading.get(key) === ctl && wanted.has(key)) tiles.set(key, makeTile(key, null)); })   // failed → an empty tile, so it is not retried at every camera event
+      .finally(() => { inflight--; if (loading.get(key) === ctl) loading.delete(key); pump(); });
+  }
+}
+/* Keep only the ways this tile DRAWS — those whose first vertex lies in the cell (features crossing tiles are written into every tile
+   they touch: the first-vertex rule draws each exactly once and sheds the duplicates) — split by tier, built on demand. */
+function makeTile(key, doc) {
+  const [tx, ty] = key.split("_").map(Number), t = { key, tx, ty, o: doc?.o, rows: null, prims: [null, null, null], built: [false, false, false], ways: new Map(), order: [[], [], []] };
+  if (!doc?.r?.length || !doc.o) return t;
+  const o = doc.o, rect = T.geo.tileRect(tx, ty), rows = [[], [], []]; let n = 0;
+  for (const r of doc.r) {
+    if (!r.p || r.p.length < 4) continue;
     const lon0 = o[0] + r.p[0] * 1e-6, lat0 = o[1] + r.p[1] * 1e-6;
-    if (!(lon0 >= rect[0] && lon0 < rect[2] && lat0 >= rect[1] && lat0 < rect[3])) continue;    // drawn by the tile holding the first vertex
+    if (lon0 >= rect[0] && lon0 < rect[2] && lat0 >= rect[1] && lat0 < rect[3]) { rows[TIER(r.c)].push(r); n++; }
+  }
+  if (n) t.rows = rows;
+  return t;
+}
+function buildTiers(t) { if (t?.rows) for (let tier = 0; tier < 3; tier++) if (wantTier[tier].has(t.key) && !t.built[tier]) buildTier(t, tier); }
+/* One Primitive per tile per tier, built only when a camera wants that tier of this tile. */
+function buildTier(t, tier) {
+  t.built[tier] = true; const key = t.key, o = t.o, inst = [], order = t.order[tier]; let n = 0;
+  for (const r of t.rows[tier]) {
     const h = heightOf(r), flat = T.geo.decode(o, r.p), hs = new Array(flat.length / 2 * 3); let lenM = 0;
     for (let i = 0, j = 0; i < flat.length; i += 2, j += 3) { hs[j] = flat[i]; hs[j + 1] = flat[i + 1]; hs[j + 2] = h; if (i) lenM += distM(flat[i - 2], flat[i - 1], flat[i], flat[i + 1]); }
     let positions; try { positions = C.Cartesian3.fromDegreesArrayHeights(hs); } catch { continue; }
-    const [hex, alpha, width] = styleOf(r.c), base = style(hex, r.tn ? alpha * 0.7 : alpha);   // tunnels: translucent and a little thinner
+    const [hex, alpha, width] = styleOf(r.c), base = style(hex, r.tn ? alpha * 0.7 : alpha), sel = r.i === selectedKey;   // tunnels: translucent and a little thinner
     const id = { module: "roads", key: r.i, tile: key, tier, tip: r.n ? `${r.n}${r.ref ? ` (${r.ref})` : ""}` : (r.ref || classLabel(r.c)) };
     inst.push(new C.GeometryInstance({ geometry: new C.PolylineGeometry({ positions, width: r.tn ? Math.max(1, width - 0.5) : width, arcType: C.ArcType.NONE, vertexFormat: C.PolylineColorAppearance.VERTEX_FORMAT }),
-      attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(base.c) }, id }));
-    const w = { r, id, tier, lenKm: lenM / 1000, lk: r.i.replace(/^w/, ""), mid: [flat[flat.length >> 1 & ~1], flat[(flat.length >> 1 & ~1) + 1]], base, cur: base.v };
+      attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(sel ? selC : base.c) }, id }));
+    const w = { r, id, tier, lenKm: lenM / 1000, lk: r.i.replace(/^w/, ""), mid: [flat[flat.length >> 1 & ~1], flat[(flat.length >> 1 & ~1) + 1]], base, cur: sel ? selV : base.v, attr: null };
+    if (sel) selected = { t, w };   // its tile was released and rebuilt while the card stayed open: still red
     t.ways.set(r.i, w); order.push(w); n++; if (r.tn) tunnels++; if (r.br) bridges++;
   }
   drawn += n;
   if (inst.length) {
-    const p = new C.Primitive({ geometryInstances: inst, appearance: new C.PolylineColorAppearance({ translucent: true }), asynchronous: true, allowPicking: true, releaseGeometryInstances: true, show: visible && tier <= tierShown });
+    const p = new C.Primitive({ geometryInstances: inst, appearance: new C.PolylineColorAppearance({ translucent: true }), asynchronous: true, allowPicking: true, releaseGeometryInstances: true, show: visible });
     root.add(p); t.prims[tier] = p; live++; pending.set(p, { key, tier });   // colours (density) are applied once the workers report `ready` — see settle()
   }
   if (lastCam && tier < 2) scheduleLabels();
 }
 function scheduleLabels() { if (labelTimer) return; labelTimer = setTimeout(() => { labelTimer = null; if (lastCam) updateLabels(lastCam); }, 250); }
 function retire(p) { live--; try { root.remove(p); } catch (e) { console.warn("[twin] roads primitive", e.message); } }
-function dropTile(key) {
-  const t = tiles.get(key); if (!t) return;
-  if (hover?.t === t) hover = null; if (selected?.t === t) selected = null;
-  for (const p of t.prims) if (p) { pending.delete(p); if (p.ready) retire(p); else { p.show = false; zombies.push({ p, t0: Date.now() }); } }
-  drawn -= t.ways.size; for (const w of t.ways.values()) { if (w.r.tn) tunnels--; if (w.r.br) bridges--; } tiles.delete(key);
+/* A primitive still in Cesium's workers is not destroyed outright: parked hidden, settle() destroys it once ready. */
+function park(p) { pending.delete(p); if (p.ready) retire(p); else { p.show = false; zombies.push({ p, t0: Date.now() }); armZombies(); } }
+function dropTier(t, tier) {
+  const p = t.prims[tier]; if (p) park(p); t.prims[tier] = null; t.built[tier] = false;
+  for (const w of t.order[tier]) { t.ways.delete(w.r.i); if (w.r.tn) tunnels--; if (w.r.br) bridges--; if (hover?.w === w) hover = null; if (selected?.w === w) selected = null; }   // selectedKey stays: re-applied on rebuild
+  drawn -= t.order[tier].length; t.order[tier] = [];
 }
+function dropTile(key) { const t = tiles.get(key); if (!t) return; for (let tier = 0; tier < 3; tier++) dropTier(t, tier); tiles.delete(key); }
+function releaseAll() { for (const key of [...tiles.keys()]) dropTile(key); hover = selected = null; }
+/* Parked primitives finish building even hidden (Cesium still updates them), so they must be destroyed even while the module is gated
+   out and main.js no longer calls tick(): a 1 s timer runs settle() until none are left. */
+function armZombies() { if (zombieTimer || !zombies.length) return; zombieTimer = setTimeout(() => { zombieTimer = null; if (!root) return; settle(); armZombies(); }, 1000); }
 /* Primitives that finished building: apply the pending colours; destroy the parked ones. Cheap when nothing is pending. */
 function settle() {
   if (pending.size) for (const [p, { key, tier }] of pending) {
@@ -116,16 +159,35 @@ function settle() {
 }
 function onCamera(cam) {
   lastCam = cam; settle();
-  const band = cam.band || (cam.height < 2500 ? "street" : cam.height < 12000 ? "district" : "island");
-  const wantList = cam.tiles.slice(0, TILE_CAP[band] ?? 25), want = new Set(wantList); wanted = want;
+  if (!visible) return;
+  const band = cam.band || (cam.height < 2500 ? "street" : cam.height < 12000 ? "district" : "island"), caps = TIER_CAP[band] || TIER_CAP.district;
   tierShown = cam.height < TIER_MAX_H[2] ? 2 : cam.height < TIER_MAX_H[1] ? 1 : 0;
-  for (const key of wantList) ensureTile(key);
-  for (const [key, t] of tiles) {
-    if (!want.has(key)) { const [tx, ty] = key.split("_").map(Number), [cx, cy] = cam.tile.split("_").map(Number); const far = Math.max(Math.abs(tx - cx), Math.abs(ty - cy)) > (band === "street" ? 2 : cam.radius + (cfg.unloadMargin || 2)); if (far) dropTile(key); else for (const p of t.prims) if (p) p.show = false; continue; }
-    if (t.doc) { for (let tier = 0; tier < 3; tier++) { if (tier <= tierShown && !t.built[tier]) buildTier(key, t, tier); const p = t.prims[tier]; if (p) p.show = visible && tier <= tierShown; } }
+  /* The camera's own cell and its neighbours (nearest first), then the ring around the ground pick (cam.tiles, nearest first). */
+  const [kx, ky] = T.geo.tileOf(cam.lon, cam.lat), [cx, cy] = cam.tile.split("_").map(Number), block = [];
+  for (let d = 0; d <= CAM_RING; d++) for (let dy = -d; dy <= d; dy++) for (let dx = -d; dx <= d; dx++) {
+    if (Math.max(Math.abs(dx), Math.abs(dy)) !== d || !inGrid(kx + dx, ky + dy)) continue; const k = `${kx + dx}_${ky + dy}`; if (exists(k)) block.push(k);
   }
-  if (tiles.size > (cfg.maxTilesLoaded || 100)) { const far = [...tiles.keys()].filter(k => !want.has(k)); for (const k of far.slice(0, tiles.size - cfg.maxTilesLoaded)) dropTile(k); }
+  const ring = (cam.tiles || []).filter(exists);
+  wantTier = caps.map((cap, tier) => { const s = new Set(); if (tier <= tierShown && cap > 0) { for (const k of block) s.add(k); for (const k of ring.slice(0, cap)) s.add(k); } return s; });
+  const want = new Set(); for (const s of wantTier) for (const k of s) want.add(k); wanted = want;
+  for (const [k, ctl] of loading) if (!want.has(k)) { ctl?.abort(); loading.delete(k); }   // fetches the camera moved away from
+  queue = queue.filter(k => want.has(k));
+  for (const k of block) ensureTile(k); for (const k of ring) if (want.has(k)) ensureTile(k);   // nearest first
+  for (const t of tiles.values()) for (let tier = 0; tier < 3; tier++) {
+    const on = wantTier[tier].has(t.key);
+    if (on && t.rows && !t.built[tier]) buildTier(t, tier);
+    const p = t.prims[tier]; if (p) p.show = on;
+  }
+  trimSpares(cx, cy);
   updateLabels(cam);
+}
+/* Release what the camera left behind, nearest survivors kept hidden: tiles no tier wants beyond SPARE_TILES, and per tier the built
+   primitives of tiles that tier no longer wants beyond SPARE_TIERS[tier]. Bounded: tiles ≤ |wanted| + SPARE_TILES (≤ 42 at street). */
+function trimSpares(cx, cy) {
+  const far = (a, b) => Math.max(Math.abs(a.tx - cx), Math.abs(a.ty - cy)) - Math.max(Math.abs(b.tx - cx), Math.abs(b.ty - cy));
+  const idle = [...tiles.values()].filter(t => !wanted.has(t.key)).sort(far);
+  for (const t of idle.slice(SPARE_TILES)) dropTile(t.key);
+  for (let tier = 0; tier < 3; tier++) { const spare = [...tiles.values()].filter(t => t.prims[tier] && !wantTier[tier].has(t.key)).sort(far); for (const t of spare.slice(SPARE_TIERS[tier])) dropTier(t, tier); }
 }
 
 /* ---------- labels ---------- */
@@ -133,10 +195,13 @@ function updateLabels(cam) {
   if (!labels) return;
   const on = visible && T.state.labels !== false && cam.height < LABEL_MAX_H;
   if (!on) { for (const l of labelPool) l.show = false; return; }
-  const seen = new Map();
-  for (const t of tiles.values()) for (const w of t.ways.values()) {
-    const r = w.r; if (!r.n || w.tier === 2) continue; const d = distM(cam.centre.lon, cam.centre.lat, w.mid[0], w.mid[1]); if (d > LABEL_R) continue;
-    const prev = seen.get(r.n); if (!prev || d < prev.d) seen.set(r.n, { d, w });
+  const seen = new Map(), [ccx, ccy] = T.geo.tileOf(cam.centre.lon, cam.centre.lat);
+  for (const t of tiles.values()) {
+    if (Math.max(Math.abs(t.tx - ccx), Math.abs(t.ty - ccy)) > 1) continue;   // LABEL_R (600 m) never reaches past the neighbouring cell (2.2 km)
+    for (let tier = 0; tier < 2; tier++) {
+      if (!t.prims[tier]?.show) continue;   // hidden (spare) tiers get no labels
+      for (const w of t.order[tier]) { const r = w.r; if (!r.n) continue; const d = distM(cam.centre.lon, cam.centre.lat, w.mid[0], w.mid[1]); if (d > LABEL_R) continue; const prev = seen.get(r.n); if (!prev || d < prev.d) seen.set(r.n, { d, w }); }
+    }
   }
   const list = [...seen.values()].sort((a, b) => a.d - b.d).slice(0, LABEL_MAX), pal = T.palette();
   for (let i = 0; i < Math.max(list.length, labelPool.length); i++) {
@@ -153,12 +218,14 @@ function wantVal(w) {
   if (densityOn && w.tier < 2) { const now = loadNow[w.lk] || 0; if (!now) return densV[0]; const perKm = now / Math.max(0.05, w.lenKm); return densV[perKm < 3 ? 1 : perKm < 8 ? 2 : 3]; }
   return w.base.v;
 }
+/* The attributes object is looked up once per way (Cesium scans its instance ids from the last hit, so the first pass in instance
+   order is sequential) and cached on the way: every later write is a direct batch-table set, no scan. */
 function paint(t, w, v) {
   if (w.cur === v) return true; const p = t.prims[w.tier]; if (!p || !p.ready) return false;   // not ready yet: settle() recolours the tier once it is
-  let a; try { if (p.isDestroyed()) return false; a = p.getGeometryInstanceAttributes(w.id); } catch { return false; } if (!a) return false;
+  let a = w.attr;
+  if (!a) { try { if (p.isDestroyed()) return false; a = p.getGeometryInstanceAttributes(w.id); } catch { return false; } if (!a) return false; w.attr = a; }
   a.color = v; w.cur = v; return true;
 }
-/* In instance order: Cesium's attribute lookup resumes from the last index, so a sequential pass is O(1) per way. */
 function recolourTier(t, tier) { for (const w of t.order[tier]) paint(t, w, wantVal(w)); }
 function recolourAll() { for (const t of tiles.values()) for (let tier = 0; tier < 2; tier++) if (t.prims[tier]?.ready) recolourTier(t, tier); }
 /* Density repaints are batched: at most one pass per 250 ms (the sim reports every 5 s; the toggle repaints at once). */
@@ -180,10 +247,10 @@ function setHover(picked) {
   hover = hit; paint(hit.t, hit.w, hovV);
 }
 function setSelected(id) {
-  const prev = selected; selected = null; if (prev) paint(prev.t, prev.w, wantVal(prev.w));
+  const prev = selected; selected = null; selectedKey = null; if (prev) paint(prev.t, prev.w, wantVal(prev.w));
   const hit = id && wayOf(id); if (!hit) return;
   if (hover?.w === hit.w) hover = null;
-  selected = hit; paint(hit.t, hit.w, selV);
+  selected = hit; selectedKey = hit.w.r.i; paint(hit.t, hit.w, selV);
 }
 
 /* ---------- card ---------- */
@@ -217,7 +284,7 @@ const mod = {
   badges: [{ text: "OSM", kind: "osm" }],
   async init(_T) {
     T = _T; scene = T.scene; root = new C.PrimitiveCollection(); scene.primitives.add(root); labels = scene.primitives.add(new C.LabelCollection({ scene }));
-    densV = DENSITY.map(([hex, a]) => style(hex, a).v); hovV = style(HOVER_HEX, 1).v; selV = style(SELECT_HEX, 1).v;
+    densV = DENSITY.map(([hex, a]) => style(hex, a).v); hovV = style(HOVER_HEX, 1).v; const sel = style(SELECT_HEX, 1); selV = sel.v; selC = sel.c;
     try { const idx = await T.data.json(`${cfg.paths.roads}/index.json`); tileIndex = new Set(Object.keys(idx?.tiles || {})); } catch { tileIndex = null; }   // no index → fetch every tile as before
     try { const j = await T.data.json(`${cfg.paths.underground}/road_tunnels.json`); for (const f of j.features || []) { const d = f.properties?.depth_m; if (typeof d !== "number") continue; for (const w of f.properties?.way_ids || []) tunnelDepth.set(String(w).startsWith("w") ? String(w) : `w${w}`, d); } } catch { /* optional */ }
     /* No auto-toggle in Underground mode: underground.js draws the road tunnels itself as structures — the owner switches Roads on when wanted. */
@@ -229,22 +296,37 @@ const mod = {
       T.on("card", card => { if (!card) setSelected(null); }));
     addRowControl();
   },
-  setVisible(on) { visible = !!on; for (const t of tiles.values()) for (let tier = 0; tier < 3; tier++) { const p = t.prims[tier]; if (p) p.show = visible && tier <= tierShown; } if (lastCam) updateLabels(lastCam); else if (!visible) for (const l of labelPool) l.show = false; settle(); },
+  /* off = the user toggle or the cfg.lod gate (camera above 2.5 km): hide at once, stop fetching, release every tile after a short
+     grace so a camera that re-crosses the gate straight away finds its tiles still here (main.js calls onCamera after setVisible(true)). */
+  setVisible(on) {
+    visible = !!on; if (releaseTimer) { clearTimeout(releaseTimer); releaseTimer = null; }
+    if (visible) { if (lastCam) onCamera(lastCam); }
+    else {
+      for (const ctl of loading.values()) ctl?.abort(); loading.clear(); queue = []; wanted = new Set(); wantTier = [new Set(), new Set(), new Set()];
+      for (const t of tiles.values()) for (const p of t.prims) if (p) p.show = false;
+      for (const l of labelPool) l.show = false;
+      releaseTimer = setTimeout(() => { releaseTimer = null; if (!visible && root) releaseAll(); }, RELEASE_GRACE_MS);
+    }
+    settle();
+  },
   onCamera, pick,
   tick() { if (pending.size || zombies.length) settle(); },
   setDensity,
   debug: () => { const out = []; for (const t of tiles.values()) for (const w of t.ways.values()) { if (out.length < 5 && w.r.n) out.push(w.r.i); } return out; },
   stats() {
-    let shown = 0; for (const t of tiles.values()) for (const p of t.prims) if (p && p.show && p.ready) shown++;
+    let shown = 0; const byTier = [0, 0, 0];
+    for (const t of tiles.values()) for (let tier = 0; tier < 3; tier++) { const p = t.prims[tier]; if (!p) continue; if (p.show) byTier[tier]++; if (p.show && p.ready) shown++; }
     const lab = labelPool.filter(l => l.show).length;
-    return { tiles_loaded: [...tiles.values()].filter(t => t.doc).length, tiles_pending: loading.size, ways_drawn: drawn, tunnels_drawn: tunnels, bridges_drawn: bridges, labels: lab, tier: tierShown, density_on: densityOn ? 1 : 0, tunnel_ways_known: tunnelDepth.size, load_ways: Object.keys(loadNow).length, visible: visible ? 1 : 0, auto_on: 0,
+    return { tiles_loaded: [...tiles.values()].filter(t => t.rows).length, tiles_wanted: wanted.size, tiles_spare: [...tiles.keys()].filter(k => !wanted.has(k)).length, tiles_pending: loading.size, tiles_by_tier: byTier,
+      ways_drawn: drawn, tunnels_drawn: tunnels, bridges_drawn: bridges, labels: lab, tier: tierShown, density_on: densityOn ? 1 : 0, tunnel_ways_known: tunnelDepth.size, load_ways: Object.keys(loadNow).length, visible: visible ? 1 : 0, auto_on: 0,
       primitives_live: live, primitives_pending: pending.size, primitives_parked: zombies.length, commands_est: shown + (lab ? 1 : 0) };
   },
   destroy() {
-    for (const key of [...tiles.keys()]) dropTile(key); for (const z of zombies) retire(z.p); zombies.length = 0; pending.clear(); hover = selected = null;
-    if (labelTimer) { clearTimeout(labelTimer); labelTimer = null; } if (densityTimer) { clearTimeout(densityTimer); densityTimer = null; }
+    for (const ctl of loading.values()) ctl?.abort(); loading.clear(); queue = []; wanted = new Set(); wantTier = [new Set(), new Set(), new Set()]; lastCam = null;   // a fetch that still resolves bails on !root
+    for (const key of [...tiles.keys()]) dropTile(key); tiles.clear(); for (const z of zombies) retire(z.p); zombies.length = 0; pending.clear(); hover = selected = null; selectedKey = null;
+    for (const tm of [labelTimer, densityTimer, releaseTimer, zombieTimer]) if (tm) clearTimeout(tm); labelTimer = densityTimer = releaseTimer = zombieTimer = null;
     for (const off of offs) { try { off?.(); } catch { /* main.js returns an unsubscriber */ } } offs.length = 0;
-    scene.primitives.remove(root); scene.primitives.remove(labels); labelPool = []; root = labels = null;
+    scene.primitives.remove(root); scene.primitives.remove(labels); labelPool = []; root = labels = null; visible = false;
   },
 };
 export default mod;

@@ -7,9 +7,11 @@
    Perf pass 2026-12-24: no per-frame work (no tick); every renderer keeps the key of the readings it drew and skips the
    rebuild when a poll returns the same readings; the two area overlays (Rain areas, PSI tint) are off-by-default sub-rows
    drawn only at the island band (alpha ≤ 0.10) from onCamera and released when the camera comes closer; speed bands are
-   one static Primitive with a colour per link instead of one material per polyline. */
-import cfg from "./config.js?v=3";
-import { esc, fmtNum, offsetM, distM } from "./util.js?v=3";
+   one static Primitive with a colour per link instead of one material per polyline; camera poles and wind arrows are two small
+   Primitives for the same reason. QA fixes 12-24: the area overlays tessellate in the worker, PSI labels follow the labels switch,
+   the band is forgotten while the layer is hidden, stats() keeps the feed totals first (the coverage board shows 12 entries). */
+import cfg from "./config.js?v=4";
+import { esc, fmtNum, offsetM, distM } from "./util.js?v=4";
 
 const C = window.Cesium;
 const V1 = "https://api.data.gov.sg/v1/";
@@ -35,7 +37,7 @@ const psiBand = v => PSI_BANDS.find(b => v <= b[0]) || PSI_BANDS[PSI_BANDS.lengt
 const SPEED_BANDS = { 1: "#dc2626", 2: "#ef4444", 3: "#f97316", 4: "#f59e0b", 5: "#facc15", 6: "#a3e635", 7: "#4ade80", 8: "#22c55e" };
 const SPEED_LABEL = { 1: "0–9 km/h", 2: "10–19", 3: "20–29", 4: "30–39", 5: "40–49", 6: "50–59", 7: "60–69", 8: "≥70 km/h" };
 
-let T, scene, root, taxiPts, camBB, camPoles, camLabels, wxRoot, rainMarks = null, rainAreas = null, windLines, tempLabels, psiRoot, psiLabels, psiTint = null, ltaRoot, bandPrim = null, incBB, incLabels;
+let T, scene, root, taxiPts, camBB, camPoles = null, camLabels, wxRoot, rainMarks = null, rainAreas = null, windLines = null, tempLabels, psiRoot, psiLabels, psiTint = null, ltaRoot, bandPrim = null, incBB, incLabels;
 let visible = true, timer = null, status = null, statusAt = 0, statusErr = null, mode = "none", subsEl = null, CAM_GLYPH = null, WARN_GLYPH = null;
 let band = null, lastLab = null, SH = null;        // camera band from onCamera (street | district | island) · labels flag last applied · shared Cesium value objects (init)
 const data = { taxis: null, cams: null, weather: null, forecast: null, lta: null };
@@ -143,6 +145,17 @@ function addDiscs(parent, inst, what, inWorker = false) {
   try { return parent.add(new C.Primitive({ geometryInstances: inst, appearance: new C.PerInstanceColorAppearance({ flat: true, translucent: true }), asynchronous: inWorker, allowPicking: true })); }
   catch (e) { console.warn(`[twin] ${what}`, e); return null; }
 }
+/* a two-point line as one geometry instance (camera poles, wind arrows); a colour only for the per-instance-colour appearance */
+const lineInst = (a, b, width, vertexFormat, id, color) => new C.GeometryInstance({ geometry: new C.PolylineGeometry({ positions: [a, b], width, arcType: C.ArcType.NONE, vertexFormat }),
+  attributes: color ? { color: C.ColorGeometryInstanceAttribute.fromColor(color) } : {}, id });
+/* one Primitive for a batch of lines = one draw command and one appearance, instead of a PolylineCollection whose polylines each carry a
+   Material (it re-derives a material id per polyline every frame, and removeAll() destroys every polyline's Material, so one shared Material
+   would not survive a rebuild). A few dozen vertices → built synchronously, so a rebuild never blinks. */
+function addLines(parent, inst, appearance, what) {
+  if (!inst.length) return null;
+  try { return parent.add(new C.Primitive({ geometryInstances: inst, appearance, asynchronous: false, allowPicking: true })); }
+  catch (e) { console.warn(`[twin] ${what}`, e); return null; }
+}
 
 /* ---------- renderers (each skips the rebuild when the poll returned the readings it already drew) ---------- */
 function renderTaxis() {
@@ -165,26 +178,27 @@ function areaOf(lon, lat) {
 function renderCams() {
   const d = data.cams, key = d?.cams ? JSON.stringify(d.cams.map(c => [c.id, c.lon, c.lat, c.ts])) : null;
   if (key !== built.cams) {
-    built.cams = key; camBB.removeAll(); camPoles.removeAll(); camLabels.removeAll();
+    built.cams = key; camBB.removeAll(); camLabels.removeAll(); if (camPoles) { root.remove(camPoles); camPoles = null; }
     if (key) {
-      const pal = T.palette(); const tint = col(pal.accent || "#38bdf8"), pole = col(pal.text || "#e5e7eb", 0.85);
+      const pal = T.palette(); const tint = col(pal.accent || "#38bdf8"), pole = col(pal.text || "#e5e7eb", 0.85), poles = [];
       for (const c of d.cams) {
         if (c.lon == null || c.lat == null) continue; const gz = T.geo.groundHeight(c.lon, c.lat), tip = `Traffic camera ${c.id} · ${areaOf(c.lon, c.lat)} · ${hhmmss(c.ts)}`;
         const id = { module: "live", key: `cam:${c.id}`, tip }, top = C.Cartesian3.fromDegrees(c.lon, c.lat, gz + 9.5);
-        camPoles.add({ positions: [C.Cartesian3.fromDegrees(c.lon, c.lat, gz), C.Cartesian3.fromDegrees(c.lon, c.lat, gz + 9)], width: 2, material: C.Material.fromType("Color", { color: pole }), id });
+        poles.push(lineInst(C.Cartesian3.fromDegrees(c.lon, c.lat, gz), C.Cartesian3.fromDegrees(c.lon, c.lat, gz + 9), 2, C.PolylineColorAppearance.VERTEX_FORMAT, id, pole));
         const b = camBB.add({ position: top, color: tint, scale: 0.75, verticalOrigin: C.VerticalOrigin.BOTTOM, scaleByDistance: SH.camScale, id });
         b.setImage("twin-cam", CAM_GLYPH);
         camLabels.add({ position: top, text: `Cam ${c.id}`, font: "11px system-ui, sans-serif", fillColor: C.Color.WHITE, outlineColor: SH.ink, outlineWidth: 3, style: C.LabelStyle.FILL_AND_OUTLINE,
                         pixelOffset: SH.camOffset, verticalOrigin: C.VerticalOrigin.BOTTOM, scale: 0.9, distanceDisplayCondition: SH.dd30, id });
       }
+      camPoles = addLines(root, poles, new C.PolylineColorAppearance({ translucent: true }), "camera poles");   // the 8 poles = one primitive
     }
   }
-  const on = SUBS.cams.on && visible; camBB.show = on; camPoles.show = on; camLabels.show = on && T.state.labels !== false;
+  const on = SUBS.cams.on && visible; camBB.show = on; if (camPoles) camPoles.show = on; camLabels.show = on && T.state.labels !== false;
   if (key) T.emit("live", { source: "cameras", data: { n: d.n, t: d.t } });
 }
 /* the readings' own stamps, not the fetch time: a poll that returns the same NEA readings rebuilds nothing */
 const weatherKeyOf = w => JSON.stringify([w.readings_t || w.t, (w.rain || []).length, (w.wind || []).length, (w.temp || []).length, (w.rh || []).length, w.browser ? 1 : 0]);
-function clearWeather() { if (rainMarks) { wxRoot.remove(rainMarks); rainMarks = null; } windLines.removeAll(); tempLabels.removeAll(); drawn.rainMarks = drawn.wind = drawn.temp = 0; }
+function clearWeather() { if (rainMarks) { wxRoot.remove(rainMarks); rainMarks = null; } if (windLines) { wxRoot.remove(windLines); windLines = null; } tempLabels.removeAll(); drawn.rainMarks = drawn.wind = drawn.temp = 0; }
 function renderWeather() {
   const w = data.weather, key = w ? weatherKeyOf(w) : null;
   if (key !== built.weather) {
@@ -199,12 +213,15 @@ function renderWeather() {
         inst.push(disc(s.lon, s.lat, 140, T.geo.groundHeight(s.lon, s.lat) + 0.8, col(blue, mm > 0 ? Math.min(0.55, 0.28 + mm * 0.06) : 0.10), { module: "live", key: `rain:${s.id}`, tip: `${s.name} · rain ${fmtNum(mm, 1)} mm / 5 min` }));
       }
       rainMarks = addDiscs(wxRoot, inst, "rain marks", true); drawn.rainMarks = rainMarks ? inst.length : 0;
+      /* wind arrows: one Primitive with one PolylineArrow material for every station (was one Material per polyline) */
+      const arrows = [];
       for (const s of w.wind || []) {
         if (s.lon == null || s.lat == null || s.deg == null) continue; const gz = T.geo.groundHeight(s.lon, s.lat), len = Math.min(2500, 300 + (s.kt || 0) * 70);
         const [lon2, lat2] = offsetM(s.lon, s.lat, (s.deg + 180) % 360, len);
-        windLines.add({ positions: [C.Cartesian3.fromDegrees(s.lon, s.lat, gz + 45), C.Cartesian3.fromDegrees(lon2, lat2, gz + 45)], width: 9, material: C.Material.fromType("PolylineArrow", { color: col(cyan, 0.9) }),
-                        id: { module: "live", key: `wind:${s.id}`, tip: `${s.name} · wind ${fmtNum(s.kt, 1)} kt from ${fmtNum(s.deg)}°` } }); drawn.wind++;
+        arrows.push(lineInst(C.Cartesian3.fromDegrees(s.lon, s.lat, gz + 45), C.Cartesian3.fromDegrees(lon2, lat2, gz + 45), 9, C.PolylineMaterialAppearance.VERTEX_FORMAT,
+                             { module: "live", key: `wind:${s.id}`, tip: `${s.name} · wind ${fmtNum(s.kt, 1)} kt from ${fmtNum(s.deg)}°` }));
       }
+      windLines = addLines(wxRoot, arrows, new C.PolylineMaterialAppearance({ material: C.Material.fromType("PolylineArrow", { color: col(cyan, 0.9) }) }), "wind arrows"); drawn.wind = windLines ? arrows.length : 0;
       const rhById = new Map((w.rh || []).map(s => [s.id, s.pct]));
       for (const s of w.temp || []) {
         if (s.lon == null || s.lat == null) continue; const gz = T.geo.groundHeight(s.lon, s.lat), rh = rhById.get(s.id);
@@ -258,7 +275,9 @@ function renderLta() {
 
 /* ---------- island-only area overlays: Rain areas · PSI tint (sub-rows, off by default, alpha ≤ AREA_ALPHA) ----------
    Built here only while the camera is at the island band and the sub-row is on, from readings already in memory; released the moment
-   the camera comes closer or the sub-row / layer goes off. Called from applySubVisibility (poll, toggle, labels) and onCamera (band change). */
+   the camera comes closer or the sub-row / layer goes off. Called from applySubVisibility (poll, toggle, labels) and onCamera (band change).
+   Both disc sets tessellate in Cesium's worker (asynchronous), so a band change, a toggle or new readings never stall a frame — the faint
+   overlay reappears a few frames after the swap instead. */
 const wantAreas = () => visible && SUBS.weather.on && band === "island";
 function syncAreas() {
   const w = data.weather, wKey = w && wantAreas() && SUBS.rainArea.on ? weatherKeyOf(w) : null;
@@ -270,7 +289,7 @@ function syncAreas() {
       const mm = s.mm || 0; if (!(mm > 0) || s.lon == null || s.lat == null) continue;   // dry stations keep their 140 m mark only
       inst.push(disc(s.lon, s.lat, Math.min(3000, 250 + mm * 600), T.geo.groundHeight(s.lon, s.lat) + 15, col(blue, Math.min(AREA_ALPHA, 0.05 + mm * 0.01)), { module: "live", key: `rain:${s.id}`, tip: `${s.name} · rain ${fmtNum(mm, 1)} mm / 5 min` }));
     }
-    rainAreas = addDiscs(wxRoot, inst, "rain areas"); drawn.rainAreas = rainAreas ? inst.length : 0;
+    rainAreas = addDiscs(wxRoot, inst, "rain areas", true); drawn.rainAreas = rainAreas ? inst.length : 0;   // worker-built: up to 92 discs of ≤ 3 km
   }
   const p = data.forecast?.psi, pKey = p?.regions && wantAreas() && SUBS.psi.on ? psiKeyOf(p) : null;
   if (!pKey) { if (psiTint) { psiRoot.remove(psiTint); psiTint = null; } built.psiTint = null; drawn.psiTint = 0; }
@@ -281,7 +300,7 @@ function syncAreas() {
       if (r.lon == null || r.lat == null || r.psi == null) continue; const b = psiBand(r.psi);
       inst.push(disc(r.lon, r.lat, 7500, 2, col(b[1], AREA_ALPHA), { module: "live", key: `psi:${name}`, tip: `PSI ${name} ${r.psi} · ${b[2]} (24-h, approx. region circle)` }));
     }
-    psiTint = addDiscs(psiRoot, inst, "psi tint"); drawn.psiTint = psiTint ? inst.length : 0;
+    psiTint = addDiscs(psiRoot, inst, "psi tint", true); drawn.psiTint = psiTint ? inst.length : 0;   // worker-built: five 7.5 km discs
   }
 }
 
@@ -379,8 +398,9 @@ function camsCard() {
 function applySubVisibility() {
   const lab = T.state.labels !== false; lastLab = lab;
   taxiPts.show = visible && SUBS.taxis.on;
-  camBB.show = camPoles.show = visible && SUBS.cams.on; camLabels.show = visible && SUBS.cams.on && lab;
+  camBB.show = visible && SUBS.cams.on; if (camPoles) camPoles.show = camBB.show; camLabels.show = visible && SUBS.cams.on && lab;
   wxRoot.show = visible && SUBS.weather.on; tempLabels.show = visible && SUBS.weather.on && lab; psiRoot.show = visible && SUBS.weather.on && SUBS.psi.on;
+  psiLabels.show = psiRoot.show && lab;   // the PSI numbers follow the global labels switch like every other label class; the tint stays with psiRoot
   ltaRoot.show = visible && SUBS.lta.on; incLabels.show = visible && SUBS.lta.on && lab;
   if (subsEl) subsEl.style.display = visible ? "" : "none";
   syncAreas();
@@ -425,15 +445,17 @@ const mod = {
            camOffset: new C.Cartesian2(0, -34), incOffset: new C.Cartesian2(0, -36), dd30: new C.DistanceDisplayCondition(0, 30000), dd40: new C.DistanceDisplayCondition(0, 40000), dd90: new C.DistanceDisplayCondition(0, 90000), ink: col("#0b1020") };
     root = scene.primitives.add(new C.PrimitiveCollection());
     taxiPts = root.add(new C.PointPrimitiveCollection());
-    camPoles = root.add(new C.PolylineCollection()); camBB = root.add(new C.BillboardCollection({ scene })); camLabels = root.add(new C.LabelCollection({ scene }));
-    wxRoot = root.add(new C.PrimitiveCollection()); windLines = wxRoot.add(new C.PolylineCollection()); tempLabels = root.add(new C.LabelCollection({ scene }));
+    camBB = root.add(new C.BillboardCollection({ scene })); camLabels = root.add(new C.LabelCollection({ scene }));   // camPoles = one Primitive, made per rebuild in renderCams
+    wxRoot = root.add(new C.PrimitiveCollection()); tempLabels = root.add(new C.LabelCollection({ scene }));         // windLines = one Primitive under wxRoot, made in renderWeather
     psiRoot = root.add(new C.PrimitiveCollection()); psiLabels = psiRoot.add(new C.LabelCollection({ scene }));
     ltaRoot = root.add(new C.PrimitiveCollection()); incBB = ltaRoot.add(new C.BillboardCollection({ scene })); incLabels = root.add(new C.LabelCollection({ scene }));
     buildSubRows(); ensureAttrib(ATTR); applySubVisibility();
     T.on("labels", () => applySubVisibility());
     await pollStatus(); step(); timer = setInterval(step, 2000);
   },
-  setVisible(on) { visible = on; root.show = on; applySubVisibility(); if (on) for (const k of Object.keys(POLLERS)) if (!data[k]) st[k].nextAt = 0; },
+  /* main.js stops calling onCamera while the layer is off and always follows setVisible(true) with onCamera(lastCam), so the band is
+     forgotten on hide: the area overlays are then built once for the real band instead of first for the band remembered from before */
+  setVisible(on) { visible = on; root.show = on; if (!on) band = null; applySubVisibility(); if (on) for (const k of Object.keys(POLLERS)) if (!data[k]) st[k].nextAt = 0; },
   /* ≤ 4×/s from main.js: only the band matters here (area overlays are island-only); same band → nothing to do, no allocation */
   onCamera(cam) { const b = bandOf(cam); if (b === band) return; band = b; syncAreas(); updateMeta(); },
   pick(picked) {
@@ -449,16 +471,17 @@ const mod = {
     for (const w of data.weather?.rain || []) if (w.name?.toLowerCase().includes(s)) out.push({ label: w.name, sub: `NEA rain station · ${fmtNum(w.mm, 1)} mm`, lon: w.lon, lat: w.lat, height: 900, id: `rain:${w.id}`, module: "live" });
     return out.slice(0, 8);
   },
-  /* totals from the feeds beside what is on screen right now (0 when the layer, the sub-row or the band hides it) */
+  /* feed totals first, in the order the coverage board (main.js, first 12 entries per module) has always shown — lta_needs_key stays on it;
+     then the band and what is on screen right now (0 when the layer, the sub-row or the band hides it) */
   stats() {
     const w = data.weather || {}, l = data.lta || {}, rain = w.rain || [], wet = rain.filter(x => x.mm > 0).length, on = (coll, n) => visible && coll?.show ? n : 0;
-    return { band: band || "—", taxis: data.taxis?.n ?? 0, taxi_points: on(taxiPts, taxiPts?.length ?? 0), cameras: data.cams?.n ?? 0, camera_points: on(camBB, camBB?.length ?? 0),
-             rain_stations: rain.length, rain_marks_drawn: on(wxRoot, drawn.rainMarks), wet_stations: wet, rain_areas_on: SUBS.rainArea.on ? 1 : 0, rain_areas_drawn: drawn.rainAreas,
-             wind_stations: (w.wind || []).length, wind_drawn: on(wxRoot, drawn.wind), temp_stations: (w.temp || []).length, temp_drawn: on(tempLabels, drawn.temp),
-             psi_regions: Object.keys(data.forecast?.psi?.regions || {}).length, psi_on: SUBS.psi.on ? 1 : 0, psi_labels_drawn: on(psiRoot, drawn.psiLabels), psi_tint_drawn: drawn.psiTint,
-             forecast_areas: data.forecast?.two_hr?.areas?.length ?? 0, forecast_areas_drawn: 0,
-             speedbands: (l.speedbands || []).length, speedbands_drawn: on(ltaRoot, drawn.bands), incidents: (l.incidents || []).length, incidents_drawn: on(ltaRoot, drawn.incidents), lta_needs_key: l.needs_key ? 1 : 0,
-             taxi_age_s: ageOf(data.taxis?.t) ?? -1, status_age_s: ageOf(status?.t) ?? -1, browser_fetch: mode === "browser" ? 1 : 0, sources_ok: Object.values(status?.sources || {}).filter(s => s.ok).length };
+    return { taxis: data.taxis?.n ?? 0, taxi_points: on(taxiPts, taxiPts?.length ?? 0), cameras: data.cams?.n ?? 0, rain_stations: rain.length, wet_stations: wet,
+             wind_stations: (w.wind || []).length, temp_stations: (w.temp || []).length, psi_regions: Object.keys(data.forecast?.psi?.regions || {}).length,
+             forecast_areas: data.forecast?.two_hr?.areas?.length ?? 0, speedbands: (l.speedbands || []).length, incidents: (l.incidents || []).length, lta_needs_key: l.needs_key ? 1 : 0,
+             taxi_age_s: ageOf(data.taxis?.t) ?? -1, status_age_s: ageOf(status?.t) ?? -1, browser_fetch: mode === "browser" ? 1 : 0, sources_ok: Object.values(status?.sources || {}).filter(s => s.ok).length,
+             band: band || "—", camera_points: on(camBB, camBB?.length ?? 0), rain_marks_drawn: on(wxRoot, drawn.rainMarks), rain_areas_on: SUBS.rainArea.on ? 1 : 0, rain_areas_drawn: drawn.rainAreas,
+             wind_drawn: on(wxRoot, drawn.wind), temp_drawn: on(tempLabels, drawn.temp), psi_on: SUBS.psi.on ? 1 : 0, psi_labels_drawn: on(psiLabels, drawn.psiLabels), psi_tint_drawn: drawn.psiTint,
+             forecast_areas_drawn: 0, speedbands_drawn: on(ltaRoot, drawn.bands), incidents_drawn: on(ltaRoot, drawn.incidents) };
   },
   destroy() { if (timer) clearInterval(timer); timer = null; scene.primitives.remove(root); },
 };

@@ -7,14 +7,16 @@
    · parks + gardens, nature reserves, park connectors, tree-conservation outlines — one static terrain-classified ground
      primitive per class (one draw batch each), drawn at the district and street bands;
    · vegetation polygons (woods / grass / scrub) — street band only (< 2.5 km): built in onCamera for the 0.02° grid cells the
-     view rectangle touches plus one cell of margin, rebuilt only when that cell range changes (the finished primitive
-     replaces the old one, so nothing blinks), released when the camera leaves the band or the layer is switched off;
+     view rectangle touches plus one cell of margin, rebuilt only when the view's own cells leave that built rectangle
+     (hysteresis; a build capped at WOODS_MAX keeps the polygons nearest the camera and rebuilds on any cell change), the
+     finished primitive replaces the old one so nothing blinks; released when the camera leaves the band or the layer is off;
+     the panel count and stats().woods_drawn report what is visible (0 while the sub-toggle is off), woods_built what is held;
    · park / conservation-area name labels — a pool of ≤ LABEL_MAX labels re-pointed in onCamera to the nearest named areas
      (district) or to the areas whose footprint meets the view rectangle (street); no other label objects exist;
    · trees — unchanged: streamed per grid tile below TREE_STREAM_H, points far, canopy sprites within TREE_NEAR. */
-import cfg from "./config.js?v=3";
-import { esc, fmtNum, title, distM, ringCentroid, bboxOf } from "./util.js?v=3";
-import * as K from "./icons.js?v=3";
+import cfg from "./config.js?v=4";
+import { esc, fmtNum, title, distM, ringCentroid, bboxOf } from "./util.js?v=4";
+import * as K from "./icons.js?v=4";
 
 const C = window.Cesium;
 const OPTS_KEY = "sgtwin-nature-opts";
@@ -29,12 +31,13 @@ const WOODS_MARGIN = 1;         // grid cells of margin around the view rectangl
 const FONT = "system-ui, -apple-system, 'Segoe UI', sans-serif";
 const streetH = () => cfg.lod?.streetH ?? 2500, islandH = () => cfg.lod?.islandH ?? 12000;
 
-let T, scene, prims, gprims, labels, hbb, hlabels, pts, canopy, panel, lastCam = null, visible = true, stopWatch = null, loading = null;
+let T, scene, prims, gprims, labels, hbb, hlabels, pts, canopy, panel, lastCam = null, visible = true, stopWatch = null, loading = null, dead = false;
 const have = { parks: false, heritage: false, tca: false, woods: false, trees: false };
 const S = { parks: [], conns: [], htrees: [], tca: [], woods: [], index: null };
 const P = {};                                                                      // static ground primitives: parks · reserves · conns · tca
-const W = { key: null, prim: null, pending: null, pendingN: 0, since: 0, drawn: 0 };  // vegetation primitive for the current street-band cell range
+const W = { key: null, rect: null, capped: false, prim: null, pending: null, pendingN: 0, since: 0, drawn: 0 };  // vegetation primitive for the current street-band cell range (rect = built rectangle, capped = hit WOODS_MAX)
 const L = { pool: [], byKey: new Map(), free: [], key: null, drawn: 0 };           // name-label pool
+const counts = new Map();                                                          // last value written to each panel counter (DOM written only on change)
 const tiles = new Map(), tloading = new Map(); let tqueue = [], inflight = 0;
 const opts = { parks: true, conns: true, heritage: true, trees: true, woods: true, tca: true };
 try { Object.assign(opts, JSON.parse(localStorage.getItem(OPTS_KEY) || "{}")); } catch {}
@@ -46,6 +49,7 @@ const bandOf = cam => cam.band || (cam.height < streetH() ? "street" : cam.heigh
 const bboxOfCam = cam => (Array.isArray(cam.bbox) && cam.bbox.length === 4 && cam.bbox.every(Number.isFinite)) ? cam.bbox : [cam.lon - 0.03, cam.lat - 0.03, cam.lon + 0.03, cam.lat + 0.03];
 const centreOf = cam => cam.centre || { lon: cam.lon, lat: cam.lat };
 const meets = (a, b) => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];   // two [w,s,e,n] rectangles overlap
+const contains = (o, i) => i[0] >= o[0] && i[1] >= o[1] && i[2] <= o[2] && i[3] <= o[3];  // rectangle o holds rectangle i
 const unionBox = (a, b) => a ? [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])] : b;
 /* Grid cells (cfg.grid, 0.02°) a rectangle touches plus `margin` cells all round: a stable key and the cell range's own rectangle. */
 function cellRange(bbox, margin) {
@@ -59,6 +63,13 @@ function nearestFirst(list, c) { const kx = Math.cos(c.lat * Math.PI / 180); for
 /* The twin has no 3D Tiles: classifying terrain only halves every ground primitive's stencil passes and draw commands. */
 const terrainOnly = prim => { if (prim) prim.classificationType = C.ClassificationType.TERRAIN; return prim; };
 const dropPrim = p => { if (p) try { gprims.remove(p); } catch {} };
+/* Every panel counter goes through one memo, so a ≤ 4 Hz onCamera or a district-band release never rewrites unchanged DOM text (0 shows blank, as before). */
+function setCount(id, n) { const v = n || null; if (counts.get(id) === v) return; counts.set(id, v); panel?.count(id, v); }
+/* The vegetation count tells what is on screen: nothing while the sub-toggle hides the built primitive. */
+const woodsShown = () => !!(W.prim && W.prim.show);
+const woodsCount = () => setCount("woods", woodsShown() ? W.drawn : null);
+/* Forget which pool label shows which area (a data re-read may renumber park:<idx>; destroy): every pool label hidden and free again. */
+function resetLabelPool() { for (const l of L.pool) l.show = false; L.byKey.clear(); L.free = L.pool.slice(); L.key = null; L.drawn = 0; }
 
 /* ---------- loading ---------- */
 async function get(key, fresh) { try { const d = await K.loadJSON(FILES[key], { fresh }); have[key] = true; return d; } catch { have[key] = false; return null; } }
@@ -66,6 +77,7 @@ async function loadAll(fresh) {
   if (loading) return loading;
   loading = (async () => {
     const [parks, her, tca, woods, index] = await Promise.all([get("parks", fresh), get("heritage", fresh), get("tca", fresh), get("woods", fresh), get("trees", fresh)]);
+    if (dead) return;                                        // destroyed while the files were loading: the collections are gone
     buildParks(parks); buildHeritage(her); buildTCA(tca); buildWoods(woods);
     S.index = index; if (fresh) { for (const k of [...tiles.keys()]) unloadTile(k); } if (lastCam) mod.onCamera(lastCam);
     applyVisibility(); updatePanel();
@@ -83,7 +95,7 @@ function labelOpts(lc, far, extra) {
 const parkLabel = (idx, it, id) => ({ key: `park:${idx}`, pos: C.Cartesian3.fromDegrees(it.lon, it.lat, 3), text: it.name, id,
   ddc: new C.DistanceDisplayCondition(0, it.areaHa > 100 ? 45000 : it.areaHa > 20 ? 16000 : it.areaHa > 4 ? 7000 : 3000), font: `${it.areaHa > 20 ? 600 : 500} ${it.areaHa > 100 ? 13 : 11.5}px ${FONT}` });
 function buildParks(doc) {
-  K.removePrim(P, "parks"); K.removePrim(P, "reserves"); K.removePrim(P, "conns"); S.parks = []; S.conns = []; L.key = null;
+  K.removePrim(P, "parks"); K.removePrim(P, "reserves"); K.removePrim(P, "conns"); S.parks = []; S.conns = []; resetLabelPool();
   const feats = doc?.features || doc?.parks || doc?.items || (Array.isArray(doc) ? doc : null); if (!feats) return;
   const fills = [], rfills = [], lines = [];
   for (const f of feats) {
@@ -123,7 +135,7 @@ function buildHeritage(doc) {
   }
 }
 function buildTCA(doc) {
-  K.removePrim(P, "tca"); S.tca = []; L.key = null; const feats = doc?.features || doc?.areas || doc?.items || (Array.isArray(doc) ? doc : null); if (!feats) return; const inst = [], col = K.color("#1b5e20", 0.9);
+  K.removePrim(P, "tca"); S.tca = []; resetLabelPool(); const feats = doc?.features || doc?.areas || doc?.items || (Array.isArray(doc) ? doc : null); if (!feats) return; const inst = [], col = K.color("#1b5e20", 0.9);
   for (const f of feats) { const p = f.properties || {}; const name = p.name || p.NAME || "Tree conservation area"; const idx = S.tca.push({ p, name }) - 1; const it = S.tca[idx]; const i = idOf(`tca:${idx}`, `${name} · tree conservation area`);
     const rings = K.geomRings(f.geometry).map(r => K.cleanRing(r.outer)).filter(Boolean);
     for (const r of rings) { try { inst.push(K.lineInstance(r, { width: 2.5, color: col, id: i, ground: true })); } catch {} }
@@ -146,17 +158,23 @@ function buildWoods(doc) {
 /* ---------- vegetation polygons: street band only, the view's grid cells + margin, swapped in once the new primitive is ready ---------- */
 function refreshWoods(cam) {
   if (!visible || !cam || !S.woods.length || bandOf(cam) !== "street") { releaseWoods(); return; }
-  if (W.prim) W.prim.show = opts.woods;
+  if (W.prim) { W.prim.show = opts.woods; woodsCount(); }
   if (!opts.woods) return;                                   // sub-toggle off: keep what is built, build nothing new
-  const { key, rect } = cellRange(bboxOfCam(cam), WOODS_MARGIN);
-  if (key !== W.key) {
-    W.key = key;
+  const bbox = bboxOfCam(cam), view = cellRange(bbox, 0);
+  /* Hysteresis: the built rectangle carries WOODS_MARGIN cells all round, so a view edge crossing a 0.02° line while panning or
+     turning is no reason to rebuild as long as the view's own cells still sit inside it. A capped build (over WOODS_MAX candidates,
+     nearest kept) covers only the camera's neighbourhood, so it keeps rebuilding whenever the view's cells change. */
+  const stale = (W.rect && !W.capped) ? !contains(W.rect, view.rect) : view.key !== W.key;
+  if (stale) {
+    const { rect } = cellRange(bbox, WOODS_MARGIN); W.key = view.key; W.rect = rect;
     let sel = []; for (const it of S.woods) if (meets(it.bb, rect)) sel.push(it);
-    if (sel.length > WOODS_MAX) sel = nearestFirst(sel, centreOf(cam)).slice(0, WOODS_MAX);
+    W.capped = sel.length > WOODS_MAX;
+    // rank by the camera's own position: cam.centre is the screen-centre ground pick, 5–15 km ahead at a shallow pitch, which left the near field empty
+    if (W.capped) sel = nearestFirst(sel, { lon: cam.lon, lat: cam.lat }).slice(0, WOODS_MAX);
     const inst = []; for (const it of sel) for (const r of it.rings) { try { inst.push(K.polygonInstance(r, { color: it.col, id: it.id, ground: true })); } catch {} }
-    dropPrim(W.pending); W.pending = null;
+    dropPrim(W.pending); W.pending = null; W.pendingN = 0;
     const prim = terrainOnly(K.fillPrimitive(inst, { ground: true, translucent: true }));
-    if (!prim) { dropPrim(W.prim); W.prim = null; W.drawn = 0; panel?.count("woods", null); }
+    if (!prim) { dropPrim(W.prim); W.prim = null; W.drawn = 0; woodsCount(); }
     else { prim.show = false; gprims.add(prim); W.pending = prim; W.pendingN = sel.length; W.since = performance.now(); }   // hidden while the workers build it
   }
   swapWoods();
@@ -164,13 +182,16 @@ function refreshWoods(cam) {
 function swapWoods() {
   const p = W.pending; if (!p) return;
   if (!p.ready && performance.now() - W.since < 4000) return;   // still in the web workers; a ready flag that never comes falls through after 4 s
-  dropPrim(W.prim); W.prim = p; W.pending = null; W.drawn = W.pendingN; W.pendingN = 0; p.show = visible && opts.woods; panel?.count("woods", W.drawn || null);
+  dropPrim(W.prim); W.prim = p; W.pending = null; W.drawn = W.pendingN; W.pendingN = 0; p.show = visible && opts.woods; woodsCount();
 }
-function releaseWoods() { dropPrim(W.pending); dropPrim(W.prim); W.pending = W.prim = null; W.key = null; W.drawn = W.pendingN = 0; panel?.count("woods", null); }
+function releaseWoods() {
+  if (!W.pending && !W.prim && W.key == null) return;        // nothing held (every district-band onCamera lands here): no work, no DOM write
+  dropPrim(W.pending); dropPrim(W.prim); W.pending = W.prim = null; W.key = null; W.rect = null; W.capped = false; W.drawn = W.pendingN = 0; woodsCount();
+}
 
 /* ---------- name labels: a pool of ≤ LABEL_MAX labels re-pointed to the areas the camera needs ---------- */
 function refreshLabels(cam, force) {
-  if (!visible || !cam || T.state.labels === false) { if (L.byKey.size) { for (const l of L.pool) l.show = false; L.byKey.clear(); L.free = L.pool.slice(); } L.key = null; L.drawn = 0; return; }
+  if (!visible || !cam || T.state.labels === false) { if (L.byKey.size) resetLabelPool(); else L.key = null; return; }
   const band = bandOf(cam); let cands = [];
   if (band === "street") { const [w, s, e, n] = bboxOfCam(cam), m = cfg.grid.cell || 0.02, r = [w - m, s - m, e + m, n + m];
     if (opts.parks) for (const it of S.parks) if (it.lab && meets(it.bb, r)) cands.push(it);
@@ -225,6 +246,7 @@ function streamTrees(cam) {
 
 /* ---------- visibility / panel ---------- */
 function applyVisibility() {
+  if (dead) return;                                          // the "labels" event still reaches a destroyed module
   const on = visible, lab = T.state.labels !== false; const set = (k, v) => { if (P[k]) P[k].show = !!v; };
   set("parks", on && opts.parks); set("reserves", on && opts.parks); set("conns", on && opts.conns); set("tca", on && opts.tca);
   hbb.show = on && opts.heritage; hlabels.show = on && opts.heritage && lab; pts.show = on && opts.trees; canopy.show = on && opts.trees; labels.show = on && lab;
@@ -240,10 +262,11 @@ function updatePanel() {
     { label: "trees", ok: have.trees, miss: !have.trees || cov !== "nparks", note: have.trees ? `${cov === "nparks" ? "NParks" : "OSM sample"} · ${fmtNum(S.index?.n ?? 0)} trees in ${Object.keys(S.index?.tiles || {}).length} tiles${cov !== "nparks" ? " (species mostly unknown; NParks data awaits an owner decision)" : ""}` : "nature/trees/index.json not fetched yet" },
     { label: "vegetation", ok: have.woods, note: have.woods ? `nature/woods.json · ${S.woods.length} OSM polygons · drawn for the view below ${streetH() / 1000} km` : "nature/woods.json not fetched yet" },
   ]);
-  panel.count("trees", treesDrawn || null); panel.count("heritage", S.htrees.length || null); panel.count("parks", S.parks.length || null); panel.count("conns", S.conns.length || null); panel.count("woods", W.drawn || null); panel.count("tca", S.tca.length || null);
-  const badge = panel.el.querySelector(".p1-cov"); if (cov && cov !== "nparks") { if (!badge) mod._row?.querySelector(".tw-badges")?.insertAdjacentHTML("beforeend", `<span class="tw-b osm p1-cov" title="OSM natural=tree sample only; NParks tree data not yet licensed for use">OSM sample</span>`); } else badge?.remove();
+  setCount("trees", treesDrawn); setCount("heritage", S.htrees.length); setCount("parks", S.parks.length); setCount("conns", S.conns.length); woodsCount(); setCount("tca", S.tca.length);
+  // the coverage badge lives in the row's .tw-badges (a sibling of panel.el, not inside it): look it up on the row, or every updatePanel adds another chip
+  const badge = mod._row?.querySelector(".p1-cov"); if (cov && cov !== "nparks") { if (!badge) mod._row?.querySelector(".tw-badges")?.insertAdjacentHTML("beforeend", `<span class="tw-b osm p1-cov" title="OSM natural=tree sample only; NParks tree data not yet licensed for use">OSM sample</span>`); } else badge?.remove();
 }
-function recolourLabels() { const lc = K.labelColors(T); K.recolour(labels, lc); K.recolour(hlabels, lc); }
+function recolourLabels() { if (dead) return; const lc = K.labelColors(T); K.recolour(labels, lc); K.recolour(hlabels, lc); }
 
 /* ---------- cards ---------- */
 function parkCard(idx) {
@@ -270,7 +293,7 @@ function cardFor(key) { const [kind, ...rest] = key.split(":"); if (kind === "pa
 
 /* ---------- manifest watcher ---------- */
 async function retryMissing({ changed, manifest }) {
-  if (loading) return; const missing = Object.keys(FILES).filter(k => !have[k] || (k === "trees" && S.index?.coverage !== "nparks"));
+  if (loading || dead) return; const missing = Object.keys(FILES).filter(k => !have[k] || (k === "trees" && S.index?.coverage !== "nparks"));
   if (!missing.length) { if (stopWatch) { stopWatch(); stopWatch = null; } return; }
   for (const k of missing) { if (k === "trees" && have.trees) continue; if (await K.dataExists(FILES[k])) { console.info(`[nature] ${FILES[k]} appeared — reloading`); await loadAll(true); T.ui.toast("Nature: official files loaded", 2200); return; } }
   if (have.trees && S.index?.coverage !== "nparks") { try { const idx = await K.loadJSON(FILES.trees, { fresh: true }); if (idx?.coverage === "nparks") { console.info("[nature] tree coverage is now nparks — reloading"); await loadAll(true); } } catch {} }
@@ -295,11 +318,11 @@ const mod = {
     stopWatch = K.manifestWatch(retryMissing);
     await loadAll(false);
   },
-  setVisible(on) { visible = on; applyVisibility(); },
+  setVisible(on) { if (dead) return; visible = on; applyVisibility(); },
   onCamera(cam) {
-    lastCam = cam; if (!visible) return;
+    if (dead) return; lastCam = cam; if (!visible) return;
     streamTrees(cam); refreshWoods(cam); refreshLabels(cam, false);
-    if (panel) { let n = 0; for (const t of tiles.values()) n += t.trees.length; panel.count("trees", n || null); }
+    let n = 0; for (const t of tiles.values()) n += t.trees.length; setCount("trees", n);
   },
   tick() { if (W.pending) swapWoods(); },   // the only per-frame work: promote a finished vegetation primitive
   pick(picked) { const id = picked?.id; if (!id || id.module !== "nature") return; return cardFor(id.key); },
@@ -312,11 +335,21 @@ const mod = {
   stats() {
     let treesDrawn = 0; for (const t of tiles.values()) treesDrawn += t.trees.length; let named = 0; for (const it of S.parks) if (it.lab) named++; for (const it of S.tca) if (it.lab) named++;
     return { parks: S.parks.filter(p => p.type !== "nature_reserve").length, reserves: S.parks.filter(p => p.type === "nature_reserve").length, connectors: S.conns.length, trees_drawn: treesDrawn, tree_tiles: tiles.size, trees_total: S.index?.n ?? 0,
-      heritage_trees: S.htrees.length, woods: S.woods.length, woods_drawn: W.drawn, woods_pending: W.pending ? 1 : 0, labels_drawn: L.drawn, labels_total: named, label_pool: L.pool.length, band: lastCam ? bandOf(lastCam) : null,
+      heritage_trees: S.htrees.length, woods: S.woods.length, woods_drawn: woodsShown() ? W.drawn : 0, woods_built: W.drawn, woods_capped: W.capped ? 1 : 0, woods_pending: W.pending ? 1 : 0, labels_drawn: L.drawn, labels_total: named, label_pool: L.pool.length, band: lastCam ? bandOf(lastCam) : null,
       conservation_areas: S.tca.length, nparks_coverage: S.index?.coverage === "nparks" ? 1 : 0, official_files: Object.values(have).filter(Boolean).length };
   },
   /* QA hook: feed documents directly (parks/heritage/tca/woods GeoJSON) without fetching; `Reload` restores the files. */
   _debugLoad(docs = {}) { if (docs.parks) { have.parks = true; buildParks(docs.parks); } if (docs.heritage) { have.heritage = true; buildHeritage(docs.heritage); } if (docs.tca) { have.tca = true; buildTCA(docs.tca); } if (docs.woods) buildWoods(docs.woods); applyVisibility(); updatePanel(); return mod.stats(); },
-  destroy() { if (stopWatch) stopWatch(); K.clearPrims(P); releaseWoods(); for (const k of [...tiles.keys()]) unloadTile(k); try { scene.primitives.remove(prims); } catch {} },
+  /* After destroy every entry point is inert: removing `prims` destroys the label/billboard/point collections, so a later onCamera
+     or setVisible(true) would otherwise call labels.add on a destroyed collection and rebuild vegetation into scene.groundPrimitives. */
+  destroy() {
+    if (dead) return; dead = true; visible = false; lastCam = null;
+    if (stopWatch) { stopWatch(); stopWatch = null; }
+    K.clearPrims(P); releaseWoods();
+    tiles.clear(); tloading.clear(); tqueue = [];              // the tree points and sprites go with `prims` below; no per-tree removes
+    try { scene.primitives.remove(prims); } catch {}
+    L.pool.length = 0; L.free = []; L.byKey.clear(); L.key = null; L.drawn = 0; counts.clear();
+    S.parks = []; S.conns = []; S.htrees = []; S.tca = []; S.woods = []; S.index = null;
+  },
 };
 export default mod;

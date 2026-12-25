@@ -9,9 +9,10 @@
    BOX_R of the camera (plus the ridden train) become 6-car box primitives, nearest first, at most nearCap (8 · 4 at quality low),
    created lazily and moved via modelMatrix. Each route is a flat ECEF Float64Array with chainage, so a tick lerps three numbers
    per train from a segment cursor (no fromDegrees/bearing, no allocations); a point/sprite position is rewritten only when the
-   train moved more than ~¼ px at its distance; the tiers are recomputed in onCamera and at least once a second (trains move
-   while the camera rests). Pick → card with next station + ETA, Ride (camera in the front car). */
-import { esc, rad, clamp, distM, bearing, offsetM, ringCentroid } from "./util.js?v=3";
+   train moved more than ~¼ px at its distance; the tiers are recomputed when onCamera sees a view change, when underground mode or
+   the ridden train changes, and at least once a second (trains move while the camera rests). Pick → card with next station + ETA,
+   Ride (camera in the front car). */
+import { esc, rad, clamp, distM, bearing, offsetM, ringCentroid } from "./util.js?v=4";
 
 const C = window.Cesium;
 const VMAX = { MRT: 70 / 3.6, LRT: 55 / 3.6, monorail: 45 / 3.6 }, ACCEL = 1.0, DWELL = 30;
@@ -404,9 +405,11 @@ function acquire(rec) {
 }
 function release(ent) { ent.id.key = null; ent.bb.show = false; ent.pt.show = false; poolFree.push(ent); }
 
-/* Rendering tiers for every train in service — run from tick when onCamera flagged a view change and at least every RECLASS_MS:
+/* Rendering tiers for every train in service — run from tick when onCamera flagged a view change, when underground mode or the
+   ridden train changed (needClass), and at least every RECLASS_MS:
    point (all) → sprite (≤ SPRITE_R from the view centre at street/district) → 6-car box (≤ BOX_R from the camera at street, or
-   the ridden train), nearest first up to nearCap slots. Slots are created lazily, two per pass, so a first close-up costs little.
+   the ridden train), nearest first up to nearCap slots. Slots are created lazily, two per pass (a pass that ran out flags the next
+   tick), so a first close-up costs little per frame yet reaches the cap within a few frames.
    Also sets each train's rewrite threshold (¼ px at its camera distance) used by draw(). */
 function reclassify() {
   lastClass = performance.now(); needClass = false;
@@ -432,7 +435,7 @@ function reclassify() {
   for (const rec of nearList) {
     if (rec.box) continue;
     let bt = null; for (const b of boxSlots) if (!b.rec) { bt = b; break; }
-    if (!bt) { if (boxSlots.length >= nearCap || created >= 2) { rec.want = spritesOn ? 1 : 0; continue; } bt = makeBoxTrain(boxSlots.length); boxSlots.push(bt); created++; }
+    if (!bt) { if (boxSlots.length >= nearCap || created >= 2) { if (boxSlots.length < nearCap) needClass = true; rec.want = spritesOn ? 1 : 0; continue; } bt = makeBoxTrain(boxSlots.length); boxSlots.push(bt); created++; }   // out of new slots this pass but not capped: re-tier next tick, so the cap fills in a few frames, not one pair per second
     bt.rec = rec; bt.id.key = rec.key; bt.s = NaN; rec.box = bt;
   }
   nPt = nSpr = nBox = 0;
@@ -484,11 +487,11 @@ function showCard(key, show = true) {
 }
 function pick(picked) { if (!picked?.id || picked.id.module !== "trains" || !picked.id.key) return undefined; return showCard(picked.id.key, false); }
 function ride(key) {
-  ridingKey = key; if (T.state.mode !== "fly") T.camera.mode("fly");
+  ridingKey = key; needClass = true; if (T.state.mode !== "fly") T.camera.mode("fly");   // the ridden train gets its box this tick, before the camera sits inside the car
   T.camera.follow(() => { const st = active.get(key); if (!st) { stopRide(); return null; } const dir = st.D.dir; sample(st.route, st.s - dir * 2, tmp); const h = dir > 0 ? tmp.heading : (tmp.heading + 180) % 360; const [lon, lat] = offsetM(tmp.lon, tmp.lat, h, 1); return { lon, lat, height: tmp.z + 2.4, heading: h }; }, { offsetBack: 1, offsetUp: 0 });
   T.ui.toast(`Riding a simulated ${active.get(key)?.route.name || "train"}`); if (card && cardKey === key) { card.actions[0].label = "Riding…"; T.ui.card(card); }
 }
-function stopRide() { if (ridingKey) { ridingKey = null; T.camera.follow(null); if (T.state.mode === "fly") T.camera.mode("orbit"); } }
+function stopRide() { if (ridingKey) { ridingKey = null; needClass = true; T.camera.follow(null); if (T.state.mode === "fly") T.camera.mode("orbit"); } }
 
 /* ---------------- data ---------------- */
 async function loadData() {
@@ -519,12 +522,13 @@ const mod = {
     T = _T; scene = T.scene; ensurePools();
     const { feats, stations, depthOf } = await loadData();
     for (const svc of SERVICES) { try { const r = buildRoute(svc, feats, stations, depthOf); if (r) { routes.push(r); for (const m of r.missing) if (!missingSeen.has(`${svc.code}:${m}`)) { missingSeen.add(`${svc.code}:${m}`); stationsMissing.push(`${svc.code}:${m}`); } stationsMatched += r.stations.length - (svc.loop ? 1 : 0); } else console.warn("[twin] trains: no route for", svc.code, svc.name || ""); } catch (e) { console.warn("[twin] trains: route failed", svc.code, e); } }
-    try { const other = await T.data.json("rail/other.json"); const se = buildSentosa(other); if (se) routes.push(se); } catch (e) { console.info("[twin] trains: Sentosa Express skipped", e.message); }
+    try { const other = await T.data.json("rail/other.json"); const se = buildSentosa(other); if (se) { routes.push(se); source += " · Sentosa Express on OSM geometry"; } } catch (e) { console.info("[twin] trains: Sentosa Express skipped", e.message); }
     routes.forEach(prepare);
     if (stationsMissing.length) console.info("[twin] trains: stations not in the official layer (skipped):", stationsMissing.join(", "));
-    T.on("mode", m => { if (ridingKey && m !== "fly") { ridingKey = null; T.camera.follow(null); } });
+    T.on("mode", m => { if (ridingKey && m !== "fly") { ridingKey = null; needClass = true; T.camera.follow(null); } });
     T.on("card", c => { if (c !== card && cardTimer) { clearInterval(cardTimer); cardTimer = null; } });
     T.on("quality", q => { nearCap = q === "low" ? 4 : 8; needClass = true; });
+    T.on("underground", () => { needClass = true; });   // tunnel trains hold box slots only in underground mode (reclassify's ugOn): re-tier now, not after the 1 s timer
     console.info("[twin] trains ready:", routes.length, "routes,", routes.reduce((n, r) => n + r.stations.length, 0), "station stops; gaps bridged:", routes.reduce((n, r) => n + r.gaps, 0));
   },
   setVisible(on) { visible = !!on; if (!on) stopRide(); else needClass = true; applyShow(); },

@@ -1,9 +1,16 @@
 /* Singapore twin — traffic simulation worker (lane S1). Owns the integration of N synthetic vehicles on roads/graph.json
    (CONTRACT §3.2) so the page thread only moves sprites. Everything here is SIMULATED: real vehicle positions are not public.
-   Messages in : {type:"init", graphUrl, tunnelsUrl, n, seed, spawnBox}  {type:"clock", simMs, speed, playing}
-                 {type:"describe", v}  {type:"reload"}  {type:"count", n}
-   Messages out: {type:"ready", ...stats}  {type:"snap", buf:Float64Array(n*STRIDE), t:simMs, n, stepMs}
-                 {type:"load", ways:Int32Array, now:Uint16Array, perMin:Float32Array, t}  {type:"describe", v, info}  {type:"error", msg} */
+   Messages in : {type:"init", graphUrl, tunnelsUrl, n, seed, spawnBox, terrainUrl?, groundFallback?}  {type:"clock", simMs, speed, playing}
+                 {type:"describe", v}  {type:"reload"}  {type:"count", n}  {type:"nodes"}
+                 {type:"nodeZ", buf:Float32Array(nodes)} — ground height (m, ellipsoid) per graph node from the page thread (TWIN.geo.groundHeight)
+   Messages out: {type:"ready", ...stats, needNodeZ, ground:"page"|"dem"|"none", nodeLL?:Float64Array(lon,lat per node; init/reload only)}
+                 {type:"snap", buf:Float64Array(n*STRIDE), t:simMs, n, stepMs}  {type:"nodes", lonlat:Float64Array, n}  {type:"ground", source, n?, reason?}
+                 {type:"load", ways:Int32Array, now:Uint16Array, perMin:Float32Array, t}  {type:"describe", v, info}  {type:"error", msg}
+   Ground (J-01, 12-24): the globe is the DEM (depthTestAgainstTerrain), so every vehicle sits at local ground + tunnel depth + VEH_Z, never at
+   an absolute 0.6 m. Ground per node comes from the page (nodeZ) or, GROUND_GRACE_MS after "ready" without it, from terrain/terrain.json +
+   heights.bin sampled here with the page's own pixel-centre bilinear formula (CONTRACT Additions E1b); no terrain file = flat globe = 0.
+   Page nodeZ → ground interpolated between the edge's two nodes; worker DEM → exact ground at the vehicle (grid stays resident, 18 MB,
+   freed as soon as the page sends nodeZ). Velocity carries an up component (speed × edge slope) so page-side extrapolation follows the slope. */
 const STRIDE = 10;            // x y z vx vy vz heading speed kind state   (ECEF metres, m/s, degrees, enum, enum)
 const KIND = ["car", "taxi", "bus", "lorry"];
 const CLASS_W = { motorway: 8, motorway_link: 4, trunk: 6, trunk_link: 3, primary: 5, primary_link: 2.5, secondary: 3, secondary_link: 1.5,
@@ -12,6 +19,7 @@ const DEFAULT_SPEED_FALLBACK = { motorway: 90, trunk: 70, primary: 60, secondary
 const CYCLE = 90, GREEN_A = [0, 40], AMBER_A = [40, 43], GREEN_B = [45, 85], AMBER_B = [85, 88];
 const STOP_BACK = 8, VEH_LEN = 4.8, MIN_GAP = 8, HEADWAY_S = 0.6, ACC = 2.2, BRAKE = 5.5;
 const SNAP_MS = 100, LOAD_MS = 5000, MAX_SPEED_MULT = 60, SUBSTEP = 0.5;
+const VEH_Z = 0.6, MAX_SLOPE = 0.35, GROUND_GRACE_MS = 3000;   // metres above local ground · |dz/ds| cap for the slope velocity (DEM steps on short edges) · wait for the page's nodeZ
 const KIND_SPEED = [1.0, 1.02, 0.85, 0.82];
 
 let G = null;                 // graph arrays
@@ -20,6 +28,8 @@ let V = null;                 // vehicle typed arrays
 let simMs = Date.now(), speed = 1, playing = true, lastClockReal = performance.now(), frozen = false;
 let stepMsAvg = 0, timer = null, loadTimer = 0, tunnelDepth = new Map(), inited = false, graphUrl = null, tunnelsUrl = null, spawnBox = null;
 let respawns = 0, uturns = 0, entriesRing = null, ringSlot = 0, lastRingT = 0;
+let nodeZ = null, pendingNodeZ = null, groundSrc = "none", groundTimer = 0, graphGen = 0, terrainUrl = null, groundFallback = true;   // ground per node (J-01)
+let demAt = null;             // fallback only: (lon,lat) → DEM height over the resident grid (18 MB); null once the page supplies nodeZ
 
 function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
@@ -35,10 +45,11 @@ function ecef(lon, lat, h, out, o) {
   const φ = rad(lat), λ = rad(lon), sφ = Math.sin(φ), cφ = Math.cos(φ), Nn = A / Math.sqrt(1 - E2 * sφ * sφ);
   out[o] = (Nn + h) * cφ * Math.cos(λ); out[o + 1] = (Nn + h) * cφ * Math.sin(λ); out[o + 2] = (Nn * (1 - E2) + h) * sφ;
 }
-function enuVelocity(lon, lat, headingDeg, sp, out, o) {
+/* ENU velocity (east/north from heading + speed, up = speed × road slope so the page's p + v·dt extrapolation follows the terrain) → ECEF. */
+function enuVelocity(lon, lat, headingDeg, sp, up, out, o) {
   const φ = rad(lat), λ = rad(lon), h = rad(headingDeg), e = sp * Math.sin(h), n = sp * Math.cos(h);
   const sλ = Math.sin(λ), cλ = Math.cos(λ), sφ = Math.sin(φ), cφ = Math.cos(φ);
-  out[o] = -sλ * e - sφ * cλ * n; out[o + 1] = cλ * e - sφ * sλ * n; out[o + 2] = cφ * n;
+  out[o] = -sλ * e - sφ * cλ * n + cφ * cλ * up; out[o + 1] = cλ * e - sφ * sλ * n + cφ * sλ * up; out[o + 2] = cφ * n + sφ * up;
 }
 
 /* ---------------- graph ---------------- */
@@ -89,7 +100,55 @@ async function loadGraph() {
   G = { nN, nE, nodes, classes, classW, classSpeed, eFrom, eTo, eClass, eOneway, eLen, eLanes, eLimit, eWay, eHead, eZ, outStart, outList, inBig, bigSize, nComp: compSize.size,
         isSignal, sigAxis, sigOffset, names: g.names || {}, cand: Int32Array.from(cand), cw: Float64Array.from(cw), bytes, src: g.src || "", nSignals: (g.signals || []).length,
         deHead: new Int32Array(nE * 2).fill(-1), deTail: new Int32Array(nE * 2).fill(-1), deCount: new Uint16Array(nE * 2) };
+  graphGen++; nodeZ = null; groundSrc = "none"; if (groundTimer) { clearTimeout(groundTimer); groundTimer = 0; }   // node ids changed: ground must be re-sampled
+  if (demAt) { nodeZ = sampleNodes(demAt); groundSrc = "dem"; }                                                    // resident DEM: new nodes sampled at once
 }
+
+/* ---------------- ground per node (J-01) ---------------- */
+function setNodeZ(src) {
+  const z = src instanceof Float32Array ? src : src instanceof ArrayBuffer ? new Float32Array(src) : (ArrayBuffer.isView(src) || Array.isArray(src)) ? Float32Array.from(src) : null;
+  if (!z) throw new Error("nodeZ: expected a Float32Array with one ground height per graph node");
+  if (!G) { pendingNodeZ = z; return; }                                                   // graph still loading: applied after it
+  if (z.length !== G.nN) { postMessage({ type: "ground", source: groundSrc, rejected: z.length, expected: G.nN }); return; }
+  nodeZ = z; groundSrc = "page"; demAt = null; if (groundTimer) { clearTimeout(groundTimer); groundTimer = 0; }   // the page's ground is authoritative; the grid is freed
+  postMessage({ type: "ground", source: "page", n: z.length });
+}
+/* Fallback: no nodeZ from the page GROUND_GRACE_MS after "ready" → read the DEM the page itself renders (terrain/terrain.json + heights.bin,
+   uint16 LE, h = raw*scale+offset) and sample it at every node with main.js's heightAt formula. The page's own nodeZ always wins when it comes. */
+function scheduleGround() {
+  if (groundTimer) clearTimeout(groundTimer);
+  if (!groundFallback) return;
+  const gen = graphGen;
+  groundTimer = setTimeout(async () => {
+    groundTimer = 0; if (nodeZ || !G || gen !== graphGen) return;
+    try {
+      const { dem, meta } = await sampleTerrain();
+      if (nodeZ || gen !== graphGen) return;                                              // the page answered meanwhile, or the graph was reloaded
+      demAt = dem; nodeZ = sampleNodes(dem); groundSrc = "dem";
+      postMessage({ type: "ground", source: "dem", n: nodeZ.length, src: meta.source || null, px_m: meta.px_m ?? null });
+    } catch (e) { postMessage({ type: "ground", source: "none", reason: String(e && e.message || e) }); }
+  }, GROUND_GRACE_MS);
+}
+async function sampleTerrain() {
+  const metaUrl = terrainUrl || new URL("../terrain/terrain.json", graphUrl).href;
+  const r = await fetch(metaUrl); if (!r.ok) throw new Error(`terrain.json ${r.status} (flat globe: vehicles stay at ${VEH_Z} m)`);
+  const meta = await r.json(); if (!meta.bin) throw new Error("terrain.json without heights.bin (png only): ground needs the page's nodeZ");
+  const rb = await fetch(new URL(meta.bin, metaUrl).href); if (!rb.ok) throw new Error(`${meta.bin} ${rb.status}`);
+  const grid = new Uint16Array(await rb.arrayBuffer()), W = meta.w, H = meta.h;
+  if (grid.length !== W * H) throw new Error(`${meta.bin} has ${grid.length} samples, terrain.json says ${W}×${H}`);
+  const [bw, bs, be, bn] = meta.bbox, scale = meta.scale ?? 0.1, offset = meta.offset ?? 0;
+  const dem = (lon, lat) => {                                                             // = main.js heightAt: pixel centres (CONTRACT Additions, E1b), bilinear, sea/outside = 0
+    if (lon < bw || lon > be || lat < bs || lat > bn) return 0;
+    let fx = (lon - bw) / (be - bw) * W - 0.5, fy = (bn - lat) / (bn - bs) * H - 0.5;
+    fx = fx < 0 ? 0 : fx > W - 1 ? W - 1 : fx; fy = fy < 0 ? 0 : fy > H - 1 ? H - 1 : fy;
+    const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = x0 + 1 < W ? x0 + 1 : W - 1, y1 = y0 + 1 < H ? y0 + 1 : H - 1, tx = fx - x0, ty = fy - y0;
+    const r0 = y0 * W, r1 = y1 * W;
+    const h = ((grid[r0 + x0] * (1 - tx) + grid[r0 + x1] * tx) * (1 - ty) + (grid[r1 + x0] * (1 - tx) + grid[r1 + x1] * tx) * ty) * scale + offset;
+    return h > 0 ? h : 0;
+  };
+  return { dem, meta };
+}
+function sampleNodes(dem) { const nodes = G.nodes, z = new Float32Array(G.nN); for (let i = 0; i < G.nN; i++) z[i] = dem(nodes[i * 2], nodes[i * 2 + 1]); return z; }
 function inSpawnBox(lon, lat) {
   // Singapore only (JB / Batam roads sit in the same extract until lane E1b clips the graph): main island + southern islands
   if (lat < 1.15 || lat > 1.4705 || lon < 103.60 || lon > 104.10) return false;
@@ -237,7 +296,9 @@ function postSnapshot(stepMs) {
     const de = V.de[v], e = de >> 1, f = deFrom(de), t = deTo(de), len = G.eLen[e], u = Math.min(1, V.pos[v] / len);
     const lon = G.nodes[f * 2] + (G.nodes[t * 2] - G.nodes[f * 2]) * u, lat = G.nodes[f * 2 + 1] + (G.nodes[t * 2 + 1] - G.nodes[f * 2 + 1]) * u;
     const o = v * STRIDE, hdg = deHeading(de), sp = frozen ? 0 : V.spd[v];
-    ecef(lon, lat, G.eZ[e] + 0.6, buf, o); enuVelocity(lon, lat, hdg, sp, buf, o + 3);
+    let gz = 0, up = 0;                                                                   // local ground along the edge + slope velocity (J-01)
+    if (nodeZ) { const zf = nodeZ[f], zt = nodeZ[t]; gz = demAt ? demAt(lon, lat) : zf + (zt - zf) * u; let sl = (zt - zf) / len; if (sl > MAX_SLOPE) sl = MAX_SLOPE; else if (sl < -MAX_SLOPE) sl = -MAX_SLOPE; up = sp * sl; }
+    ecef(lon, lat, gz + G.eZ[e] + VEH_Z, buf, o); enuVelocity(lon, lat, hdg, sp, up, buf, o + 3);
     buf[o + 6] = hdg; buf[o + 7] = V.spd[v]; buf[o + 8] = V.kind[v]; buf[o + 9] = V.state[v];
     if (V.spd[v] > 0.5) moving++; else if (V.state[v] === 1) red++; else queued++;
   }
@@ -257,20 +318,28 @@ function describe(v) {
   const name = G.names[way] || null, cls = G.classes[G.eClass[e]];
   // next junction = other named ways meeting at the end node
   const others = new Set(); for (let i = G.outStart[node]; i < G.outStart[node + 1]; i++) { const n2 = G.names[G.eWay[G.outList[i] >> 1]]; if (n2 && n2 !== name) others.add(n2); }
-  const sig = V.sigAhead[v];
-  return { kind: KIND[V.kind[v]], road: name, cls, ref: null, speedKmh: Math.round(V.spd[v] * 3.6), limitKmh: Math.round(G.eLimit[e] * 3.6), oneway: !!G.eOneway[e], lanes: G.eLanes[e] || null,
+  const sig = V.sigAhead[v], f = deFrom(de), u = Math.min(1, V.pos[v] / G.eLen[e]);
+  const gz = !nodeZ ? 0 : demAt ? demAt(G.nodes[f * 2] + (G.nodes[node * 2] - G.nodes[f * 2]) * u, G.nodes[f * 2 + 1] + (G.nodes[node * 2 + 1] - G.nodes[f * 2 + 1]) * u) : nodeZ[f] + (nodeZ[node] - nodeZ[f]) * u;
+  return { kind: KIND[V.kind[v]], road: name, cls, ref: null, groundM: nodeZ ? +gz.toFixed(1) : null, groundSrc, speedKmh: Math.round(V.spd[v] * 3.6), limitKmh: Math.round(G.eLimit[e] * 3.6), oneway: !!G.eOneway[e], lanes: G.eLanes[e] || null,
            distToNode: Math.max(0, Math.round(G.eLen[e] - V.pos[v])), nextJunction: [...others].slice(0, 2).join(" / ") || null, signalNode: !!G.isSignal[node],
            signal: ["none", "green", "amber", "red"][sig], state: ["moving", "stopped at signal", "queued", "frozen"][V.state[v]] || "moving", heading: Math.round(hdg), wayId: way, depth: G.eZ[e] || 0,
            todFactor: todFactor(simMs) };
 }
 
+function postReady(extra, withNodes) {
+  const m = { type: "ready", n: N, nodes: G.nN, edges: G.nE, component: G.bigSize, componentShare: +(G.bigSize / G.nN).toFixed(3), components: G.nComp, signals: G.nSignals, candidates: G.cand.length, bytes: G.bytes, src: G.src, tunnelWays: tunnelDepth.size,
+              needNodeZ: !nodeZ, ground: groundSrc, ...extra };
+  if (withNodes) { m.nodeLL = Float64Array.from(G.nodes); postMessage(m, [m.nodeLL.buffer]); } else postMessage(m);   // lon,lat per node so the page can sample its ground
+}
 async function init(msg) {
-  graphUrl = msg.graphUrl; tunnelsUrl = msg.tunnelsUrl || null; spawnBox = msg.spawnBox !== false; rng = mulberry32(msg.seed || 7);
+  graphUrl = msg.graphUrl; tunnelsUrl = msg.tunnelsUrl || null; terrainUrl = msg.terrainUrl || null; groundFallback = msg.groundFallback !== false; spawnBox = msg.spawnBox !== false; rng = mulberry32(msg.seed || 7);
   if (tunnelsUrl) { try { const r = await fetch(tunnelsUrl); if (r.ok) { const j = await r.json(); for (const f of j.features || []) { const d = f.properties?.depth_m; if (typeof d !== "number") continue; for (const w of f.properties?.way_ids || []) tunnelDepth.set(+String(w).replace(/^w/, ""), d); } } } catch (e) { /* tunnels optional */ } }
   await loadGraph(); entriesRing = new Map(); ringSlot = 0;
+  if (pendingNodeZ) { if (pendingNodeZ.length === G.nN) { nodeZ = pendingNodeZ; groundSrc = "page"; } pendingNodeZ = null; }
   allocVehicles(msg.n || 4000); inited = true;
-  postMessage({ type: "ready", n: N, nodes: G.nN, edges: G.nE, component: G.bigSize, componentShare: +(G.bigSize / G.nN).toFixed(3), components: G.nComp, signals: G.nSignals, candidates: G.cand.length, bytes: G.bytes, src: G.src, tunnelWays: tunnelDepth.size });
+  postReady(undefined, true);
   if (timer) clearInterval(timer); loadTimer = performance.now(); timer = setInterval(tickLoop, SNAP_MS);
+  scheduleGround();
 }
 onmessage = async ev => {
   const m = ev.data;
@@ -278,7 +347,9 @@ onmessage = async ev => {
     if (m.type === "init") await init(m);
     else if (m.type === "clock") { simMs = m.simMs; speed = m.speed; playing = m.playing; lastClockReal = performance.now(); }
     else if (m.type === "describe") postMessage({ type: "describe", v: m.v, info: describe(m.v) });
-    else if (m.type === "count" && inited) { if (timer) clearInterval(timer); G.deHead.fill(-1); G.deTail.fill(-1); G.deCount.fill(0); allocVehicles(m.n); timer = setInterval(tickLoop, SNAP_MS); postMessage({ type: "ready", n: N, nodes: G.nN, edges: G.nE, component: G.bigSize, componentShare: +(G.bigSize / G.nN).toFixed(3), components: G.nComp, signals: G.nSignals, candidates: G.cand.length, bytes: G.bytes, src: G.src, tunnelWays: tunnelDepth.size }); }
-    else if (m.type === "reload" && inited) { if (timer) clearInterval(timer); timer = null; const n = N; await loadGraph(); entriesRing = new Map(); allocVehicles(n); postMessage({ type: "ready", n: N, nodes: G.nN, edges: G.nE, component: G.bigSize, componentShare: +(G.bigSize / G.nN).toFixed(3), components: G.nComp, signals: G.nSignals, candidates: G.cand.length, bytes: G.bytes, src: G.src, tunnelWays: tunnelDepth.size, reloaded: true }); timer = setInterval(tickLoop, SNAP_MS); }
+    else if (m.type === "nodeZ") setNodeZ(m.buf ?? m.nodeZ ?? m.z);
+    else if (m.type === "nodes" && G) { const ll = Float64Array.from(G.nodes); postMessage({ type: "nodes", lonlat: ll, n: G.nN }, [ll.buffer]); }
+    else if (m.type === "count" && inited) { if (timer) clearInterval(timer); G.deHead.fill(-1); G.deTail.fill(-1); G.deCount.fill(0); allocVehicles(m.n); timer = setInterval(tickLoop, SNAP_MS); postReady(); }
+    else if (m.type === "reload" && inited) { if (timer) clearInterval(timer); timer = null; const n = N; await loadGraph(); entriesRing = new Map(); allocVehicles(n); postReady({ reloaded: true }, true); timer = setInterval(tickLoop, SNAP_MS); scheduleGround(); }
   } catch (e) { postMessage({ type: "error", msg: String(e && e.message || e) }); }
 };

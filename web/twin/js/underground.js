@@ -1,7 +1,7 @@
 /* Singapore twin — Underground x-ray (lane UG-view, rewrite 2026-12-24).
    Draws every structure of the unified underground contract (data/twin/underground/structures.json, written by
    pipeline/twin/underground_compile.py) as solid 3-D geometry at depth below LOCAL ground: every vertex sits at
-   T.geo.groundHeight(lon, lat) + depth_m, so a tunnel follows the terrain the way the real one does.
+   bare-earth ground + depth_m ("ground model" below), so a tunnel follows the terrain the way the real one does.
    · Tunnels = PolylineVolume tubes. Rail bores: 5.8 m circles (16 points) in the official line colour, each twin bore its own tube
      (bore "up" / "down" are separate structures in the data, side by side or stacked where published); sewer / cable / water tunnels
      use the diameter in the data; road tunnels 12 × 6 m box sections; pedestrian links 4 × 3 m; culverts boxes; OSM pipes and cables
@@ -27,10 +27,23 @@
    Honesty (CONTRACT §5): every depth states published / interpolated / line default / OSM layer tag; APPROX badge on anything not
    published or of low confidence; nothing here is a survey. Attribution: URA Master Plan 2025 (data.gov.sg), OpenStreetMap (ODbL),
    Wikipedia (CC BY-SA 4.0), Wikidata (CC0), twin research register (docs/twin/UNDERGROUND_SOURCES.md).
+   Ground model (J-03, 2026-12-24): terrain.json is an SRTM-type SURFACE model — tall-building clusters and forest canopy read as
+   ground (Raffles Place ≈ 94 m where the street is ≈ 5 m), so hanging tubes from it made the NSL climb 90 m under the CBD towers.
+   Structures now hang from a bare-earth ESTIMATE: T.geo.bareHeight / T.terrain.bareAt when main.js serves a bare grid, else a grey
+   opening of the DEM sampled here (min over a 150 m disc, then max back over the same disc; cached per ~20 m cell). The camera
+   floor, the below-ground test and the card's DEM figure keep the visible surface; the card shows both figures and says "est.".
+   Known limit of the opening (checked against heights.bin 2026-12-24): the CBD arch is gone (NSL City Hall → Raffles Place swing
+   90 m → 9 m) but hill summits narrower than ~300 m are trimmed too (Bukit Timah 178 → 135, Fort Canning 54 → 29) — a bare grid
+   built from the whole DEM in build_terrain.py (opening by reconstruction or a slope test) replaces this proxy automatically.
+   Labels are tiered by camera height above ground (BROWSER_FINDINGS #3): above 3 km only interchange stations and named non-rail
+   structures; below 3 km every station plus road / future tunnel names; below 800 m also tunnel segments and pedestrian links.
+   Depth words (J-10): a level DERIVED from a published vertical ordering says so (never "line default"); nominal placeholders say
+   so; the PUBLISHED badge is green (official) only when a government source is cited, neutral for Wikipedia / press / papers;
+   stats() reports drawn vs shown under the current filters; planned, never-built items follow the Future toggle.
    Fallback: without structures.json the old files (known.json, road_tunnels.json, pedestrian.json, stations_depth.json +
    ../geo/mrt_stations.geojson) are adapted into the same contract in memory (console.info). CONTRACT §3.4, §4, §5. */
-import cfg, { DEV } from "./config.js?v=3";
-import { esc, fmtNum, title, distM, bearing, clamp, deg, rad, ringCentroid } from "./util.js?v=3";
+import cfg, { DEV } from "./config.js?v=4";
+import { esc, fmtNum, title, distM, bearing, clamp, deg, rad, ringCentroid } from "./util.js?v=4";
 
 const C = window.Cesium;
 const MODULE = "underground";
@@ -71,10 +84,13 @@ const PROJ_KINDS = new Set(["rail_tunnel", "future_rail", "road_tunnel", "sewer_
 const BANDS = [{ to: -15, c: "#4ade80", l: "shallow, 0–15 m" }, { to: -40, c: "#38bdf8", l: "MRT band, 15–40 m" }, { to: -Infinity, c: "#f472b6", l: "deep, below 40 m" }];
 const bandOf = d => d > -15 ? BANDS[0] : d > -40 ? BANDS[1] : BANDS[2];
 const SRC = { published: "published", interpolated: "interpolated", default: "line default", osm_layer: "OSM layer tag", surface: "surface" };
+const SRC_SHORT = { published: "published", interpolated: "interpolated", default: "default", osm_layer: "OSM layer", surface: "surface" };   // label rows
+const GOV_RE = /data\.gov|lta\.gov|pub\.gov|ura\.gov|ema\.gov|jtc\.gov|mse\.gov|nlb\.gov|\.gov\.sg/;                              // Singapore government hosts
+const LABEL_TIER_M = [3000, 800];      // camera height above ground: > 3 km tier 0 only · < 3 km tiers 0–1 · < 800 m every label (tier 2)
 const SOURCE_TITLES = { mp2025: "URA Master Plan 2025 rail layers (data.gov.sg, Singapore Open Data Licence)", osm: "OpenStreetMap contributors (ODbL)", wikipedia: "Wikipedia (CC BY-SA 4.0)", wikidata: "Wikidata (CC0)", r2: "twin research register (docs/twin/UNDERGROUND_SOURCES.md)" };
 
 /* ---------- state ---------- */
-let T, scene, layerOn = false, ugOn = false, labelsOn = true, belowGround = false, autoOn = false;
+let T, scene, layerOn = false, ugOn = false, labelsOn = true, belowGround = false, autoOn = false, labelTier = 0;
 const ctl = { rail: true, stations: true, road: true, sewer: true, cable: true, water: true, utility: true, gas: true, caverns: true, ped: true, future: true, bands: false, published: false, line: "all" };
 const S = { list: [], byId: new Map(), defaults: {}, sources: [], xBy: new Map() };
 const P = new Map();                    // primKey → { prim, kind, line, meta: [{ id, base, rep, pub, alpha }], styled }
@@ -90,11 +106,53 @@ function saveCtl() { try { localStorage.setItem(LS_KEY, JSON.stringify(ctl)); } 
 loadCtl();
 
 /* ---------- small helpers ---------- */
-const ground = (lon, lat) => { try { const h = T.geo?.groundHeight ? T.geo.groundHeight(lon, lat) : (T.terrain ? T.terrain.heightAt(lon, lat) : 0); return Number.isFinite(h) ? h : 0; } catch { return 0; } };
+/* Visible surface (rendered globe / DEM grid): the camera floor, the below-ground test and the card's DEM figure. */
+const demAt = (lon, lat) => { try { const h = T.geo?.groundHeight ? T.geo.groundHeight(lon, lat) : (T.terrain ? T.terrain.heightAt(lon, lat) : 0); return Number.isFinite(h) ? h : 0; } catch { return 0; } };
+/* Bare-earth estimate every structure hangs from (J-03). Order: a bare grid from main.js (T.geo.bareHeight / T.terrain.bareAt) → a grey
+   opening of the DEM sampled here: erosion = min over a 150 m disc (13 samples), dilation = max of those minima over the same disc
+   (7 centres), so a bump narrower than ~300 m (a tower cluster) is removed while a hill wider than that survives. Short-circuit:
+   where the DEM is within 3 m of its local minimum there is no bump to remove. Cached per ~20 m cell (one DEM pixel). */
+const BARE_R_M = 150, BARE_CACHE = new Map();
+const M_LON = 1 / (111320 * Math.cos(1.35 * Math.PI / 180)), M_LAT = 1 / 110574;      // degrees per metre around Singapore
+const RING = n => Array.from({ length: n }, (_, i) => [Math.cos(i / n * Math.PI * 2), Math.sin(i / n * Math.PI * 2)]);
+const EROSION_PTS = [[0, 0], ...RING(8).map(([x, y]) => [x * BARE_R_M, y * BARE_R_M]), ...RING(4).map(([x, y]) => [x * BARE_R_M / 2, y * BARE_R_M / 2])];
+const DILATION_PTS = [[0, 0], ...RING(6).map(([x, y]) => [x * BARE_R_M, y * BARE_R_M])];
+const groundModelName = () => typeof T?.geo?.bareHeight === "function" ? "bare grid (main.js)" : typeof T?.terrain?.bareAt === "function" ? "bare grid (terrain)" : T?.terrain?.heightAt ? "DEM opening 150 m (est.)" : "flat (no DEM)";   // T-safe: stats() may be polled before init
+function bareAt(lon, lat) {
+  try {
+    if (typeof T?.geo?.bareHeight === "function") { const h = T.geo.bareHeight(lon, lat); if (Number.isFinite(h)) return h; }
+    if (typeof T?.terrain?.bareAt === "function") { const h = T.terrain.bareAt(lon, lat); if (Number.isFinite(h)) return h; }
+    const dem = T?.terrain?.heightAt; if (!dem) return demAt(lon, lat);
+    const key = `${Math.round(lon / (20 * M_LON))},${Math.round(lat / (20 * M_LAT))}`;
+    let h = BARE_CACHE.get(key); if (h !== undefined) return h;
+    const d0 = dem(lon, lat);
+    const erode = (x, y) => { let m = Infinity; for (const [dx, dy] of EROSION_PTS) { const v = dem(x + dx * M_LON, y + dy * M_LAT); if (v < m) m = v; } return m; };
+    const e0 = erode(lon, lat);
+    if (e0 >= d0 - 3) h = d0;                                                   // locally flat: nothing to remove
+    else { h = -Infinity; for (const [dx, dy] of DILATION_PTS) { const v = dx === 0 && dy === 0 ? e0 : erode(lon + dx * M_LON, lat + dy * M_LAT); if (v > h) h = v; } h = Math.min(h, d0); }
+    if (!Number.isFinite(h)) h = d0;
+    BARE_CACHE.set(key, h); return h;
+  } catch { return demAt(lon, lat); }
+}
+const ground = bareAt;                                                            // every structure vertex hangs from the bare-earth estimate
 const pos = (lon, lat, h) => C.Cartesian3.fromDegrees(lon, lat, h);
 const css = (hex, a = 1) => { let c = null; try { c = C.Color.fromCssColorString(String(hex || "")); } catch {} if (!c) c = C.Color.fromCssColorString("#888888"); return a === 1 ? c : c.withAlpha(a); };
 const fmtDepth = d => d == null || !Number.isFinite(+d) ? null : +d >= 0 ? "surface" : `−${fmtNum(-d, Math.abs(d) < 10 ? 1 : 0)} m`;
-const srcWord = s => SRC[s] || s || "unknown";
+/* Depth-source words for tips, cards and search (srcWord) and label rows (srcShort). Take the STRUCTURE (preferred) or a bare
+   depth_source string. A level the compiler DERIVED from a published vertical ordering (level_basis "derived": Dhoby Ghaut NSL −23 /
+   CCL −26, Bugis EWL −13 …) is not a line default and says so; the four derived from an interpolated tunnel profile say that; a nominal
+   placeholder (no source states the figure) says so; "line default" only for rail kinds, plain "default" for the rest. */
+const derivedWord = s => s.depth_source === "interpolated" ? "derived from the tunnel profile ±" : "derived from published order ±";
+const srcWord = s => {
+  if (s && typeof s === "object") {
+    if (s.level_basis === "derived") return derivedWord(s);
+    if (s.nominal && s.depth_source === "default") return "nominal placeholder, no source";
+    if (s.depth_source === "default" && !RAIL_KINDS.has(s.kind)) return "default";
+    return SRC[s.depth_source] || s.depth_source || "unknown";
+  }
+  return SRC[s] || s || "unknown";
+};
+const srcShort = s => s && typeof s === "object" ? (s.level_basis === "derived" ? "derived ±" : s.nominal && s.depth_source === "default" ? "nominal" : SRC_SHORT[s.depth_source] || s.depth_source || "?") : (SRC_SHORT[s] || s || "?");
 const trackBelow = () => Number.isFinite(S.defaults?.track_below_platform_m) ? S.defaults.track_below_platform_m : TRACK_BELOW_DEFAULT;
 const statKey = s => (s === "published" || s === "interpolated" || s === "osm_layer") ? s : "default";
 const baseColour = s => (s.kind === "rail_tunnel" || s.kind === "rail_station" || s.kind === "future_rail") ? (lineColour(s.line) || "#9aa3ad") : (KIND[s.kind]?.c || KIND.other.c);
@@ -116,7 +174,7 @@ function nameParts(s) {
   if (s.kind === "rail_tunnel" || s.kind === "future_rail") { const parts = n.split(" · "); if (parts.length >= 2) return { title: parts[1], sub: [parts[0], ...parts.slice(2)].join(" · ") }; }
   const i = n.indexOf(" ("); return i > 8 ? { title: n.slice(0, i), sub: n.slice(i + 2).replace(/\)\s*$/, "") } : { title: n, sub: "" };
 }
-const tipFor = s => `${nameParts(s).title}${s.kind === "rail_tunnel" && s.bore && s.bore !== "single" ? ` · bore ${s.bore}` : ""} · ${fmtDepth(s._rep)} (${srcWord(s.depth_source)})${s.status !== "open" ? ` · ${s.status}` : ""}`;
+const tipFor = s => `${nameParts(s).title}${s.kind === "rail_tunnel" && s.bore && s.bore !== "single" ? ` · bore ${s.bore}` : ""} · ${fmtDepth(s._rep)} (${srcWord(s)})${s.status !== "open" ? ` · ${s.status}` : ""}`;
 
 /* ---------- geometry cleaning ---------- */
 function dedupe(pts) { const out = []; for (const c of pts) { const l = out[out.length - 1]; if (!l || distM(l[0], l[1], c[0], c[1]) >= 0.75) out.push([c[0], c[1], c[2]]); else if (c[2] < l[2]) l[2] = c[2]; } return out; }
@@ -259,9 +317,9 @@ async function loadLegacy(ug) {
       depth_source: d < 0 ? "published" : "default", confidence: it.confidence || "low", approx: it.approx !== false, sources: it.sources || [], notes: it.notes || null, sub: KMAP[it.kind] ? it.kind : null, surface: d >= 0 && coords.length === 1, length_m: it.length_km ? it.length_km * 1000 : null });
   }
   const linesOf = g => g?.type === "MultiLineString" ? g.coordinates : g?.type === "LineString" ? [g.coordinates] : [];
-  for (const f of roads?.features || []) { const p = f.properties || {}, d = Number.isFinite(p.depth_m) ? p.depth_m : -12;
-    linesOf(f.geometry).forEach((ln, i) => { if (ln.length < 2) return; out.push({ ...base, id: `road:${p.name || p.ref || "tunnel"}:${i}`, kind: "road_tunnel", name: p.name || p.ref || "Road tunnel", status: "open", opened: p.opened || null, geometry: "line", coords: ln.map(c => [c[0], c[1], d]), width_m: 12, height_m: 6,
-      depth_source: p.depth_source === "osm_layer" ? "osm_layer" : "default", confidence: p.depth_source === "osm_layer" ? "medium" : "low", approx: true, sources: ["osm"], ref: p.ref || null }); }); }
+  (roads?.features || []).forEach((f, fi) => { const p = f.properties || {}, d = Number.isFinite(p.depth_m) ? p.depth_m : -12;
+    linesOf(f.geometry).forEach((ln, i) => { if (ln.length < 2) return; out.push({ ...base, id: `road:${p.name || p.ref || "tunnel"}:${fi}:${i}`, kind: "road_tunnel", name: p.name || p.ref || "Road tunnel", status: "open", opened: p.opened || null, geometry: "line", coords: ln.map(c => [c[0], c[1], d]), width_m: 12, height_m: 6,
+      depth_source: p.depth_source === "osm_layer" ? "osm_layer" : "default", confidence: p.depth_source === "osm_layer" ? "medium" : "low", approx: true, sources: ["osm"], ref: p.ref || null }); }); });
   for (const f of ped?.features || []) { const p = f.properties || {}; if (!(p.depth_m < 0) || p.kind === "building_passage") continue;
     linesOf(f.geometry).forEach((ln, i) => { if (ln.length < 2) return; out.push({ ...base, id: `ped:${p.id || i}:${i}`, kind: "pedestrian_link", name: p.name || `${title(String(p.kind || "underpass"))} (unnamed)`, status: "open", opened: null, geometry: "line", coords: ln.map(c => [c[0], c[1], p.depth_m]), width_m: 4, height_m: 3,
       depth_source: p.layer != null ? "osm_layer" : "default", confidence: "low", approx: true, sources: ["osm"], klass: "minor", sub: p.kind || null }); }); }
@@ -287,8 +345,8 @@ function build() {
     catch (e) { if (DEV) console.warn("[underground] geometry skipped", s.id, e?.message); }
     if (!inst) { stats.skipped++; continue; }
     const rail = RAIL_KINDS.has(s.kind), key = rail ? `${s.kind}:${s.line || "?"}` : s.kind;
-    let g = groups.get(key); if (!g) { g = { key, kind: s.kind, line: rail ? (s.line || null) : null, translucent: s.kind === "future_rail", inst: [], meta: [], styled: "false|false" }; groups.set(key, g); }
-    g.inst.push(inst); g.meta.push({ id: s._pid, base: col, rep: s._rep, pub: s._pub, alpha });
+    let g = groups.get(key); if (!g) { g = { key, kind: s.kind, line: rail ? (s.line || null) : null, translucent: s.kind === "future_rail", inst: [], meta: [], styled: STYLE_NONE }; groups.set(key, g); }
+    g.inst.push(inst); g.meta.push({ id: s._pid, base: col, rep: s._rep, pub: s._pub, alpha, planned: s.status === "planned" });
     s._drawn = true; stats.drawn[s.kind] = (stats.drawn[s.kind] || 0) + 1;
     if (s.kind === "rail_station") stats.stations[statKey(s.depth_source) === "osm_layer" ? "default" : statKey(s.depth_source)]++;
     else if (s.geometry === "line") stats.tunnels[statKey(s.depth_source)]++;
@@ -298,13 +356,13 @@ function build() {
     scene.primitives.add(g.prim); g.inst = null; P.set(g.key, g);
   }
 }
-function addLabel(text, lon, lat, h, { kind, line = null, lines = null, far = 7000, key = null }) {
+function addLabel(text, lon, lat, h, { kind, line = null, lines = null, far = 7000, key = null, tier = 1, planned = false }) {
   if (!X.labels) { X.labels = new C.LabelCollection({ scene }); scene.primitives.add(X.labels); X.labels.show = false; }
   const lc = labelColours();
   const l = X.labels.add({ position: pos(lon, lat, h), text, font: LABEL_FONT, fillColor: lc.fill, outlineColor: lc.outline, outlineWidth: 4, style: C.LabelStyle.FILL_AND_OUTLINE, pixelOffset: PIX_OFF(),
     verticalOrigin: C.VerticalOrigin.BOTTOM, horizontalOrigin: C.HorizontalOrigin.CENTER, disableDepthTestDistance: Number.POSITIVE_INFINITY,
     distanceDisplayCondition: new C.DistanceDisplayCondition(0, far), scaleByDistance: new C.NearFarScalar(600, 1, far, 0.55), show: false, id: key ? S.byId.get(key)?._pid : undefined });
-  X.labelMeta.push({ l, kind, line, lines }); stats.labels++;
+  X.labelMeta.push({ l, kind, line, lines, tier, planned }); stats.labels++;
 }
 /* Station shaft lines (platform box → surface; faint when the depth is a default) + one label per station naming every line's depth. */
 function buildStationExtras() {
@@ -313,14 +371,18 @@ function buildStationExtras() {
     if (s.kind !== "rail_station" || !s._drawn) continue;
     const [lon, lat] = s._mid, g = ground(lon, lat), depth = s._rep, col = css(baseColour(s), s._pub ? 1 : 0.45), top = Number.isFinite(s._top) ? s._top : g + depth;
     try { inst.push(new C.GeometryInstance({ geometry: new C.PolylineGeometry({ positions: [pos(lon, lat, top), pos(lon, lat, g - 0.2)], width: s._pub ? 3 : 2, vertexFormat: C.PolylineColorAppearance.VERTEX_FORMAT }), attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(col) }, id: s._pid })); } catch {}
-    const np = nameParts(s), e = byName.get(np.stn) || { lon: 0, lat: 0, n: 0, rows: [], lines: [], minDepth: 0, key: s.id };
-    e.lon += lon; e.lat += lat; e.n++; e.rows.push(`${np.code || s.line || ""} ${fmtDepth(depth)} (${srcWord(s.depth_source)})${s.status !== "open" ? " u/c" : ""}`.trim()); e.lines.push(s.line); if (depth < e.minDepth) e.minDepth = depth; byName.set(np.stn, e);
+    const np = nameParts(s), e = byName.get(np.stn) || { lon: 0, lat: 0, n: 0, rows: [], lines: [], codes: new Set(), minDepth: 0, key: s.id };
+    e.lon += lon; e.lat += lat; e.n++; e.rows.push(`${np.code || s.line || ""} ${fmtDepth(depth)} (${srcShort(s)})${s.status === "planned" ? " planned" : s.status !== "open" ? " u/c" : ""}`.trim()); e.lines.push(s.line);
+    if (s.line) e.codes.add(s.line); for (const c of (Array.isArray(s.interchange) ? s.interchange : [])) if (c) e.codes.add(c);
+    if (depth < e.minDepth) e.minDepth = depth; byName.set(np.stn, e);
   }
   if (inst.length) { X.shafts = new C.Primitive({ geometryInstances: inst, appearance: new C.PolylineColorAppearance({ translucent: true }), asynchronous: true, allowPicking: true, show: false }); scene.primitives.add(X.shafts); }
-  for (const [stn, e] of byName) { const lon = e.lon / e.n, lat = e.lat / e.n; addLabel(`${stn}\n${e.rows.join("\n")}`, lon, lat, ground(lon, lat) + e.minDepth, { kind: "rail_station", lines: e.lines, far: 12000, key: e.key }); }
+  for (const [stn, e] of byName) { const lon = e.lon / e.n, lat = e.lat / e.n; addLabel(`${stn}\n${e.rows.join("\n")}`, lon, lat, ground(lon, lat) + e.minDepth, { kind: "rail_station", lines: e.lines, far: 12000, key: e.key, tier: e.codes.size >= 2 ? 0 : 1 }); }   // interchanges label from the island
 }
 /* Tunnel labels: one per rail station pair (bore up / single), the longest piece per named road / future tunnel, every named major
-   tunnel, cavern and shaft, published pedestrian links. Minor OSM pipes / culverts / cables have hover tips only. */
+   tunnel, cavern and shaft, published pedestrian links. Minor OSM pipes / culverts / cables have hover tips only.
+   Tiers (camera height above ground): 0 = named non-rail structures (DTSS, cable tunnels, CST, caverns, shafts, depots, gas),
+   1 = road / future tunnel names (< 3 km), 2 = rail segments + pedestrian links (< 800 m). Stations: interchanges 0, the rest 1. */
 function buildLabels() {
   const longest = new Map();
   for (const s of S.list) if (s._drawn && (s.kind === "road_tunnel" || s.kind === "future_rail")) { const k = `${s.kind}:${s.line || ""}:${s.name}`; const cur = longest.get(k); if (!cur || (s._len || 0) > (cur._len || 0)) longest.set(k, s); }
@@ -328,13 +390,13 @@ function buildLabels() {
   for (const s of S.list) {
     if (!s._drawn) continue; const k = s.kind, m = s._mid;
     if (k === "rail_station") continue;
-    if (k === "rail_tunnel") { if (s.bore === "down") continue; addLabel(`${s.line || "rail"} ${fmtDepth(m[2])} (${srcWord(s.depth_source)})`, m[0], m[1], ground(m[0], m[1]) + m[2], { kind: k, line: s.line, far: 4500, key: s.id }); continue; }
-    if (k === "future_rail") { if (!longestSet.has(s)) continue; addLabel(`${s.line || "future rail"} ${fmtDepth(m[2])} (${srcWord(s.depth_source)}) · ${s.status === "planned" ? "planned" : "u/c"}`, m[0], m[1], ground(m[0], m[1]) + m[2], { kind: k, line: s.line, far: 9000, key: s.id }); continue; }
+    if (k === "rail_tunnel") { if (s.bore === "down") continue; addLabel(`${s.line || "rail"} ${fmtDepth(m[2])} (${srcShort(s)})`, m[0], m[1], ground(m[0], m[1]) + m[2], { kind: k, line: s.line, far: 4500, key: s.id, tier: 2 }); continue; }
+    if (k === "future_rail") { if (!longestSet.has(s)) continue; addLabel(`${s.line || "future rail"} ${fmtDepth(m[2])} (${srcShort(s)}) · ${s.status === "planned" ? "planned" : "u/c"}`, m[0], m[1], ground(m[0], m[1]) + m[2], { kind: k, line: s.line, far: 9000, key: s.id, tier: 1, planned: s.status === "planned" }); continue; }
     if (k === "road_tunnel") { if (!longestSet.has(s) || !((s._len || 0) >= 300) || !s.name || /^road tunnel$/i.test(s.name)) continue; }
     else if (k === "pedestrian_link") { if (!s._pub) continue; }
     else if ((k === "water_tunnel" || k === "cable_tunnel" || k === "utility_tunnel") && s.klass === "minor") continue;
     const np = nameParts(s);
-    addLabel(`${np.title.slice(0, 48)} ${fmtDepth(m[2])} (${srcWord(s.depth_source)})`, m[0], m[1], ground(m[0], m[1]) + Math.min(m[2], -1), { kind: k, far: k === "road_tunnel" ? 7000 : 9000, key: s.id });
+    addLabel(`${np.title.slice(0, 48)} ${fmtDepth(m[2])} (${srcShort(s)})${s.status === "planned" ? " · planned" : ""}`, m[0], m[1], ground(m[0], m[1]) + Math.min(m[2], -1), { kind: k, far: k === "road_tunnel" ? 7000 : 9000, key: s.id, tier: k === "road_tunnel" ? 1 : k === "pedestrian_link" ? 2 : 0, planned: s.status === "planned" });
   }
 }
 /* Dashed surface traces of the major tunnels — built on first use (camera below ground in Underground mode). */
@@ -365,10 +427,14 @@ function applyVisibility() {
   const base = layerOn, ug = ugOn;
   for (const g of P.values()) g.prim.show = base && kindOn(g.kind) && lineOn(g.kind, g.line);
   if (X.shafts) X.shafts.show = base && ug && ctl.stations;
-  if (X.labels) { X.labels.show = base && ug && labelsOn; if (X.labels.show) for (const m of X.labelMeta) m.l.show = kindOn(m.kind) && lineOn(m.kind, m.line, m.lines); }
+  if (X.labels) { X.labels.show = base && ug && labelsOn; if (X.labels.show) for (const m of X.labelMeta) m.l.show = m.tier <= labelTier && kindOn(m.kind) && lineOn(m.kind, m.line, m.lines) && (ctl.future || !m.planned); }
   for (const t of X.proj) t.prim.show = base && ug && belowGround && kindOn(t.kind) && lineOn(t.kind, t.line);
 }
-const styleKey = () => `${ctl.bands}|${ctl.published}`;
+/* Per-instance restyle key: depth-band tint · published-only filter · Future toggle (planned, never-built items of any kind hide with it). */
+const styleKey = () => `${ctl.bands}|${ctl.published}|${ctl.future}`, STYLE_NONE = "false|false|true";
+const isShown = s => layerOn && !!s._drawn && kindOn(s.kind) && lineOn(s.kind, s.line) && (!ctl.published || s._pub) && (ctl.future || s.status !== "planned");
+/* Label tier for a camera height above ground, with 15 % hysteresis so a hovering camera does not flicker labels. */
+const tierFor = agl => agl > LABEL_TIER_M[0] * (labelTier > 0 ? 1.15 : 1) ? 0 : agl > LABEL_TIER_M[1] * (labelTier > 1 ? 1.15 : 1) ? 1 : 2;
 function restyle() {
   const key = styleKey(); let pending = false; for (const g of P.values()) if (g.styled !== key) pending = true;
   if (!pending || postRenderFn) return;
@@ -383,7 +449,7 @@ function applyRestyle() {          // runs after each frame until every primitiv
       let a = null; try { a = g.prim.getGeometryInstanceAttributes(m.id); } catch { a = null; } if (!a) continue;
       const col = ctl.bands ? css(bandOf(m.rep).c, m.alpha) : m.base;
       a.color = C.ColorGeometryInstanceAttribute.toValue(col, a.color);
-      a.show = C.ShowGeometryInstanceAttribute.toValue(!ctl.published || m.pub, a.show);
+      a.show = C.ShowGeometryInstanceAttribute.toValue((!ctl.published || m.pub) && (ctl.future || !m.planned), a.show);
     }
     g.styled = key;
   }
@@ -408,18 +474,21 @@ function pickedVertex(s) {
 }
 function approxReason(s) {
   const r = [];
-  if (s.depth_source === "default") r.push("depth is the line default, not a published figure"); else if (s.depth_source === "interpolated") r.push("depth interpolated between published points"); else if (s.depth_source === "osm_layer") r.push("depth from the OpenStreetMap layer tag (schematic)");
+  if (s.level_basis === "derived") r.push(s.depth_source === "interpolated" ? "level read off the line's interpolated tunnel profile (±), not a published depth" : "level derived from the published vertical ordering of the lines at this station (which is above which), not a published depth");
+  else if (s.nominal && s.depth_source === "default") r.push("nominal placeholder: no source states this depth");
+  else if (s.depth_source === "default") r.push(RAIL_KINDS.has(s.kind) ? "depth is the line default, not a published figure" : "depth is a default for this kind, not a published figure"); else if (s.depth_source === "interpolated") r.push("depth interpolated between published points"); else if (s.depth_source === "osm_layer") r.push("depth from the OpenStreetMap layer tag (schematic)");
   if (s.confidence === "low") r.push("low confidence (inferred alignment or uncited figure)");
   if (s.approx && !r.length) r.push("schematic alignment, not a survey");
   return r.join(" · ") || "not a survey";
 }
 function badgesFor(s) {
   const b = [], src = (s.sources || []).join(" ").toLowerCase();
-  if (s._pub) b.push({ text: "published", kind: "official", title: "depth from an official or press publication (see sources)" });
-  if (src.includes("mp2025") || /data\.gov|lta\.gov|pub\.gov|ura\.gov|ema\.gov|jtc\.gov|mse\.gov/.test(src)) b.push({ text: "official", kind: "official", title: "alignment / facts from a Singapore government source (URA Master Plan 2025, LTA, PUB…)" });
+  if (s._pub) { const gov = GOV_RE.test(src); b.push({ text: "published", kind: gov ? "official" : "", title: gov ? "depth figure from a Singapore government publication (LTA / PUB / NLB… — see sources)" : "depth figure from a non-government publication (Wikipedia, press, engineering papers — see sources); not a government survey" }); }
+  if (s.level_basis === "derived") b.push({ text: "derived", kind: "approx", title: approxReason(s) });
+  if (src.includes("mp2025") || GOV_RE.test(src)) b.push({ text: "official", kind: "official", title: "alignment / facts from a Singapore government source (URA Master Plan 2025, LTA, PUB…)" });
   if (/\bosm\b|openstreetmap/.test(src) || /^(water|ped|road|cable|pipe):/.test(s.id)) b.push({ text: "OSM", kind: "osm", title: "OpenStreetMap geometry (ODbL)" });
   if (/wikipedia|wikidata/.test(src)) b.push({ text: "wiki", kind: "", title: "facts from Wikipedia (CC BY-SA 4.0) / Wikidata (CC0)" });
-  if (s.approx || !s._pub || s.confidence === "low") b.push({ text: "approx", kind: "approx", title: approxReason(s) });
+  if ((s.approx || !s._pub || s.confidence === "low") && s.level_basis !== "derived") b.push({ text: "approx", kind: "approx", title: approxReason(s) });   // the "derived" chip above already carries the approx class + reason
   if (s.status === "construction") b.push({ text: "u/c", kind: "", title: s.status_detail || "under construction" }); else if (s.status === "planned") b.push({ text: "planned", kind: "", title: s.status_detail || "planned, not built" });
   return b;
 }
@@ -432,7 +501,7 @@ function alignmentText(s) {
   if (src.includes("mp2025") || /mrt_lines|master plan/.test(src)) bits.push("official URA Master Plan 2025 rail layer (plan view)");
   else if (/\bosm\b|openstreetmap/.test(src) || /^(water|ped|road|cable|pipe):/.test(s.id)) bits.push("OpenStreetMap ways");
   else bits.push("hand-digitised from published descriptions (schematic)");
-  bits.push(`depth ${srcWord(s.depth_source)}${s.inherited_from ? ` (from research item ${s.inherited_from})` : ""}`);
+  bits.push(`depth ${srcWord(s)}${s.inherited_from ? ` (from research item ${s.inherited_from})` : ""}`);
   return bits.join(" · ");
 }
 function sourcesHtml(s) {
@@ -457,7 +526,7 @@ function crossingSection(s, xs) {
     html: more + `<p class="muted">Separation is the difference between two depth figures (published, interpolated or default) where the alignments cross — not a survey.</p>` };
 }
 function cardFor(s, at) {
-  const kind = KIND[s.kind] || KIND.other, np = nameParts(s), { v, how } = at || { v: s._mid, how: "mid" }, g = ground(v[0], v[1]);
+  const kind = KIND[s.kind] || KIND.other, np = nameParts(s), { v, how } = at || { v: s._mid, how: "mid" }, g = ground(v[0], v[1]), dem = demAt(v[0], v[1]);
   const inter = (Array.isArray(s.interchange) ? s.interchange : []).filter(l => l && l !== s.line);
   const len = s._len || s.length_m || null;
   const rows = [
@@ -465,10 +534,10 @@ function cardFor(s, at) {
     ["Line", s.line ? chips([{ text: s.line, colour: lineColour(s.line) || "#888", title: lineName(s.line) || s.line }]) : null, { html: true }],
     ["Bore", s.bore === "up" || s.bore === "down" ? `${s.bore} track (one of two bores)` : s.bore === "single" ? "single bore" : null],
     ["Operator", s.operator],
-    [how === "click" ? "Depth at the click" : "Depth (mid-point)", `${fmtDepth(v[2])} below ground · ${srcWord(s.depth_source)} · confidence ${s.confidence || "?"}`],
+    [how === "click" ? "Depth at the click" : "Depth (mid-point)", `${fmtDepth(v[2])} below ground · ${srcWord(s)} · confidence ${s.confidence || "?"}`],
     ["Depth along it", Number.isFinite(s._min) && Number.isFinite(s._max) && Math.abs(s._min - s._max) >= 0.5 ? `${fmtDepth(s._max)} to ${fmtDepth(s._min)}` : null],
     ["Published range", Array.isArray(s.depth_range_m) && s.depth_range_m.length === 2 ? `${fmtDepth(s.depth_range_m[0])} to ${fmtDepth(s.depth_range_m[1])}` : null],
-    ["Ground here", `${fmtNum(g)} m (DEM)`],
+    ["Ground here", groundText(dem, g), { html: true }],
     ["Section", sectionText(s)],
     ["Length", len ? (len >= 1000 ? `${fmtNum(len / 1000, 1)} km` : `${fmtNum(len)} m`) : null],
     ["Opened", s.opened],
@@ -476,13 +545,19 @@ function cardFor(s, at) {
     ["Stacked platforms", s.stacked ? "yes (published)" : null],
     ["Interchange with", inter.length ? chips(inter.map(l => ({ text: l, colour: lineColour(l) || "#888", title: lineName(l) || l }))) : null, { html: true }],
     ["Alignment", alignmentText(s)],
-  ];
+  ].filter(r => r[1] !== null && r[1] !== undefined && r[1] !== "");     // unknown fields are omitted, never shown as "null"
   const sections = []; const xs = S.xBy.get(s.id); if (xs?.length) sections.push(crossingSection(s, xs));
   sections.push({ id: "src", title: "Notes & sources", html: sourcesHtml(s) || `<p class="muted">No notes.</p>` });
   const actions = [{ label: "Look at it", title: "Fly the x-ray camera to this structure (enters Underground mode)", run: () => lookAt(s) }];
   if (s.line && (s.kind === "rail_tunnel" || s.kind === "rail_station" || s.kind === "future_rail")) actions.push({ label: "Depth profile", title: `Open the ${lineName(s.line) || s.line} depth profile (Underground tools)`, run: () => T.emit("underground:profile", s.line) });
   return { key: `ug:${s.id}`, title: np.title, subtitle: [np.sub, s.kind === "rail_station" && s.operator ? s.operator : null].filter(Boolean).join(" · ") || kind.l, badges: badgesFor(s), rows, sections, actions,
-    source: `Depths are published figures, interpolated between published points, or line defaults — never a survey. ${alignmentText(s).split(" · ")[0]}. Sources listed above; register: docs/twin/UNDERGROUND_SOURCES.md.` };
+    source: `Depths are published figures, interpolated between published points, derived from a published ordering, or line defaults — never a survey; ground = bare-earth estimate of the surface DEM (est.). ${alignmentText(s).split(" · ")[0]}. Sources listed above; register: docs/twin/UNDERGROUND_SOURCES.md.` };
+}
+/* "Ground here": the DEM is a surface model — where it sits well above the bare-earth estimate it is reading building tops / canopy. */
+function groundText(dem, bare) {
+  const gap = dem - bare;
+  if (gap >= 3) return `${esc(fmtNum(dem))} m DEM — surface model reading building tops / tree canopy here · bare-earth est. ${esc(fmtNum(bare))} m (the structure hangs from the estimate) ${chips([{ text: "est.", colour: "#8a8f98", title: `bare-earth estimate: ${groundModelName()}; the DEM (${T.terrain?.source || "SRTM-type"}) is a surface model, not a survey` }])}`;
+  return `${esc(fmtNum(dem))} m (DEM, surface model; bare-earth est. agrees within 3 m)`;
 }
 function wireCardLinks() {
   const el = document.getElementById("card"); if (!el || el._ugWired) return; el._ugWired = true;
@@ -497,18 +572,18 @@ function lookAt(s) {
 const byId = p => S.byId.get(typeof p === "string" ? p : p?.id) || null;
 
 /* ---------- module ---------- */
-const toggle = (key, label, badge, hint) => ({ label, kind: "toggle", badge, title: hint, get: () => !!ctl[key], set: v => { ctl[key] = !!v; saveCtl(); applyVisibility(); } });
+const toggle = (key, label, badge, hint, after) => ({ label, kind: "toggle", badge, title: hint, get: () => !!ctl[key], set: v => { ctl[key] = !!v; saveCtl(); applyVisibility(); after?.(); } });
 const mod = {
   id: MODULE, label: "Underground structures (3D)", group: "Underground", defaultOn: false,
-  provenance: "Official MP2025 rail alignment + station footprints (data.gov.sg), OpenStreetMap tunnels, culverts, pipes (ODbL), hand-researched tunnels, caverns and shafts · depths = published figures, interpolated between them, or line defaults — not a survey",
-  badges: [{ text: "official", kind: "official", title: "rail alignment + station footprints: URA Master Plan 2025 (data.gov.sg)" }, { text: "OSM", kind: "osm", title: "road tunnels, pedestrian links, culverts, pipes, cables: OpenStreetMap (ODbL)" }, { text: "approx", kind: "approx", title: "depths are published, interpolated or line defaults (each card says which); alignments schematic where no official geometry exists" }],
+  provenance: "Official MP2025 rail alignment + station footprints (data.gov.sg), OpenStreetMap tunnels, culverts, pipes (ODbL), hand-researched tunnels, caverns and shafts · depths = published figures, interpolated between them, derived from published orderings, or line defaults — not a survey · ground = bare-earth estimate of the surface DEM (est.)",
+  badges: [{ text: "official", kind: "official", title: "rail alignment + station footprints: URA Master Plan 2025 (data.gov.sg)" }, { text: "OSM", kind: "osm", title: "road tunnels, pedestrian links, culverts, pipes, cables: OpenStreetMap (ODbL)" }, { text: "approx", kind: "approx", title: "depths are published, interpolated, derived from a published ordering or line defaults (each card says which); alignments schematic where no official geometry exists; ground = bare-earth estimate of the SRTM-type surface DEM" }],
   legend: [["#d42e12", "NSL"], ["#009645", "EWL"], ["#9900aa", "NEL"], ["#fa9e0d", "CCL"], ["#005ec4", "DTL"], ["#9d5b25", "TEL"], ["#97c616", "CRL (u/c)"], ["#0099aa", "JRL (u/c)"],
     ["#b8bec7", "road tunnel"], ["#d9c39a", "pedestrian link"], ["#8b5a2b", "sewer (DTSS)"], ["#e6c229", "cable tunnel"], ["#2e86de", "water / culvert"], ["#5b7fa6", "utility tunnel"], ["#f39c12", "gas"], ["#a855f7", "cavern"], ["#6b7280", "depot"],
     [BANDS[0].c, `band: ${BANDS[0].l}`], [BANDS[1].c, `band: ${BANDS[1].l}`], [BANDS[2].c, `band: ${BANDS[2].l}`]],
   controls: [
     toggle("rail", "MRT tunnels (official alignment)", { text: "official", kind: "official" }, "Every bore of the MP2025 rail layer as a 5.8 m tube at depth; twin bores side by side or stacked where published"),
     toggle("stations", "Stations + depots", { text: "official", kind: "official" }, "MP2025 station footprints extruded over the platform level with a shaft to the surface; label = each line's platform depth and its source"),
-    toggle("future", "Future / under construction", { text: "approx", kind: "approx" }, "CRL, DTL3e, TEL5, RTS and reserved alignments as translucent tubes"),
+    toggle("future", "Future / under construction", { text: "approx", kind: "approx" }, "CRL, DTL3e, TEL5, RTS and reserved alignments as translucent tubes; also governs planned, never-built proposals of other kinds (Underground Science City)", restyle),
     toggle("road", "Road tunnels", { text: "OSM", kind: "osm" }, "OpenStreetMap tunnel carriageways as 12 × 6 m box sections (depth from the layer tag or the −12 m default)"),
     toggle("ped", "Pedestrian links", { text: "OSM", kind: "osm" }, "Underpasses and station links as 4 × 3 m box sections"),
     toggle("sewer", "Sewer tunnels (DTSS)", { text: "approx", kind: "approx" }, "PUB Deep Tunnel Sewerage System phases 1–2 (schematic alignment, published depths where known)"),
@@ -519,7 +594,7 @@ const mod = {
     toggle("caverns", "Caverns, shafts + other", { text: "approx", kind: "approx" }, "Jurong Rock Caverns, service reservoirs, Battlebox, cable shafts, underground substations"),
     { label: "Rail line", kind: "select", options: [["all", "all lines"], ...LINE_FILTER.map(l => [l, l])], title: "Isolate one line's tunnels and stations (see which bores sit beside or under each other)", get: () => ctl.line, set: v => { ctl.line = LINE_FILTER.includes(v) ? v : "all"; saveCtl(); applyVisibility(); } },
     { label: "Colour by depth band", kind: "toggle", title: "Tint every structure by its depth: green 0–15 m · blue 15–40 m · pink below 40 m", get: () => ctl.bands, set: v => { ctl.bands = !!v; saveCtl(); restyle(); } },
-    { label: "Published depths only", kind: "toggle", badge: { text: "official", kind: "official" }, title: "Hide every structure whose depth is a line default, interpolated or an OpenStreetMap layer tag", get: () => ctl.published, set: v => { ctl.published = !!v; saveCtl(); restyle(); } },
+    { label: "Published depths only", kind: "toggle", badge: { text: "official", kind: "official" }, title: "Hide every structure whose depth is a line default, derived from a published ordering, interpolated or an OpenStreetMap layer tag", get: () => ctl.published, set: v => { ctl.published = !!v; saveCtl(); restyle(); } },
   ],
   async init(_T) {
     T = _T; scene = T.scene; labelsOn = T.state.labels !== false; ugOn = !!T.state.underground;
@@ -530,7 +605,7 @@ const mod = {
     prepare(data);
     T.data.json(`${ug}/crossings.json`).then(indexCrossings).catch(() => {});
     build(); buildStationExtras(); buildLabels();
-    if (ctl.bands || ctl.published) restyle();
+    if (ctl.bands || ctl.published || !ctl.future) restyle();
     scene.canvas.addEventListener("pointerdown", onPointerDown, { passive: true });
     wireCardLinks();
     offs.push(T.on("labels", on => { labelsOn = on !== false; applyVisibility(); }));
@@ -549,8 +624,11 @@ const mod = {
   setVisible(on) { layerOn = !!on; applyVisibility(); },
   onCamera(cam) {
     if (!cam || !Number.isFinite(cam.height)) return;
-    const below = ugOn && cam.height < ground(cam.lon, cam.lat) - 0.5;
-    if (below !== belowGround) { belowGround = below; if (below) buildTraces(); applyVisibility(); }
+    const dem = demAt(cam.lon, cam.lat), below = ugOn && cam.height < dem - 0.5, tier = tierFor(cam.height - dem);
+    let changed = false;
+    if (below !== belowGround) { belowGround = below; if (below) buildTraces(); changed = true; }
+    if (tier !== labelTier) { labelTier = tier; changed = true; }
+    if (changed) applyVisibility();
   },
   pick(picked) { const id = picked?.id; if (!id || id.module !== MODULE) return undefined; const s = S.byId.get(id.key); return s ? cardFor(s, pickedVertex(s)) : undefined; },
   search(q) {
@@ -558,9 +636,15 @@ const mod = {
     const hits = [];
     for (const it of S.list) { if (it.surface) continue; const i = it._hay.indexOf(s); if (i === -1) continue; hits.push([i, it]); if (hits.length >= 60) break; }
     hits.sort((a, b) => a[0] - b[0] || (b[1]._pub - a[1]._pub));
-    return hits.slice(0, 8).map(([, it]) => ({ label: nameParts(it).title, sub: `${(KIND[it.kind] || KIND.other).l}${it.line ? ` · ${it.line}` : ""} · ${fmtDepth(it._rep)} (${srcWord(it.depth_source)})`, lon: it._mid[0], lat: it._mid[1], height: it.geometry === "line" ? 1600 : 600, id: it.id, action: () => lookAt(it) }));
+    return hits.slice(0, 8).map(([, it]) => ({ label: nameParts(it).title, sub: `${(KIND[it.kind] || KIND.other).l}${it.line ? ` · ${it.line}` : ""} · ${fmtDepth(it._rep)} (${srcWord(it)})${it.status && it.status !== "open" ? ` · ${it.status}` : ""}`, lon: it._mid[0], lat: it._mid[1], height: it.geometry === "line" ? 1600 : 600, id: it.id, action: () => lookAt(it) }));
   },
-  stats: () => ({ source: stats.source, structures: stats.structures, drawn: { ...stats.drawn }, skipped: stats.skipped, surfaceLeftToUtilities: stats.surfaceSkipped, stations: { ...stats.stations }, tunnelDepths: { ...stats.tunnels }, labels: stats.labels, traces: stats.traces, crossings: stats.crossings, lineFilter: ctl.line, depthBands: ctl.bands, publishedOnly: ctl.published }),
+  /* drawn = built at init (never changes); shown = what the current filters leave visible (layer, kind toggles, Rail line, Published only, Future). */
+  stats: () => {
+    const shown = {}; let shownN = 0, drawnN = 0;
+    for (const s of S.list) { if (!s._drawn) continue; drawnN++; if (isShown(s)) { shown[s.kind] = (shown[s.kind] || 0) + 1; shownN++; } }
+    return { source: stats.source, structures: stats.structures, drawn: { ...stats.drawn }, drawnTotal: drawnN, shown, shownTotal: shownN, hiddenByFilters: drawnN - shownN, skipped: stats.skipped, surfaceLeftToUtilities: stats.surfaceSkipped,
+      stations: { ...stats.stations }, tunnelDepths: { ...stats.tunnels }, labels: stats.labels, labelTier, traces: stats.traces, crossings: stats.crossings, lineFilter: ctl.line, depthBands: ctl.bands, publishedOnly: ctl.published, future: ctl.future, groundModel: groundModelName() };
+  },
   destroy() {
     for (const g of P.values()) scene.primitives.remove(g.prim); P.clear();
     for (const p of [X.shafts, X.labels]) if (p) scene.primitives.remove(p); for (const t of X.proj) scene.primitives.remove(t.prim);

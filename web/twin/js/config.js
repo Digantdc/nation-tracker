@@ -9,7 +9,7 @@ export const DEV = q.get("dev") === "1";
 const CESIUM_VERSION = "1.148";
 
 export default {
-  version: 3,
+  version: 4,
   grid: { lon0: 103.55, lat0: 1.10, cell: 0.02, txMax: 27, tyMax: 19 },
   tileRadius: 2,              // grid cells streamed around the camera footprint (eye-level views) — overridden by the quality profile
   tileRadiusByHeight: [[3000, 2], [10000, 3], [Infinity, 4]],   // [maxCameraHeightM, radius]: wider ring from higher up (quality "high")
@@ -20,12 +20,18 @@ export default {
 
   /* Render-quality profiles (TWIN.state.quality, persisted as localStorage "sgtwin-quality"; header selector; event "quality").
      tileRadiusByHeight = ring streamed around the camera at eye level; above islandHeight the ring is replaced by every grid
-     cell the view rectangle touches (nearest first) capped at maxTilesInView, so the island view at "high" streams all of
-     Singapore. lodHeight = camera height above which buildings.js skips unnamed buildings under lodMinH metres. */
+     cell the view rectangle touches (nearest first) capped at maxTilesInView, so the island view at "medium"/"high" streams all
+     of Singapore ("low" keeps the nearest 160 cells: the far half of the island stays empty — the escape hatch the low-fps hint
+     points at). lodHeight = camera height above which buildings.js skips unnamed buildings under lodMinH metres.
+     Island band (>= islandHeight), two steps so the density does not collapse in one camera event (perf review P4, measured on
+     130,704 SG buildings): below lod.farH the "mid" rule keeps named buildings, buildings at least islandMidH m tall whose height is
+     KNOWN (an OSM tag or storeys — 98 % of heights are estimates and a class default must not pass a height test) or footprints at
+     least islandMidExt m across (medium: 46.5k = 36 %); from lod.farH up only the "far" rule (islandMinH / islandMinExt; medium:
+     35.3k = 27 %). The district rule (lodHeight..islandHeight) keeps 74.5 %. */
   quality: {
-    low:    { label: "Low",    resolutionScale: 0.7,  msaa: 1, fxaa: false, sse: 4,   tileRadiusByHeight: [[3000, 1], [10000, 2], [Infinity, 2]], maxTilesLoaded: 320, maxTilesInView: 320, islandHeight: 12000, lodHeight: 4000, lodMinH: 12, islandMinH: 30, islandMinExt: 80, fogDensity: 0.00018 },
-    medium: { label: "Medium", resolutionScale: 0.85, msaa: 2, fxaa: true,  sse: 2.5, tileRadiusByHeight: [[3000, 2], [10000, 3], [Infinity, 3]], maxTilesLoaded: 320, maxTilesInView: 320, islandHeight: 12000, lodHeight: 6000, lodMinH: 10, islandMinH: 22, islandMinExt: 60, fogDensity: 0.00014 },
-    high:   { label: "High",   resolutionScale: 1.0,  msaa: 4, fxaa: true,  sse: 2,   tileRadiusByHeight: [[3000, 2], [10000, 3], [Infinity, 4]], maxTilesLoaded: 320, maxTilesInView: 320, islandHeight: 12000, lodHeight: 8000, lodMinH: 9,  islandMinH: 18, islandMinExt: 50, fogDensity: 0.00012 },
+    low:    { label: "Low",    resolutionScale: 0.7,  msaa: 1, fxaa: false, sse: 4,   tileRadiusByHeight: [[3000, 1], [10000, 2], [Infinity, 2]], maxTilesLoaded: 320, maxTilesInView: 160, islandHeight: 12000, lodHeight: 4000, lodMinH: 12, islandMinH: 30, islandMinExt: 80, islandMidH: 22, islandMidExt: 50, fogDensity: 0.00018 },
+    medium: { label: "Medium", resolutionScale: 0.85, msaa: 2, fxaa: true,  sse: 2.5, tileRadiusByHeight: [[3000, 2], [10000, 3], [Infinity, 3]], maxTilesLoaded: 320, maxTilesInView: 320, islandHeight: 12000, lodHeight: 6000, lodMinH: 10, islandMinH: 22, islandMinExt: 60, islandMidH: 15, islandMidExt: 35, fogDensity: 0.00014 },
+    high:   { label: "High",   resolutionScale: 1.0,  msaa: 4, fxaa: true,  sse: 2,   tileRadiusByHeight: [[3000, 2], [10000, 3], [Infinity, 4]], maxTilesLoaded: 320, maxTilesInView: 320, islandHeight: 12000, lodHeight: 8000, lodMinH: 9,  islandMinH: 18, islandMinExt: 50, islandMidH: 12, islandMidExt: 28, fogDensity: 0.00012 },
   },
   qualityDefault: "medium",
   /* Camera-height level of detail (main.js applyLod; 2026-12-24 perf pass). band = street (< streetH) / district / island (>= islandHeight).
@@ -33,11 +39,14 @@ export default {
      lazy = init() (and its data fetch) waits until the camera first enters an allowed band, so the island view boots with buildings,
      areas, rail, places and the live layers only. islandMinH / islandMinExt (quality profiles) = what buildings.js still draws from
      the island: named buildings, anything at least islandMinH m tall, or footprints at least islandMinExt m across.
-     tickEvery = per-band frame skipping for per-frame modules (dt is accumulated, so the simulation keeps its pace). */
-  lod: { streetH: 2500, islandH: 12000,
+     tickEvery = per-band frame skipping for per-frame modules (dt is accumulated, so the simulation keeps its pace).
+     hysteresis = the band only changes once the height crosses a threshold by this fraction (street is left above streetH × 1.1,
+     island below islandH × 0.9), so a camera hovering at 2.5 km or 12 km does not flip every module 4× a second (perf review P8).
+     farH = height above which buildings.js hides its island "mid" set (see the quality profiles). */
+  lod: { streetH: 2500, islandH: 12000, farH: 20000, hysteresis: 0.1,
     gate: { utilities: "district", utilities_water: "district", utilities_pipelines: "district", aero_ports: "district", nature: "district",
-            roads: "street", signs: "street" },   // underground + underground_tools draw at every band (cheap; the x-ray view needs them from the island)
-    lazy: ["utilities", "aero_ports", "nature", "roads", "signs"],
+            roads: "street", signs: "street", transport: "street" },   // underground + underground_tools draw at every band (cheap; the x-ray view needs them from the island)
+    lazy: ["utilities", "aero_ports", "nature", "roads", "signs", "transport"],
     tickEvery: { island: { trains: 3, vehicles: 2, flights: 2 }, district: { trains: 2 } } },
   perfGuard: { fps: 20, seconds: 10, repeatAfterS: 180 },   // fps below `fps` for `seconds` → hint "try quality: low" (at most once per repeatAfterS)
 
@@ -48,9 +57,13 @@ export default {
             credit: "OneMap © Singapore Land Authority" },
 
   paths: { bld: "bld", roads: "roads", rail: "rail", underground: "underground", utilities: "utilities",
-           nature: "nature", pois: "pois", aero: "aero", ports: "ports", live: "live", terrain: "terrain" },
+           nature: "nature", pois: "pois", aero: "aero", ports: "ports", live: "live", terrain: "terrain",
+           transport: "transport", signs: "signs", heritage: "heritage" },   // transport/ = LTA bus stops, MRT exits, HDB car parks, cycling paths (CONTRACT Additions, E2)
 
-  /* One file per layer module (§4). Missing files are tolerated: main.js logs console.info and moves on. */
+  /* One file per layer module (§4). Missing files are tolerated: main.js logs console.info and moves on — but a missing file still
+     costs three import attempts (~1.5 s) before boot continues, so list a module only once its file exists. Pending:
+     "./transport.js" (group Transport, OFFICIAL; draws data/twin/transport/* in the street band — cfg.paths.transport and the
+     lod gate/lazy entries above are already in place; add the entry here when the file lands). */
   modules: ["./buildings.js", "./areas.js", "./rail.js", "./roads.js", "./underground.js", "./utilities.js", "./nature.js",
             "./pois.js", "./aero_ports.js", "./live.js", "./flights.js", "./vehicles.js", "./trains.js", "./signs.js", "./underground_tools.js"],
   groups: ["City", "Transport", "Underground", "Utilities", "Nature", "Places", "Live", "Sim"],
@@ -60,13 +73,15 @@ export default {
 
   /* Viewpoints: height = metres above the ellipsoid (flat terrain). agl = metres above the TERRAIN at lon/lat — used instead of
      height whenever data/twin/terrain is loaded (so the eye stays 1.7 m above a roof or a summit whatever the DEM says there).
-     stand:true = eye-level views (free camera, drag to look). */
+     roof = a building id: the eye stands 1.7 m above THAT footprint's extruded top (tile z + h) as soon as its tile is loaded
+     (main.js viewpointHeight / settleViewpoint); height / agl are only the fallback until then. stand:true = eye-level views. */
   viewpoints: [
-    /* SkyPark deck = OSM roof of the three towers (193 m); the eye stands 1.7 m above it at the deck's bay-side edge */
-    { id: "mbs",      label: "MBS SkyPark → skyline",  lon: 103.86042, lat: 1.28358, height: 196.5, agl: 196.5, heading: 285, pitch: -5, stand: true,
-      note: "Standing on the SkyPark, 195 m up: Marina Bay and the CBD skyline ahead, the sea and Sentosa to the left." },
-    { id: "mbs_sea",  label: "MBS SkyPark → sea",      lon: 103.86015, lat: 1.28240, height: 196.5, agl: 196.5, heading: 160, pitch: -6, stand: true,
-      note: "South end of the deck, facing the Singapore Strait anchorage and Marina Barrage." },
+    /* SkyPark = OSM way w116800998 (bld/15_9.json: z 4 m, slab 197–211 m, h 207) — both eyes stand INSIDE that ring (checked 2026-12-25
+       with point-in-ring against the tile; the old coordinates hung beside the slab / inside it). height = 207 + 1.7 (flat), agl = 211 + 1.7 − DEM. */
+    { id: "mbs",      label: "MBS SkyPark → skyline",  lon: 103.86102, lat: 1.28445, height: 208.7, agl: 212.2, roof: "w116800998", heading: 275, pitch: -5, stand: true,
+      note: "Standing on the SkyPark, 211 m up at the north end of the deck: Marina Bay and the CBD skyline ahead, the sea and Sentosa to the left." },
+    { id: "mbs_sea",  label: "MBS SkyPark → sea",      lon: 103.86019, lat: 1.28269, height: 208.7, agl: 204.7, roof: "w116800998", heading: 140, pitch: -6, stand: true,
+      note: "South end of the deck, over Tower 1: Marina Barrage to the left, the Singapore Strait anchorage ahead." },
     { id: "merlion",  label: "Merlion",                lon: 103.8545, lat: 1.2868, height: 8,   agl: 8,   heading: 112, pitch: -3,  stand: true },
     { id: "changi",   label: "Changi control tower",   lon: 103.9915, lat: 1.3644, height: 85,  agl: 85,  heading: 35,  pitch: -18, stand: true },
     { id: "changi_02l", label: "Changi runway 02L threshold", lon: 103.97746, lat: 1.34895, height: 3, agl: 3, heading: 23, pitch: -2, stand: true,
@@ -113,6 +128,9 @@ export default {
       { what: "Underground pipe networks (PUB water + sewer, SP Group cables, City Energy gas)", why: "not published; only published tunnels are drawn, schematic (APPROX)", phase: 3 },
       { what: "NParks Trees.SG (every street tree)", why: "terms require NParks consent for bulk use; OSM tree sample + Heritage Trees only", phase: null },
       { what: "Building textures / roof shapes / real 3D Tiles", why: "phase 2 (client-side extrusion today: flat roofs, class colours)", phase: 2 },
+      { what: "Measured building heights",        why: "98.4 % of the 187,982 heights are estimates — storeys × 3.3 m or a class default (OSM height tags on 2,937 buildings; bld/stats.json estimated_share); surveyed heights / 3D Tiles in phase 2", phase: 2 },
+      { what: "Bus stops, MRT exits, HDB car parks, cycling paths on the map", why: "data/twin/transport/* is built (LTA / HDB via data.gov.sg) but no module draws it yet — transport.js is pending", phase: 1 },
+      { what: "Police posts / fire stations as their own building class", why: "the ETL files them under Civic / government; POI pins (SPF, SCDF) mark them until build_tiles.py gets police / fire classes", phase: 1 },
       { what: "Bare-earth terrain",                  why: "the DEM is an SRTM surface model (canopy and tall-building clusters read high); own terrain in phase 2", phase: 2 },
       { what: "Public site /nation/twin/",           why: "localhost-first; publishes only on the owner's word (phase 4)",             phase: 4 },
     ],
@@ -124,17 +142,19 @@ export default {
     ],
   },
 
-  /* Building classes (§3.1 c) → muted palette. */
+  /* Building classes (§3.1 c) → muted palette. office is a clearly different blue from commercial / retail (the three were within a few
+     units of each other); police / fire are ready for the ETL (build_tiles.py still files both under civic — see coverage.notYet). */
   classColors: {
-    hdb: "#d9c7a8", residential: "#cdbba3", house: "#c9b89c", condo: "#9fb0c4", commercial: "#7f98b8", office: "#7a92b3",
+    hdb: "#d9c7a8", residential: "#cdbba3", house: "#c9b89c", condo: "#9fb0c4", commercial: "#7f98b8", office: "#5c6f9e",
     retail: "#90a5bf", hotel: "#9a7a98", industrial: "#737c88", warehouse: "#7d858f", civic: "#6fa3a0", education: "#d2a85c",
     health: "#8fc3a7", religious: "#a48bc9", transport: "#6fb6c9", military: "#8a8f7a", utility: "#8e949c", parking: "#9a9ea6",
-    other: "#a3a7ad",
+    police: "#2b4fa8", fire: "#c0392b", other: "#a3a7ad",
   },
   classLabels: {
     hdb: "HDB block", residential: "Residential", house: "House", condo: "Condominium", commercial: "Commercial", office: "Office",
     retail: "Retail", hotel: "Hotel", industrial: "Industrial", warehouse: "Warehouse", civic: "Civic / government", education: "Education",
-    health: "Health", religious: "Religious", transport: "Transport", military: "Military", utility: "Utility", parking: "Car park", other: "Other",
+    health: "Health", religious: "Religious", transport: "Transport", military: "Military", utility: "Utility", parking: "Car park",
+    police: "Police", fire: "Fire station", other: "Other",
   },
   neighbourAlpha: 0.35,       // JB / Batam buildings (tile flag x:1) when the "Neighbouring JB / Batam" sub-row is on
 

@@ -11,9 +11,9 @@
      that pass runs in onCamera only when the cell box or the band changed. Name labels within 650 m of the view centre
      below 1,600 m. Every billboard exists once (built in chunks at load, hidden above 3 km); nothing is created per frame.
    Both chip sets are built once per category change and switched by LabelCollection.show, so a band change costs nothing. */
-import cfg from "./config.js?v=3";
-import { esc, title, distM, bearing, offsetM, pointInRing, bboxOf, ringCentroid } from "./util.js?v=3";
-import * as K from "./icons.js?v=3";
+import cfg from "./config.js?v=4";
+import { esc, title, distM, bearing, offsetM, pointInRing, bboxOf, ringCentroid } from "./util.js?v=4";
+import * as K from "./icons.js?v=4";
 
 const C = window.Cesium;
 const PIN_H = 3000, PIN_REACH = 0.05, PIN_FAR = 9000, LABEL_H = 1600, LABEL_R = 650, LABEL_MAX = 120, BUILD_CHUNK = 3000;
@@ -53,7 +53,7 @@ let consOn = saved._cons !== false;
 
 /* ---------- loading ---------- */
 async function loadAll(fresh) {
-  if (loading) return loading;
+  if (destroyed) return; if (loading) return loading;
   loading = (async () => {
     let doc = null;
     try { doc = await K.loadJSON(`${cfg.paths.pois}/pois.json`, { fresh }); have.pois = true; }
@@ -67,7 +67,9 @@ async function loadAll(fresh) {
     for (const h of herList) if (h && h.lon != null && h.lat != null && Number.isFinite(+h.lon) && Number.isFinite(+h.lat)) items.push({ id: h.id || `her_${items.length}`, n: h.n || h.name || "Heritage site", cat: "heritage", sub: h.kind || "historic_site", lon: +h.lon, lat: +h.lat, a: h.a || null,
       src: h.src || "NHB via data.gov.sg", bld: h.bld || null, photo: h.photo || null, desc: h.desc || null, props: { url: h.url || null, kind: h.kind || null }, official: !/openstreetmap|\bosm\b/i.test(h.src || "") });
     officialN = 0; for (const it of items) if (it.official) officialN++;
-    buildCats(); await build(); buildConservation(); assignPA(); updatePanel();
+    buildCats(); await build(); buildConservation();
+    const prevPA = paPending; if (prevPA) prevPA.catch(() => {}).then(() => assignPA()); else assignPA();   // a pass still running for the previous items aborts on the new buildGen; re-run it for these items
+    updatePanel();
     console.info(`[pois] ${items.length} places · ${cats.size} categories · official file ${have.pois ? "yes" : "no (OSM fallback)"}`);
   })();
   try { await loading; } finally { loading = null; }
@@ -121,6 +123,7 @@ const S_cons = [];
 async function assignPA() {
   if (paPending) return paPending;
   paPending = (async () => {
+    const gen = buildGen, mine = items;   // the items this pass is for; a newer load (buildGen moved on) or destroy() aborts it
     if (!PA) {
       try {
         const fc = await T.data.geojson("../geo/planning_areas.geojson"); const feats = [];
@@ -131,7 +134,8 @@ async function assignPA() {
       } catch (e) { console.info("[pois] planning areas unavailable, clustering by grid cell:", e.message); PA = { feats: [], centroid: new Map() }; }
     }
     let i = 0;
-    for (const it of items) { if (it.pa !== undefined) continue; it.pa = paOf(it.lon, it.lat); if (++i % 1500 === 0) await idle(); }
+    for (const it of mine) { if (destroyed || gen !== buildGen) return; if (it.pa !== undefined) continue; it.pa = paOf(it.lon, it.lat); if (++i % 1500 === 0) await idle(); }
+    if (destroyed || gen !== buildGen) return;
     recluster();
   })();
   try { await paPending; } finally { paPending = null; }
@@ -140,11 +144,14 @@ function paOf(lon, lat) {
   for (const f of PA.feats) for (let i = 0; i < f.rings.length; i++) { const b = f.bboxes[i]; if (lon < b[0] || lon > b[2] || lat < b[1] || lat > b[3]) continue; if (pointInRing(lon, lat, f.rings[i])) return f.name; }
   const [tx, ty] = T.geo.tileOf(lon, lat); const key = `cell ${tx}_${ty}`; if (!PA.centroid.has(key)) { const [w, s, e, n] = T.geo.tileRect(tx, ty); PA.centroid.set(key, [(w + e) / 2, (s + n) / 2]); } return key;
 }
+/* planning-area name for chips and cards; items outside every URA polygon are keyed `cell tx_ty` (offshore, coast, grid fringe) */
+const paName = pa => pa.startsWith("cell ") ? `Outside planning areas · grid ${pa.slice(5)}` : title(pa);
 const glyphOfGroup = g => { for (const c of cats.values()) if (c.group === g && c.on) return c.glyph; return "•"; };
 /* Two chip sets per planning area, both built here and switched by band in applyVisibility():
    chipsIsland — one chip: every switched-on place, glyph + colour of the biggest group (card: cluster:<pa>:*);
    chipsDistrict — the three largest groups side by side (card: cluster:<pa>:<group>). */
 function recluster() {
+  if (destroyed) return;
   chipsIsland.removeAll(); chipsDistrict.removeAll(); if (!PA) return;
   const counts = new Map();
   for (const it of items) { if (!it._cat?.on || !it.pa) continue; const g = it._cat.group || "other"; let m = counts.get(it.pa); if (!m) counts.set(it.pa, m = new Map()); m.set(g, (m.get(g) || 0) + 1); }
@@ -154,11 +161,11 @@ function recluster() {
     const groups = [...m.entries()].sort((a, b) => b[1] - a[1]); let total = 0; for (const [, n] of groups) total += n;
     const pos = C.Cartesian3.fromDegrees(c[0], c[1], 20), [g0, n0] = groups[0], G0 = GROUPS[g0] || GROUPS.other;
     chipsIsland.add({ ...base, position: pos, text: `${glyphOfGroup(g0)} ${total}`, font: CHIP_FONT_ISLAND, backgroundColor: K.color(G0[1], 0.92), pixelOffset: C.Cartesian2.ZERO,
-      id: { module: "pois", key: `cluster:${pa}:*`, tip: `${title(pa)} · ${total} places (${G0[0]} ${n0})` } });
+      id: { module: "pois", key: `cluster:${pa}:*`, tip: `${paName(pa)} · ${total} places (${G0[0]} ${n0})` } });
     const top = groups.slice(0, 3), cols = top.length;
     for (let k = 0; k < cols; k++) { const [g, n] = top[k], G = GROUPS[g] || GROUPS.other;
       chipsDistrict.add({ ...base, position: pos, text: `${glyphOfGroup(g)} ${n}`, backgroundColor: K.color(G[1], 0.92), pixelOffset: new C.Cartesian2((k - (cols - 1) / 2) * 50, 0),
-        id: { module: "pois", key: `cluster:${pa}:${g}`, tip: `${title(pa)} · ${G[0]}: ${n}` } }); }
+        id: { module: "pois", key: `cluster:${pa}:${g}`, tip: `${paName(pa)} · ${G[0]}: ${n}` } }); }
   }
   applyVisibility();
 }
@@ -169,6 +176,7 @@ const bandOf = cam => {
   return cam.height < STREET_H ? "street" : cam.height >= ISLAND_H ? "island" : "district";   // fallback: main.js thresholds
 };
 function applyVisibility() {
+  if (destroyed) return;
   band = bandOf(lastCam); const labelsOn = T.state.labels !== false;
   chipsIsland.show = visible && labelsOn && band === "island";
   chipsDistrict.show = visible && labelsOn && band === "district";
@@ -203,13 +211,14 @@ function updatePins(cam) {
   }
   pinsDrawn = drawn; bb.show = true;
 }
-function clearNameLabels() { if (nameLabels.length) nameLabels.removeAll(); labelById.clear(); lastLabelKey = ""; }
+function clearNameLabels() { if (!destroyed && nameLabels.length) nameLabels.removeAll(); labelById.clear(); lastLabelKey = ""; }
 const SEL = [];   // scratch [distance, index] pairs
 /* Name labels: the ≤ LABEL_MAX shown pins within LABEL_R of the view centre (camera below LABEL_H). The set is diffed
    against labelById — a camera step adds and removes a handful of labels instead of rebuilding all of them. */
 function updateNameLabels(cam) {
+  if (destroyed) return;
   if (!visible || !bb.show || cam.height > LABEL_H || T.state.labels === false) { clearNameLabels(); return; }
-  const clon = cam.centre.lon, clat = cam.centre.lat; const sel = SEL; sel.length = 0;
+  const clon = cam.centre?.lon ?? cam.lon, clat = cam.centre?.lat ?? cam.lat; const sel = SEL; sel.length = 0;
   for (let i = 0; i < N; i++) {
     const b = BILL[i]; if (b === null || !b.show) continue;
     const dx = LON[i] - clon; if (dx > 0.008 || dx < -0.008) continue; const dy = LAT[i] - clat; if (dy > 0.008 || dy < -0.008) continue;
@@ -273,12 +282,14 @@ function cardFor(it) {
 /* g = a group id (district chips) or "*" = every switched-on group (the island chip) */
 function clusterCard(pa, g) {
   const all = g === "*"; const list = items.filter(it => it.pa === pa && it._cat?.on && (all || (it._cat.group || "other") === g)); const G = all ? ["Places", "#7b8794"] : (GROUPS[g] || GROUPS.other);
-  const byCat = new Map(), byGroup = new Map();
-  for (const it of list) { byCat.set(it._cat.label, (byCat.get(it._cat.label) || 0) + 1); const gl = (GROUPS[it._cat.group] || GROUPS.other)[0]; byGroup.set(gl, (byGroup.get(gl) || 0) + 1); }
+  const byCat = new Map(), byGroup = new Map(); let nOff = 0;   // byCat: label → {n, off}; badges and the mix row come from the places actually counted (OSM-only categories such as hospital, office, mall must not read OFFICIAL)
+  for (const it of list) { let e = byCat.get(it._cat.label); if (!e) byCat.set(it._cat.label, e = { n: 0, off: 0 }); e.n++; if (it.official) { e.off++; nOff++; } const gl = (GROUPS[it._cat.group] || GROUPS.other)[0]; byGroup.set(gl, (byGroup.get(gl) || 0) + 1); }
+  const nOsm = list.length - nOff, mix = (n, off) => off === n ? `${n} official` : off === 0 ? `${n} OSM` : `${n} (${off} official, ${n - off} OSM)`;
   const c = PA?.centroid.get(pa) || [list[0]?.lon, list[0]?.lat];
-  const card = { key: `poi:cluster:${pa}:${g}`, title: `${title(pa)} — ${G[0]}`, subtitle: `${list.length} places · zoom below 3 km for pins`, badges: [{ text: "official", kind: "official", title: "Counts of official + OSM places" }, ...(list.some(i => !i.official) ? [{ text: "OSM", kind: "osm" }] : [])],
-    rows: [...byCat].sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, n]), sections: [], actions: [{ label: "Zoom in", title: "Pins and name labels appear below 3 km", run: () => T.camera.flyTo({ lon: c[0], lat: c[1], height: 2200, heading: 0, pitch: -60, duration: 1.6 }) }],
-    source: "Counts per planning area (URA) of the visible categories" };
+  const card = { key: `poi:cluster:${pa}:${g}`, title: `${paName(pa)} — ${G[0]}`, subtitle: `${list.length} places · zoom below 3 km for pins`,
+    badges: [...(nOff ? [{ text: "official", kind: "official", title: `${nOff} government records (data.gov.sg)` }] : []), ...(nOsm ? [{ text: "OSM", kind: "osm", title: `${nOsm} OpenStreetMap places (ODbL)` }] : [])],
+    rows: [["Official / OSM", `${nOff} / ${nOsm}`], ...[...byCat].sort((a, b) => b[1].n - a[1].n).map(([k, e]) => [k, mix(e.n, e.off)])], sections: [], actions: [{ label: "Zoom in", title: "Pins and name labels appear below 3 km", run: () => T.camera.flyTo({ lon: c[0], lat: c[1], height: 2200, heading: 0, pitch: -60, duration: 1.6 }) }],
+    source: "Counts per planning area (URA) of the visible categories · official = government records via data.gov.sg (Singapore Open Data Licence), OSM = OpenStreetMap (ODbL)" };
   if (all && byGroup.size > 1) card.sections.push({ id: "groups", title: "By group", rows: [...byGroup].sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, String(n)]) });
   return card;
 }
@@ -298,7 +309,7 @@ function showBuilding(it) {
 
 /* ---------- manifest watcher ---------- */
 async function retryMissing({ changed, manifest }) {
-  if (loading) return; const want = { pois: `${cfg.paths.pois}/pois.json`, categories: `${cfg.paths.pois}/categories.json`, heritage: "heritage/sites.json", conservation: "heritage/conservation_areas.json" };
+  if (loading || destroyed) return; const want = { pois: `${cfg.paths.pois}/pois.json`, categories: `${cfg.paths.pois}/categories.json`, heritage: "heritage/sites.json", conservation: "heritage/conservation_areas.json" };
   const missing = Object.keys(want).filter(k => !have[k]); if (!missing.length) { if (stopWatch) { stopWatch(); stopWatch = null; } return; }
   for (const k of missing) if (await K.dataExists(want[k])) { console.info(`[pois] ${want[k]} appeared — reloading`); await loadAll(true); rewirePanel(); T.ui.toast("Places: official files loaded", 2200); return; }
 }
@@ -341,6 +352,6 @@ const mod = {
       labels: nameLabels?.show ? nameLabels.length : 0, band, official: officialN, conservation_areas: S_cons.length, official_file: have.pois ? 1 : 0 };
     for (const [k, c] of cats) if (c.on) out[k] = c.n; return out;
   },
-  destroy() { destroyed = true; buildGen++; if (stopWatch) stopWatch(); K.clearPrims(P); try { scene.primitives.remove(prims); } catch {} },
+  destroy() { destroyed = true; buildGen++; if (stopWatch) { stopWatch(); stopWatch = null; } labelById.clear(); lastCam = null; try { panel?.el?.remove(); } catch {} K.clearPrims(P); try { scene.primitives.remove(prims); } catch {} },
 };
 export default mod;

@@ -5,13 +5,20 @@
    Express, RTS…) thinner. CONTRACT §3.3 files rail/lines.json · stations.json · future.json · other.json are written by lane
    E2; until they exist the module falls back to the same official geometry in ../geo/mrt_lines.geojson, mrt_stations.geojson,
    mrt_future.geojson (depth −20 m default, APPROX) and underground/stations_depth.json (lane R2). Exits come from
-   stations.json or, in fallback, OSM subway_entrance nodes in rail/osm_rail.json (loaded on the first station card). */
-import cfg from "./config.js?v=3";
-import { esc, fmtNum, distM, bearing, offsetM, ringCentroid, bboxOf, title } from "./util.js?v=3";
-import * as K from "./icons.js?v=3";
+   stations.json or, in fallback, OSM subway_entrance nodes in rail/osm_rail.json (loaded on the first station card).
+   Honesty (CONTRACT §5): segments are picked by `line:<code>:<segIdx>` so the card states THIS segment's depth / viaduct height and
+   where it came from (line default = APPROX; viaduct +12 m = the file's default height); the layer row carries an APPROX badge whose
+   title counts the default-depth stations and segments. Underground mode: the "Underground structures (3D)" module draws the bores
+   and station boxes at LOCAL ground + depth (structures.json), so this module's ellipsoid-absolute tubes, deep lines and station
+   boxes yield to it whenever it draws them (review J-02) — surface traces, viaducts, at-grade track and surface stations stay. */
+import cfg from "./config.js?v=4";
+import { esc, fmtNum, distM, bearing, offsetM, ringCentroid, bboxOf, title } from "./util.js?v=4";
+import * as K from "./icons.js?v=4";
 
 const C = window.Cesium;
-const DEPTH_DEFAULT = -20, STN_H = 8, TUBE_R = 3, LABEL_FAR = 22000, TUBE_NEAR = 3000;
+const DEPTH_DEFAULT = -20, VIADUCT_DEFAULT = 12, STN_H = 8, TUBE_R = 3, LABEL_FAR = 22000, TUBE_NEAR = 3000;
+/* structures.json depth_source words (underground.js SRC is not exported) — for the station card's x-ray cross-reference row. */
+const XRAY_SRC = { published: "published", interpolated: "interpolated", default: "line default", osm_layer: "OSM layer tag" };
 const FILES = { lines: `${cfg.paths.rail}/lines.json`, stations: `${cfg.paths.rail}/stations.json`, future: `${cfg.paths.rail}/future.json`, other: `${cfg.paths.rail}/other.json`, depths: `${cfg.paths.underground}/stations_depth.json` };
 const FALLBACK = { lines: "../geo/mrt_lines.geojson", stations: "../geo/mrt_stations.geojson", future: "../geo/mrt_future.geojson" };
 const OTHER_COLOURS = [[/sentosa/i, "#f2b705"], [/rapid transit system|\brts\b/i, "#1e7fd8"], [/cross island/i, "#97c616"], [/jurong region/i, "#0099aa"],
@@ -21,8 +28,9 @@ const OPTS_KEY = "sgtwin-rail-opts";
 
 let T, scene, prims, gprims, labels, flabels, panel, lastCam = null, visible = true, wasNear = false, stopWatch = null, exitsLoaded = false, exitsPromise = null, loading = null;
 const have = { lines: false, stations: false, future: false, other: false, depths: false };
-const S = { segs: [], lineInfo: new Map(), stations: new Map(), future: null, other: null, depths: null, futureItems: [], otherItems: [] };
+const S = { segs: [], lineInfo: new Map(), stations: new Map(), future: null, other: null, depths: null, futureItems: [], otherItems: [], depthDefault: DEPTH_DEFAULT, viaductDefault: VIADUCT_DEFAULT };
 const P = {};
+const xray = { tunnels: false, stations: false };   // what the Underground structures (3D) module is drawing instead of us right now (stats)
 const opts = { trace: true, future: true, other: true, depots: false };
 try { Object.assign(opts, JSON.parse(localStorage.getItem(OPTS_KEY) || "{}")); } catch {}
 const saveOpts = () => { try { localStorage.setItem(OPTS_KEY, JSON.stringify(opts)); } catch {} };
@@ -53,17 +61,24 @@ async function loadAll(fresh) {
 }
 function normLines(doc) {
   const segs = [], info = new Map();
+  S.depthDefault = Number.isFinite(+doc?.depth_default_m) && +doc.depth_default_m < 0 ? +doc.depth_default_m : DEPTH_DEFAULT;
+  S.viaductDefault = Number.isFinite(+doc?.viaduct_default_m) && +doc.viaduct_default_m > 0 ? +doc.viaduct_default_m : VIADUCT_DEFAULT;
   for (const f of doc?.features || []) {
     const p = f.properties || {}; const code = p.line_code || p.code || "?", name = p.line_name || p.name || code, colour = p.colour || p.color || "#888888";
     const ug = String(p.ground_level || "").toUpperCase() === "UNDERGROUND";
-    const depth = Number.isFinite(+p.depth_m) && +p.depth_m < 0 ? +p.depth_m : (ug ? DEPTH_DEFAULT : 0);
+    const depth = Number.isFinite(+p.depth_m) && +p.depth_m < 0 ? +p.depth_m : (ug ? S.depthDefault : 0);
     const elev = Number.isFinite(+p.elev_m) && +p.elev_m > 0 ? +p.elev_m : 0;
+    // depth_source (lane E2): "default" = the line default (approx), "station_depth(n)" = n researched station depths averaged within
+    // 400 m; the ../geo fallback carries none, so every tunnel is a default. elev_m is the file's viaduct default wherever OSM tags bridge=yes.
+    const depthSrc = ug ? (p.depth_source || (Number.isFinite(+p.depth_m) && +p.depth_m < 0 ? "file" : "default")) : "surface";
+    const elevSrc = elev > 0 ? (p.elev_source || null) : null, elevDefault = elev > 0 && elev === S.viaductDefault;
     for (const raw of K.geomLines(f.geometry)) {
       const coords = K.cleanLine(raw); if (!coords) continue; const len = K.lineLengthM(coords);
-      segs.push({ code, name, colour, ug, depth, elev, coords, len, shared: !!p.shared, codes: p.line_codes || [code], type: p.rail_type || "MRT",
-        depthSrc: p.depth_source || (Number.isFinite(+p.depth_m) && +p.depth_m < 0 ? "file" : "default") });
-      const li = info.get(code) || { code, name, colour, type: p.rail_type || "MRT", len: 0, ugLen: 0, elevLen: 0, segs: 0, bbox: [Infinity, Infinity, -Infinity, -Infinity] };
-      li.len += len; if (ug) li.ugLen += len; if (elev > 0) li.elevLen += len; li.segs++;
+      segs.push({ code, name, colour, ug, depth, elev, coords, len, shared: !!p.shared, codes: p.line_codes || [code], type: p.rail_type || "MRT", depthSrc, elevSrc, elevDefault });
+      const li = info.get(code) || { code, name, colour, type: p.rail_type || "MRT", len: 0, ugLen: 0, elevLen: 0, segs: 0, ugSegs: 0, defSegs: 0, viaDefSegs: 0, bbox: [Infinity, Infinity, -Infinity, -Infinity] };
+      li.len += len; li.segs++;
+      if (ug) { li.ugLen += len; li.ugSegs++; if (depthSrc === "default") li.defSegs++; }
+      if (elev > 0) { li.elevLen += len; if (elevDefault) li.viaDefSegs++; }
       const bb = bboxOf(coords); li.bbox = [Math.min(li.bbox[0], bb[0]), Math.min(li.bbox[1], bb[1]), Math.max(li.bbox[2], bb[2]), Math.max(li.bbox[3], bb[3])];
       info.set(code, li);
     }
@@ -142,9 +157,10 @@ function labelOpts(lc, extra) {
 function rebuild() {
   K.clearPrims(P); labels.removeAll(); flabels.removeAll();
   const above = [], elev = [], trace = [], deep = [], tubes = [];
-  for (const sg of S.segs) {
-    const col = K.color(sg.colour); const tip = `${sg.name} · ${sg.ug ? `tunnel ${sg.depth} m${sg.depthSrc === "default" ? " (default)" : ""}` : sg.elev > 0 ? `viaduct ${sg.elev} m` : "at grade"}`;
-    const i = idOf(`line:${sg.code}`, tip);
+  for (let idx = 0; idx < S.segs.length; idx++) {
+    const sg = S.segs[idx]; const col = K.color(sg.colour);
+    const tip = `${sg.name} · ${sg.ug ? `tunnel ${sg.depth} m · ${sg.depthSrc === "default" ? "line default (approx)" : "from station depths"}` : sg.elev > 0 ? `viaduct +${sg.elev} m${sg.elevDefault ? " (default height)" : ""}` : "at grade"}`;
+    const i = idOf(`line:${sg.code}:${idx}`, tip);   // segment-keyed (H6): the card states this segment's depth / height and its source
     try {
       if (sg.ug) {
         trace.push(K.lineInstance(sg.coords, { width: 3, color: col.withAlpha(0.5), id: i, ground: true }));
@@ -161,7 +177,7 @@ function rebuild() {
   K.addPrim(P, "tubes", K.fillPrimitive(tubes, { translucent: false, closed: true }), prims);
   const stA = [], stU = [], lc = K.labelColors(T);
   for (const s of S.stations.values()) {
-    const dp = depthOf(s); const tip = `${s.name}${s.codes.length ? ` (${s.codes.join(" · ")})` : ""}${s.ug ? ` · ${dp.d} m${dp.def ? " default" : ""}` : ""}`;
+    const dp = depthOf(s); const tip = `${s.name}${s.codes.length ? ` (${s.codes.join(" · ")})` : ""}${s.ug ? ` · ${dp.d} m${dp.def ? " · line default (approx)" : ""}` : ""}`;
     for (const pl of s.polys) {
       const col = K.color(pl.colour); const i = idOf(`stn:${s.name}`, tip);
       try {
@@ -223,25 +239,55 @@ function buildOther() {
   }
   K.addPrim(P, "otherG", K.linePrimitive(ground, { ground: true }), gprims); K.addPrim(P, "otherE", K.linePrimitive(elev), prims); K.addPrim(P, "otherD", K.linePrimitive(deep), prims);
 }
+/* J-02: does the "Underground structures (3D)" module draw this class in the x-ray right now? It places every bore and station box at
+   LOCAL ground + depth (structures.json); our tubes / deep lines / station boxes sit at ellipsoid-absolute depths, so in Underground
+   mode they would show as a second, lower copy of the same tunnel (at Raffles Place tens of metres apart). We yield when that module
+   is ready, its layer is on and its matching toggle is on; if the owner switches it off we draw our own again. */
+function xrayDraws(ctlLabel) {
+  if (!T.state.underground) return false;
+  const u = T.modules.get("underground"); if (!u?._ready || !T.layer?.isOn?.("underground")) return false;
+  const c = (u.controls || []).find(x => x?.kind === "toggle" && typeof x.label === "string" && x.label.startsWith(ctlLabel));
+  if (typeof c?.get !== "function") return true;
+  try { return !!c.get(); } catch { return true; }
+}
 function applyVisibility() {
   const on = visible, near = (lastCam?.height ?? 1e9) < TUBE_NEAR, lab = T.state.labels !== false;
+  const xTube = xrayDraws("MRT tunnels"), xStn = xrayDraws("Stations"), xFuture = xrayDraws("Future");
+  xray.tunnels = xTube; xray.stations = xStn;
   const set = (k, v) => { if (P[k]) P[k].show = !!v; };
-  set("above", on); set("elev", on); set("stnA", on); set("stnU", on);
-  set("trace", on && opts.trace); set("deep", on && !near); set("tubes", on && near);
+  set("above", on); set("elev", on); set("stnA", on); set("stnU", on && !xStn);
+  set("trace", on && opts.trace); set("deep", on && !near && !xTube); set("tubes", on && near && !xTube);
   set("futureLines", on && opts.future); set("futureStn", on && opts.future);
-  set("otherG", on && opts.other); set("otherE", on && opts.other); set("otherD", on && opts.other);
+  set("otherG", on && opts.other); set("otherE", on && opts.other); set("otherD", on && opts.other && !(xTube || xFuture));   // OSM deep lines (CRL / DTL3e / TEL5 u/c, depots) are x-ray future_rail / depot structures
   labels.show = on && lab; flabels.show = on && lab && opts.future;
 }
+const segCounts = () => { let ug = 0, def = 0, via = 0; for (const s of S.segs) { if (s.ug) { ug++; if (s.depthSrc === "default") def++; } else if (s.elevDefault) via++; } return { ug, def, via }; };
 function updatePanel() {
-  const st = [...S.stations.values()], ugN = st.filter(s => s.ug).length, withDepth = st.filter(s => s.ug && !depthOf(s).def).length;
+  const st = [...S.stations.values()], ugN = st.filter(s => s.ug).length, withDepth = st.filter(s => s.ug && !depthOf(s).def).length, sc = segCounts();
   panel.files([
-    { label: "lines", ok: S.segs.length > 0, miss: !have.lines, note: S.segs.length ? (have.lines ? `rail/lines.json · ${S.lineInfo.size} lines, ${S.segs.length} segments` : `rail/lines.json not fetched yet → MP2025 geometry via ../geo (${S.lineInfo.size} lines, ${S.segs.length} segments)`) : "not fetched yet" },
+    { label: "lines", ok: S.segs.length > 0, miss: !have.lines, note: S.segs.length ? (have.lines ? `rail/lines.json · ${S.lineInfo.size} lines, ${S.segs.length} segments${sc.def ? ` · ${sc.def}/${sc.ug} tunnel segments at the ${S.depthDefault} m default (approx)` : ""}` : `rail/lines.json not fetched yet → MP2025 geometry via ../geo (${S.lineInfo.size} lines, ${S.segs.length} segments; every tunnel at the ${S.depthDefault} m default, approx)`) : "not fetched yet" },
     { label: "stations", ok: st.length > 0, miss: !have.stations, note: st.length ? (have.stations ? `rail/stations.json · ${st.length}` : `rail/stations.json not fetched yet → MP2025 footprints via ../geo (${st.length}); exits from OSM`) : "not fetched yet" },
     { label: "depths", ok: have.depths, miss: !have.depths || withDepth < ugN, note: have.depths ? `${withDepth}/${ugN} underground stations researched · others default −20 m (approx)` : "stations_depth.json not fetched yet · all tunnels −20 m (approx)" },
     { label: "future", ok: !!S.future, miss: !have.future, note: S.future ? (have.future ? `rail/future.json · ${S.futureItems.length} items` : `rail/future.json not fetched yet → mrt_future.geojson via ../geo (${S.futureItems.length} items)`) : "not fetched yet" },
     { label: "other", ok: have.other, note: have.other ? `rail/other.json · ${S.otherItems.length} drawn${opts.depots ? "" : " (depots hidden)"}` : "rail/other.json not fetched yet" },
   ]);
   panel.count("future", S.futureItems.length || null); panel.count("other", S.otherItems.length || null);
+  updateBadges();
+}
+/* Layer-row APPROX badge (CONTRACT §5, review H6): its title counts what is drawn at a default rather than a published figure, from
+   the loaded files; main.js renders mod.badges once at registration, so the one badge element is updated in place here. */
+function updateBadges() {
+  const st = [...S.stations.values()], ugN = st.filter(s => s.ug).length, defN = st.filter(s => s.ug && depthOf(s).def).length, sc = segCounts();
+  const parts = [];
+  if (defN || sc.def) parts.push(`${defN}/${ugN} underground stations and ${sc.def}/${sc.ug} tunnel segments drawn at the ${S.depthDefault} m line default (no published depth)`);
+  if (sc.via) parts.push(`${sc.via} viaduct segments at the +${S.viaductDefault} m default height (OSM bridge tag, not a measured height)`);
+  const title = parts.length ? parts.join(" · ") : null;
+  mod.badges = mod.badges.filter(b => b.kind !== "approx"); if (title) mod.badges.push({ text: "approx", kind: "approx", title });
+  const wrap = mod._row?.querySelector?.(".tw-badges"); if (!wrap) return;
+  let el = wrap.querySelector(".tw-b.approx");
+  if (!title) { el?.remove(); return; }
+  if (!el) { el = document.createElement("span"); el.className = "tw-b approx"; el.textContent = "approx"; wrap.insertBefore(el, wrap.querySelector(".tw-b.err")); }
+  el.title = title;
 }
 function recolourLabels() { const lc = K.labelColors(T); K.recolour(labels, lc); K.recolour(flabels, lc); }
 
@@ -268,9 +314,11 @@ function nearPois(s) { const pm = T.modules.get("pois"); if (!pm?.countNear || !
 function belowAt(lon, lat, depth) {
   T.ui.card(T.ui.current()); T.camera.mode("underground");
   const [elon, elat] = offsetM(lon, lat, (T.camera.info().heading + 180) % 360, 90);
-  const h = Math.max((cfg.underground?.minHeight ?? -80) + 3, depth + 6);
+  // depth below LOCAL ground: main.js floors the x-ray camera at ground + minHeight and the x-ray tubes sit at ground + depth
+  let g = 0; try { g = T.geo?.groundHeight ? T.geo.groundHeight(elon, elat) : 0; } catch { g = 0; } if (!Number.isFinite(g)) g = 0;
+  const below = Math.max((cfg.underground?.minHeight ?? -80) + 3, depth + 6), h = g + below;
   scene.camera.setView({ destination: C.Cartesian3.fromDegrees(elon, elat, h), orientation: { heading: C.Math.toRadians(bearing(elon, elat, lon, lat)), pitch: C.Math.toRadians(-6), roll: 0 } });
-  T.ui.toast(`Below ground at ${fmtNum(h, 0)} m — W A S D to move, R/F up and down`, 3500);
+  T.ui.toast(`Below ground at ${fmtNum(below, 0)} m — W A S D to move, R/F up and down`, 3500);
 }
 function standAt(lon, lat, towardLon, towardLat, what) {
   const open = T.modules.get("buildings")?.nearestOpen; let p = [lon, lat]; if (open) { try { p = open(lon, lat); } catch {} }
@@ -286,6 +334,18 @@ function exitsSection(s) {
   const official = have.stations && /lta|data\.gov/i.test(s.exitsSrc || "") && !/osm|openstreetmap/i.test(s.exitsSrc || "");
   return { id: "exits", title: `Exits (${ex.length})`, badge: official ? { text: "official", kind: "official", title: s.exitsSrc || "LTA MRT Station Exit (data.gov.sg)" } : { text: "OSM", kind: "osm", title: "OpenStreetMap subway_entrance nodes (ODbL)" }, html };
 }
+/* The x-ray module's per-line platform depths for this station (structures.json ids station:<line>:<slug>), when it is loaded — so the
+   two cards agree on what is published, interpolated, derived or a default (J-02); silent when the module is off or has no entry. */
+function xrayDepths(s) {
+  const u = T.modules.get("underground"); if (!u?._ready || typeof u.api?.get !== "function") return null;
+  const slug = s.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"); const out = [];
+  for (const l of s.lines) {
+    let st = null; try { st = u.api.get(`station:${l.code}:${slug}`); } catch { st = null; } if (!st) continue;
+    const d = Number.isFinite(st._rep) ? st._rep : st.coords?.[0]?.[2]; if (!Number.isFinite(d)) continue;
+    out.push(`${l.code} ${fmtNum(d, 0)} m (${XRAY_SRC[st.depth_source] || st.depth_source || "unknown"}${st.level_basis === "derived" ? ", derived from the published order" : ""})`);
+  }
+  return out.length ? out.join(" · ") : null;
+}
 function stationCard(name) {
   const s = S.stations.get(name); if (!s) return; const dp = depthOf(s);
   const badges = [{ text: "official", kind: "official", title: "Footprint + lines: URA Master Plan 2025 (data.gov.sg)" }];
@@ -295,8 +355,9 @@ function stationCard(name) {
     ["Lines", K.chips(s.lines.map(l => ({ text: l.code, colour: l.colour, title: l.name }))), { html: true }],
     ["Type", `${s.type} station${s.status && s.status !== "open" ? ` · ${s.status}` : ""}`],
     ["Ground level", Object.keys(s.levels || {}).length > 1 && s.levelList.length > 1 ? Object.entries(s.levels).map(([c, l]) => `${c} ${l}`).join(" · ") : s.levelList.map(title).join(" + ")],
-    ["Depth", s.ug ? (dp.def ? `${fmtNum(dp.d, 0)} m · depth: default` : `${fmtNum(dp.d, 0)} m${dp.conf ? ` · ${dp.conf} confidence` : ""}`) : null],
+    ["Depth", s.ug ? (dp.def ? `${fmtNum(dp.d, 0)} m · line default (approx)` : `${fmtNum(dp.d, 0)} m${dp.conf ? ` · ${dp.conf} confidence` : ""}`) : null],
     ["Depth note", dp.note && !dp.def ? dp.note : null],
+    ["Platform depths (x-ray)", s.ug ? xrayDepths(s) : null],
     ["Opened", s.opened != null ? `${s.opened}${s.openedSrc ? ` (${String(s.openedSrc).replace(/^wikidata:/, "Wikidata ")})` : ""}` : null],
     ["Other names", s.names || null],
     ["Wikipedia", s.wikipedia ? `<a href="https://en.wikipedia.org/wiki/${esc(encodeURIComponent(String(s.wikipedia).replace(/^en:/, "").replace(/ /g, "_")))}" target="_blank" rel="noopener">${esc(String(s.wikipedia).replace(/^en:/, ""))}</a>` : null, { html: true }],
@@ -311,18 +372,40 @@ function stationCard(name) {
   if (!have.stations && !exitsLoaded) loadExitsOSM().then(() => { if (T.ui.current() === card) T.ui.cardSection(card, exitsSection(s)); });
   return card;
 }
-function lineCard(code) {
+/* Plain words for a segment's depth_source. */
+function depthWord(sg) {
+  if (!sg.ug) return null;
+  if (sg.depthSrc === "default") return "line default (approx)";
+  const m = /^station_depth\((\d+)\)$/.exec(sg.depthSrc || ""); if (m) return `from ${m[1]} researched station depth${m[1] === "1" ? "" : "s"} within 400 m`;
+  return sg.depthSrc === "file" ? "rail/lines.json" : (sg.depthSrc || "unknown");
+}
+/* segIdx = the picked segment (ids are line:<code>:<segIdx>, H6): the card then states that segment's depth / height and its source;
+   the search box opens the line alone. */
+function lineCard(code, segIdx) {
   const li = S.lineInfo.get(code); if (!li) return;
+  const sg = Number.isInteger(segIdx) && S.segs[segIdx]?.code === code ? S.segs[segIdx] : null;
   const stns = [...S.stations.values()].filter(s => s.lines.some(l => l.code === code));
   const share = li.len ? Math.round(100 * li.ugLen / li.len) : 0; const [w, s0, e, n] = li.bbox; const span = Math.max(e - w, n - s0) * 111000;
-  const ugSeg = S.segs.find(x => x.code === code && x.ug);
-  return { key: `rail:line:${code}`, title: li.name, subtitle: `${li.type} line · ${code}`, badges: [{ text: "official", kind: "official", title: "URA Master Plan 2025 rail layer (data.gov.sg)" }],
-    rows: [["Line", K.chips([{ text: code, colour: li.colour, title: li.name }]), { html: true }], ["Length", `${fmtNum(li.len / 1000, 1)} km`], ["Stations", stns.length || null],
-      ["Underground share", `${share} %`], ["Elevated share", li.elevLen ? `${Math.round(100 * li.elevLen / li.len)} %` : null], ["Segments", li.segs],
-      ["Tunnel depth", share ? (have.lines ? "per segment (rail/lines.json)" : `${DEPTH_DEFAULT} m default (approx) · station depths from research where known`) : null]],
+  const ugSeg = sg?.ug ? sg : S.segs.find(x => x.code === code && x.ug);
+  const badges = [{ text: "official", kind: "official", title: "URA Master Plan 2025 rail layer (data.gov.sg)" }];
+  if (sg) {
+    if (sg.ug && sg.depthSrc === "default") badges.push({ text: "approx", kind: "approx", title: `depth is the ${S.depthDefault} m line default — no published figure for this segment` });
+    else if (!sg.ug && sg.elevDefault) badges.push({ text: "approx", kind: "approx", title: `viaduct height is the +${S.viaductDefault} m default (OSM bridge tag, not a measured height)` });
+  } else if (li.defSegs || li.viaDefSegs) {
+    badges.push({ text: "approx", kind: "approx", title: [li.defSegs ? `${li.defSegs}/${li.ugSegs} tunnel segments at the ${S.depthDefault} m line default` : null, li.viaDefSegs ? `${li.viaDefSegs} viaduct segments at the +${S.viaductDefault} m default height` : null].filter(Boolean).join(" · ") });
+  }
+  const rows = [["Line", K.chips([{ text: code, colour: li.colour, title: li.name }]), { html: true }], ["Length", `${fmtNum(li.len / 1000, 1)} km`], ["Stations", stns.length || null],
+    ["Underground share", `${share} %`], ["Elevated share", li.elevLen ? `${Math.round(100 * li.elevLen / li.len)} %` : null], ["Segments", li.segs]];
+  if (sg) rows.push(
+    ["Segment here", `${fmtNum(sg.len / 1000, 2)} km${sg.shared && sg.codes.length > 1 ? ` · shared with ${sg.codes.filter(c => c !== code).join(", ")}` : ""}`],
+    ["Depth here", sg.ug ? `${fmtNum(sg.depth, 0)} m · ${depthWord(sg)}` : null],
+    ["Elevation", sg.ug ? null : sg.elev > 0 ? `+${fmtNum(sg.elev, 0)} m viaduct · ${sg.elevDefault ? `default viaduct height (approx)${sg.elevSrc === "osm_bridge" ? ", OSM bridge tag" : sg.elevSrc ? `, ${sg.elevSrc}` : ""}` : (sg.elevSrc || "rail/lines.json")}` : "at grade"]);
+  rows.push(["Tunnel depths", li.ugSegs ? `${li.defSegs}/${li.ugSegs} tunnel segments at the ${S.depthDefault} m line default (approx)${li.ugSegs > li.defSegs ? ` · ${li.ugSegs - li.defSegs} from researched station depths` : ""}` : null]);
+  return { key: `rail:line:${code}${sg ? `:${segIdx}` : ""}`, title: li.name, subtitle: `${li.type} line · ${code}${sg ? ` · ${sg.ug ? "tunnel" : sg.elev > 0 ? "viaduct" : "at-grade"} segment` : ""}`, badges, rows,
     actions: [{ label: "Fit to line", run: () => T.camera.flyTo({ lon: (w + e) / 2, lat: (s0 + n) / 2, height: Math.max(3000, span * 1.25), heading: 0, pitch: -62, duration: 1.8 }) },
-      ...(ugSeg ? [{ label: "Below ground", title: "Underground mode at a tunnel segment", run: () => { const m = ugSeg.coords[Math.floor(ugSeg.coords.length / 2)]; belowAt(m[0], m[1], ugSeg.depth); } }] : [])],
-    source: have.lines ? "rail/lines.json (lane E2: URA Master Plan 2025 geometry, depths from research)" : "URA Master Plan 2025 rail layer (data.gov.sg, Singapore Open Data Licence) via the Nation Tracker · tunnel depth −20 m default (approx)" };
+      ...(ugSeg ? [{ label: "Below ground", title: sg?.ug ? "Underground mode at this tunnel segment" : "Underground mode at a tunnel segment", run: () => { const m = ugSeg.coords[Math.floor(ugSeg.coords.length / 2)]; belowAt(m[0], m[1], ugSeg.depth); } }] : [])],
+    source: have.lines ? `rail/lines.json (lane E2: URA Master Plan 2025 geometry; tunnel depth = researched station depths averaged within 400 m, else the ${S.depthDefault} m line default, approx; viaducts +${S.viaductDefault} m where OSM tags a bridge, approx)`
+      : `URA Master Plan 2025 rail layer (data.gov.sg, Singapore Open Data Licence) via the Nation Tracker · every tunnel at the ${S.depthDefault} m default (approx)` };
 }
 function futureCard(idx) {
   const it = S.futureItems[idx]; if (!it) return; const p = it.p;
@@ -341,11 +424,7 @@ function otherCard(idx) {
       ["Segment length", `${fmtNum(it.len / 1000, 2)} km`], ["Near official line", p.near_official_line || null], ["Gauge", p.gauge || null], ["Electrified", p.electrified || null], ["ID", p.id || null]],
     source: "OpenStreetMap railway ways not covered by the official MP2025 geometry (ODbL), via rail/other.json" };
 }
-function openKey(key) {
-  const [kind, ...rest] = key.split(":"); const v = rest.join(":"); let card;
-  if (kind === "stn") card = stationCard(v); else if (kind === "line") card = lineCard(v); else if (kind === "future") card = futureCard(+v); else if (kind === "other") card = otherCard(+v);
-  if (card) T.ui.card(card); return card;
-}
+function openKey(key) { const card = openKeyCard(key); if (card) T.ui.card(card); return card; }
 
 /* ---------- manifest watcher: load official files when they appear ---------- */
 async function retryMissing({ changed, manifest }) {
@@ -358,6 +437,10 @@ async function retryMissing({ changed, manifest }) {
 const mod = {
   id: "rail", label: "Rail (MRT · LRT)", group: "Transport", defaultOn: true,
   provenance: "URA Master Plan 2025 rail layers (data.gov.sg) · depths: LTA/press research · exits + other rail: OpenStreetMap",
+  /* CONTRACT §5 row badges; updateBadges() fills the APPROX title with the default-depth counts once the files are loaded (H6). */
+  badges: [{ text: "official", kind: "official", title: "line geometry + station footprints: URA Master Plan 2025 rail layers (data.gov.sg)" },
+    { text: "OSM", kind: "osm", title: "other rail (Sentosa Express, RTS Link, depots) and fallback exits: OpenStreetMap (ODbL)" },
+    { text: "approx", kind: "approx", title: `tunnel depths: researched station depths where known, else the ${DEPTH_DEFAULT} m line default (counts fill in once rail/*.json load)` }],
   legend: [["#D42E12", "NSL"], ["#009645", "EWL"], ["#9900AA", "NEL"], ["#FA9E0D", "CCL"], ["#005EC4", "DTL"], ["#9D5B25", "TEL"], ["#748477", "LRT"], ["#7d8590", "future (u/c)"]], legendKind: "line",
   async init(_T) {
     T = _T; scene = T.scene; K.initGround(scene);
@@ -370,6 +453,9 @@ const mod = {
     panel.toggle("depots", "Depot tracks", opts.depots, "#8a8f98", v => { opts.depots = v; saveOpts(); buildOther(); applyVisibility(); updatePanel(); }, "OSM depot / yard tracks (OSM)");
     panel.action("Reload", () => loadAll(true).then(() => T.ui.toast("Rail layers re-read", 1800)), "Re-read rail/*.json and stations_depth.json");
     T.on("underground", applyVisibility); T.on("labels", applyVisibility); T.on("theme", recolourLabels);
+    // J-02: re-decide who draws the tunnels when the x-ray module becomes ready, its layer is switched, or one of its toggles changes
+    const ugEvt = e => { if (e?.id === "underground") applyVisibility(); };
+    T.on("module", ugEvt); T.on("layer", ugEvt); T.on("control", ugEvt);
     T.on("search:select", r => { if (r.module === "rail" && r.id) setTimeout(() => openKey(r.id), 300); });
     stopWatch = K.manifestWatch(retryMissing);
     await loadAll(false);
@@ -387,8 +473,9 @@ const mod = {
     out.sort((a, b) => a.score - b.score); return out.slice(0, 8);
   },
   stats() {
-    const st = [...S.stations.values()], ug = st.filter(s => s.ug);
+    const st = [...S.stations.values()], ug = st.filter(s => s.ug), sc = segCounts();
     return { lines: S.lineInfo.size, segments: S.segs.length, stations: st.length, underground_stations: ug.length, with_depth: ug.filter(s => !depthOf(s).def).length,
+      tunnel_segments: sc.ug, default_depth_segments: sc.def, default_height_viaducts: sc.via, xray_draws: { ...xray },
       future_lines: S.futureItems.filter(f => f.kind === "line").length, future_stations: S.futureItems.filter(f => f.kind === "station").length, other_lines: S.otherItems.length,
       labels: labels?.length ?? 0, official_files: Object.values(have).filter(Boolean).length, fallback: have.lines ? 0 : 1 };
   },
@@ -402,8 +489,11 @@ const mod = {
   stationNear(lon, lat, r = 400) { let best = null, bd = r; for (const s of S.stations.values()) { const d = distM(lon, lat, s.lon, s.lat); if (d < bd) { bd = d; best = s; } } return best ? { name: best.name, codes: best.codes, lines: best.lines.map(l => l.code), dist_m: Math.round(bd) } : null; },
   destroy() { if (stopWatch) stopWatch(); K.clearPrims(P); try { scene.primitives.remove(prims); } catch {} },
 };
+/* Keys: stn:<name> · line:<code> (search) · line:<code>:<segIdx> (picked segment) · future:<idx> · other:<idx>. */
 function openKeyCard(key) {
-  const [kind, ...rest] = key.split(":"); const v = rest.join(":");
-  if (kind === "stn") return stationCard(v); if (kind === "line") return lineCard(v); if (kind === "future") return futureCard(+v); if (kind === "other") return otherCard(+v);
+  const [kind, ...rest] = String(key || "").split(":"); const v = rest.join(":");
+  if (kind === "stn") return stationCard(v);
+  if (kind === "line") return lineCard(rest[0], rest.length > 1 && /^\d+$/.test(rest[1]) ? +rest[1] : null);
+  if (kind === "future") return futureCard(+v); if (kind === "other") return otherCard(+v);
 }
 export default mod;

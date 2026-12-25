@@ -3,6 +3,7 @@
 
   python3 pipeline/twin/etl_official.py fetch [slug ...]       sequential downloads (≤3 req/min shared quota, pipeline/dgs_open.py)
   python3 pipeline/twin/etl_official.py build <step> [...]     rail | signs | markings | pois | transport | nature | water | all
+                                                           pois_remerge = official dedupe + OSM merge from the files on disk (no download)
   python3 pipeline/twin/etl_official.py purge                  delete tiled raw downloads (>5 MB) from the dgs_open cache
   python3 pipeline/twin/etl_official.py status                 manifest summary
 
@@ -30,6 +31,8 @@ def run(step: str):
         from official import signs; return signs.build_markings()
     if step == "pois":
         from official import pois; return pois.build()
+    if step == "pois_remerge":
+        from official import pois; return pois.remerge()
     if step == "transport":
         from official import transport; return transport.build()
     if step == "nature":

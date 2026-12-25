@@ -8,8 +8,8 @@
      API is licensed under the CC-BY-SA 3.0 and GFDL licenses" → one interactive request per card: OK, attributed in the strip.
    · MediaWiki action API (geosearch, wbgetentities), origin=* CORS, "Set an informative User-Agent string" → Api-User-Agent header set.
    · Wikidata: "All that data is licensed CC0" (wikidata.org/wiki/Wikidata:Data_access) → OK. */
-import cfg from "./config.js?v=3";
-import { esc, fmtNum, title, ringCentroid, distM, offsetM, bearing, deg, pointInRing } from "./util.js?v=3";
+import cfg from "./config.js?v=4";
+import { esc, fmtNum, title, ringCentroid, distM, offsetM, bearing, deg, pointInRing, LRU } from "./util.js?v=4";
 
 const C = window.Cesium;
 const WP_SUMMARY = "https://en.wikipedia.org/api/rest_v1/page/summary/";
@@ -18,9 +18,16 @@ const WD_API = "https://www.wikidata.org/w/api.php";
 const UA = "sg-nation-tracker-twin/0.1 (https://markets.digantdc.com/nation/)";
 
 let T, scene, prims, index = null, names = null, namesPromise = null, indexTimer = null;
-const tiles = new Map();      // key → { primitive, feats: Map(i → feature), nb: [raw x:1 features], nbPrim, nbFeats, n, drawn, skipped, lod }
+/* key → { primitive, midPrim, feats: Map(i → feature), nb: [raw x:1 features], nbPrim, nbFeats, n, drawn, mid, skipped, lod, xray, next }
+   primitive = the buildings drawn at every height of the tile's LOD step; midPrim (island LOD only) = the extra "mid" set shown below
+   cfg.lod.farH and hidden above it (a show toggle, never a rebuild); next = a replacement built for a lower LOD step / the x-ray,
+   kept hidden until Cesium's workers report `ready`, then swapped in (perf review P3b: no blank cells on descent). */
+const tiles = new Map();
 const loading = new Map();    // key → AbortController
-let queue = [], inflight = 0, visible = true, lastCam = null, pendingSelect = null, curLod = 0;
+const docs = new LRU(60);     // key → parsed tile doc: a LOD drop rebuilds from memory instead of refetching (P3a); ~60 docs ≈ the CBD ring twice over
+const todo = new Set();       // keys to (re)build from a cached doc — new tiles back in view, LOD drops, x-ray toggles; processed a few per frame
+const swaps = new Set();      // keys with a `next` waiting for `ready`
+let queue = [], inflight = 0, visible = true, lastCam = null, pendingSelect = null, curLod = 0, farHidden = false, statsDoc = null, wantNow = new Set();
 let hover = null, selected = null;   // { attr, prev }
 const histCache = new Map(), colorCache = new Map();
 let neighboursOn = false; try { neighboursOn = localStorage.getItem("sgtwin-bld-neighbours") === "1"; } catch {}
@@ -71,32 +78,85 @@ function instanceFor(b, o, key, alpha) {
 }
 
 /* ---------- tiles ---------- */
-function buildTile(key, doc) {
+/* Island rules (perf review P4; numbers = medium profile over the 130,704 Singapore buildings): a height only counts when it is KNOWN —
+   an OSM height tag, or storeys (`l`) × 3.3 — because 98 % of heights are estimates and the `residential` class default (20 m) must
+   not decide what the island shows. far (>= cfg.lod.farH): named · known h >= islandMinH · footprint >= islandMinExt m → 27 %.
+   mid (islandHeight..farH): named · known h >= islandMidH · footprint >= islandMidExt → 36 % (the extra 9 % is a second primitive,
+   toggled by height). district (lodHeight..islandHeight): named or h >= lodMinH → 74.5 %. */
+function islandTier(b, p) {
+  if (b.n) return 0;
+  const h = +b.h || 10, known = !b.he || b.l != null, ext = extentM(b);
+  if ((known && h >= (p.islandMinH ?? 22)) || ext >= (p.islandMinExt ?? 60)) return 0;
+  if ((known && h >= (p.islandMidH ?? 15)) || ext >= (p.islandMidExt ?? 35)) return 1;
+  return -1;
+}
+/* Build one tile's primitives from its doc. Pure: touches neither `tiles` nor the scene (buildTile adds / stages the result). */
+function makeTile(key, doc) {
   const o = doc.o, [tx, ty] = key.split("_").map(Number), rect = T.geo.tileRect(tx, ty);
-  const lod = curLod, p = prof(), minH = p.lodMinH ?? 9, iMinH = p.islandMinH ?? 22, iMinExt = p.islandMinExt ?? 60;
-  const instances = [], feats = new Map(), nb = []; let skipped = 0;
+  const lod = curLod, p = prof(), minH = p.lodMinH ?? 9;
+  const instances = [], midInst = [], feats = new Map(), nb = []; let skipped = 0;
   for (const b of doc.b || []) {
     if (!b.p?.length || b.p[0].length < 6) continue;
     if (b.x === 1) { nb.push(b); continue; }                                     // Johor Bahru / Batam: kept aside, built only on demand
-    if (lod === 1 && !b.n && (+b.h || 10) < minH) { skipped++; continue; }                               // district view: unnamed low buildings are sub-pixel
-    if (lod >= 2 && !b.n && (+b.h || 10) < iMinH && extentM(b) < iMinExt) { skipped++; continue; }      // island view: towers, big footprints and named buildings only
+    let tier = 0;
+    if (lod === 1 && !b.n && (+b.h || 10) < minH) { skipped++; continue; }       // district view: unnamed low buildings are sub-pixel
+    if (lod >= 2) { tier = islandTier(b, p); if (tier < 0) { skipped++; continue; } }
     const r = instanceFor(b, o, key, 1); if (!r) continue;
     if (!(r.cx >= rect[0] && r.cx < rect[2] && r.cy >= rect[1] && r.cy < rect[3])) continue;   // drawn by the tile that holds the centroid
-    instances.push(r.inst);
+    if (tier) { r.id.mid = true; midInst.push(r.inst); } else instances.push(r.inst);
     feats.set(b.i, Object.assign(b, { _c: [r.cx, r.cy], _id: r.id, _z: r.z }));   // ring + radius are recomputed on demand (keeps ~190k features light)
   }
-  let primitive = null;
-  if (instances.length) {
-    primitive = new C.Primitive({ geometryInstances: instances, appearance: new C.PerInstanceColorAppearance({ translucent: xray, closed: true }),
-      asynchronous: true, allowPicking: true, releaseGeometryInstances: true, show: visible });
-    prims.add(primitive);
+  const mk = list => list.length ? new C.Primitive({ geometryInstances: list, appearance: new C.PerInstanceColorAppearance({ translucent: xray, closed: true }),
+    asynchronous: true, allowPicking: true, releaseGeometryInstances: true, show: false }) : null;
+  return { primitive: mk(instances), midPrim: mk(midInst), feats, nb, n: (doc.b || []).length, drawn: instances.length, mid: midInst.length, skipped, lod, xray, src: doc.src, o, rect };
+}
+function applyShow(t) { if (t.primitive) t.primitive.show = visible; if (t.midPrim) t.midPrim.show = visible && !farHidden; }
+function dropNext(t) { if (!t?.next) return; for (const p of [t.next.primitive, t.next.midPrim]) if (p) prims.remove(p); t.next = null; }
+function buildTile(key, doc) {
+  docs.set(key, doc); todo.delete(key);
+  const built = makeTile(key, doc);
+  const old = tiles.get(key);
+  if (old) {                                      // rebuild: stage hidden, swap in pumpSwaps once the workers are done — the old primitives keep drawing meanwhile
+    dropNext(old); old.next = built; for (const p of [built.primitive, built.midPrim]) if (p) prims.add(p);
+    swaps.add(key); updateStatus(); return;
   }
-  const t = { primitive, feats, nb, nbPrim: null, nbFeats: new Map(), n: (doc.b || []).length, drawn: instances.length, skipped, lod, src: doc.src, o, rect };
+  for (const p of [built.primitive, built.midPrim]) if (p) prims.add(p);
+  const t = Object.assign(built, { nbPrim: null, nbFeats: new Map(), next: null }); applyShow(t);
   tiles.set(key, t);
-  if (neighboursOn && nb.length) buildNeighbours(key, t);
+  if (neighboursOn && t.nb.length) buildNeighbours(key, t);
   if (pendingSelect) { const b = findFeature(pendingSelect.id); if (b) { pendingSelect = null; openCard(b); } }
   updateStatus();
 }
+/* Per frame (scene.postRender): finish staged swaps whose geometry is ready, then build a few more tiles from the doc cache
+   (time-boxed, so an island re-entry or a 300-tile x-ray toggle spreads over frames instead of freezing one). */
+function pumpSwaps() {
+  let changed = false;
+  if (swaps.size) for (const key of [...swaps]) {
+    const t = tiles.get(key); if (!t?.next) { swaps.delete(key); continue; }
+    const n = t.next; if ((n.primitive && !n.primitive.ready) || (n.midPrim && !n.midPrim.ready)) continue;
+    swaps.delete(key); changed = true;
+    if (hover && t.feats.has(hover.key)) hover = null;                       // its colour attribute belonged to the primitive being removed
+    const selKey = selected && t.feats.has(selected.key) ? selected.key : null; if (selKey) selected = null;
+    if (t.primitive) prims.remove(t.primitive); if (t.midPrim) prims.remove(t.midPrim);
+    Object.assign(t, { primitive: n.primitive, midPrim: n.midPrim, feats: n.feats, nb: n.nb, n: n.n, drawn: n.drawn, mid: n.mid, skipped: n.skipped, lod: n.lod, xray: n.xray, next: null });
+    applyShow(t);
+    if (selKey) { const b = t.feats.get(selKey); if (b) setSelected(b); }
+    if (pendingSelect) { const b = findFeature(pendingSelect.id); if (b) { pendingSelect = null; openCard(b); } }
+  }
+  if (todo.size && visible) {
+    const t0 = performance.now();
+    for (const key of [...todo]) {
+      if (performance.now() - t0 > 6) break;
+      if (!wantNow.has(key)) { todo.delete(key); continue; }                       // the camera moved on before this tile was built
+      const doc = docs.get(key); if (!doc) continue;                                // no doc in memory: pump() fetches it
+      buildTile(key, doc); changed = true;
+    }
+  }
+  if (changed) updateStatus();
+}
+/* A loaded tile needs new primitives when it was built reduced for a higher LOD step than the camera is at now, or with the other
+   x-ray state — unless the matching replacement is already staged. */
+const needsRebuild = t => ((t.lod > curLod && t.skipped > 0) || t.xray !== xray) && !(t.next && t.next.lod === curLod && t.next.xray === xray);
 function buildNeighbours(key, t) {
   if (t.nbPrim || !t.nb.length) return;
   const instances = []; const alpha = cfg.neighbourAlpha ?? 0.35;
@@ -122,8 +182,9 @@ function unload(key) {
   const t = tiles.get(key); if (!t) return;
   if (hover && (t.feats.has(hover.key) || t.nbFeats.has(hover.key))) hover = null;
   if (selected && (t.feats.has(selected.key) || t.nbFeats.has(selected.key))) selected = null;
-  if (t.primitive) prims.remove(t.primitive); dropNeighbours(t);
-  tiles.delete(key);
+  if (t.primitive) prims.remove(t.primitive); if (t.midPrim) prims.remove(t.midPrim); dropNext(t); dropNeighbours(t);
+  swaps.delete(key); todo.delete(key);
+  tiles.delete(key);                                                           // the parsed doc stays in the LRU for a cheap return
 }
 function findFeature(id) {
   if (!id) return null;
@@ -139,7 +200,8 @@ async function fetchTile(k, ctl) {
 }
 function pump() {
   while (inflight < cfg.maxConcurrentFetch && queue.length) {
-    const k = queue.shift(); if (tiles.has(k) || loading.has(k)) continue;
+    const k = queue.shift(); if ((tiles.has(k) && !todo.has(k)) || loading.has(k)) continue;
+    if (docs.has(k)) { todo.add(k); continue; }                        // doc still in memory (back in view / LOD drop / x-ray): built in pumpSwaps, no network
     const ctl = new AbortController(); loading.set(k, ctl); inflight++;
     fetchTile(k, ctl)
       .then(doc => { if (doc && loading.get(k) === ctl && visible) buildTile(k, doc); failed.delete(k); })
@@ -148,13 +210,13 @@ function pump() {
   }
 }
 function counts() {
-  let drawn = 0, nbHidden = 0, nbDrawn = 0, skipped = 0;
-  for (const t of tiles.values()) { drawn += t.drawn; skipped += t.skipped; if (t.nbPrim) nbDrawn += t.nbFeats.size; else nbHidden += t.nb.length; }
-  return { drawn, nbHidden, nbDrawn, skipped };
+  let drawn = 0, mid = 0, midHidden = 0, nbHidden = 0, nbDrawn = 0, skipped = 0;
+  for (const t of tiles.values()) { drawn += t.drawn; skipped += t.skipped; if (farHidden) midHidden += t.mid; else mid += t.mid; if (t.nbPrim) nbDrawn += t.nbFeats.size; else nbHidden += t.nb.length; }
+  return { drawn: drawn + mid, mid, midHidden, nbHidden, nbDrawn, skipped: skipped + midHidden };
 }
 function updateStatus() {
-  const c = counts();
-  T.status.set("bld", `bld ${c.drawn.toLocaleString("en-SG")} · ${tiles.size} tiles${loading.size ? ` +${loading.size}…` : ""}${c.nbDrawn ? ` · +${c.nbDrawn.toLocaleString("en-SG")} JB/Batam` : ""}`);
+  const c = counts(), busy = loading.size + swaps.size + [...todo].filter(k => docs.has(k)).length;
+  T.status.set("bld", `bld ${c.drawn.toLocaleString("en-SG")} · ${tiles.size} tiles${busy ? ` +${busy}…` : ""}${c.nbDrawn ? ` · +${c.nbDrawn.toLocaleString("en-SG")} JB/Batam` : ""}`);
 }
 async function loadIndex() {
   try { index = await T.data.json(`${cfg.paths.bld}/index.json`, { fresh: true }); if (indexTimer) { clearInterval(indexTimer); indexTimer = null; } console.info(`[buildings] index: ${Object.keys(index.tiles || {}).length} tiles`); if (lastCam) mod.onCamera(lastCam); }
@@ -171,7 +233,13 @@ function loadNames() {
 /* ---------- highlight ---------- */
 function paint(entry, color) { try { entry.attr.color = C.ColorGeometryInstanceAttribute.toValue(color, entry.attr.color); } catch {} }
 function restore(entry) { if (entry) try { entry.attr.color = entry.prev; } catch {} }
-function attrFor(id) { const t = tiles.get(id.tile); const p = id.nb ? t?.nbPrim : t?.primitive; if (!p?.ready) return null; try { return p.getGeometryInstanceAttributes(id); } catch { return null; } }
+function attrFor(id) {
+  const t = tiles.get(id.tile); if (!t) return null;
+  for (const p of id.nb ? [t.nbPrim] : id.mid ? [t.midPrim, t.primitive] : [t.primitive, t.midPrim]) {
+    if (!p?.ready) continue; try { const a = p.getGeometryInstanceAttributes(id); if (a) return a; } catch {}
+  }
+  return null;
+}
 function setHover(picked) {
   const id = picked?.id; const key = id?.module === "buildings" ? id.key : null;
   if (hover && hover.key === key) return;
@@ -233,8 +301,11 @@ function cardFor(b) {
   if (b.x === 1) badges.push({ text: "outside Singapore", kind: "", title: "Johor Bahru / Batam part of the OpenStreetMap extract — shown dimmed, no HDB / Master Plan joins" });
   const floors = b.l ?? b.hdb?.storeys ?? null, year = b.y ?? b.hdb?.year ?? null;
   const rows = [
+    /* the class the map colours by, with its swatch — the Type row below is the raw OSM tag ("yes" on most buildings) */
+    ["Class", `<i class="sw" style="background:${esc(cfg.classColors[b.c] || cfg.classColors.other)}"></i>${esc(label(b))}`, { html: true }],
     ["Height", b.h != null ? `${fmtNum(b.h, 1)} m${b.he ? " (est.)" : ""}` : null],
     ["Floors", floors], ["Built", year],
+    ["Places here", placesHere(b)],
     ["Type", b.t && b.t !== "yes" ? title(String(b.t).replace(/_/g, " ")) : null],
     ["Land use", b.lu ? title(b.lu) : null],
     ["Operator", b.op || null],
@@ -259,6 +330,22 @@ function cardFor(b) {
   card.sections.push({ id: "hist", title: "History", html: `<p class="muted">Looking up Wikipedia…</p>` });
   loadHistory(b, card);
   return card;
+}
+/* Places (pois.js) inside this footprint — a police post or clinic inside an HDB block is otherwise invisible on the building card.
+   Uses pois.inBuilding(id, lon, lat, radius) when the Places module offers it (police / fire / government first), else its countNear(). */
+function placesHere(b) {
+  const P = T.modules.get("pois"); if (!P?._ready || !b._c) return null;
+  const r = Math.max(10, radiusOf(b));
+  try {
+    if (typeof P.inBuilding === "function") {
+      const list = P.inBuilding(b.i, b._c[0], b._c[1], r); if (!Array.isArray(list) || !list.length) return null;
+      const pri = x => /police|fire|scdf|government|civic|ministry/i.test(`${x.cat || ""} ${x.sub || ""}`) ? 0 : 1;
+      const names = list.slice().sort((x, y) => pri(x) - pri(y)).map(x => x.n || x.name).filter(Boolean);
+      return names.slice(0, 4).join(", ") + (names.length > 4 ? ` +${names.length - 4} more` : "");
+    }
+    if (typeof P.countNear === "function") { const n = P.countNear(b._c[0], b._c[1], r); return n ? `${n} within ${Math.round(r)} m (Places layer)` : null; }
+  } catch {}
+  return null;
 }
 function standHere(b) {
   const cam = T.camera.info(); const [cx, cy] = b._c;
@@ -332,10 +419,28 @@ async function fromGeosearch(b) {
 }
 
 /* ---------- module ---------- */
-const legendClasses = ["hdb", "condo", "commercial", "hotel", "industrial", "civic", "education", "health", "religious", "transport", "other"];
+const legendClasses = ["hdb", "condo", "commercial", "office", "hotel", "industrial", "civic", "education", "health", "religious", "transport", "other"];
+/* bld/stats.json (written by the ETL): the honest numbers behind the "heights est." badge and the coverage board. */
+async function loadStats() {
+  try { statsDoc = await T.data.json(`${cfg.paths.bld}/stats.json`); } catch (e) { console.info("[buildings] stats.json not available:", e.message); return; }
+  const share = statsDoc?.estimated_share, tagged = statsDoc?.with_height_tag, total = statsDoc?.total;
+  if (Number.isFinite(+share)) {
+    const pct = Math.round(+share * 100);
+    mod.badges[2].text = `${pct} % heights est.`;
+    mod.badges[2].title = `${pct} % of ${fmtNum(total)} heights are estimates (storeys × 3.3 m or a class default); only ${fmtNum(tagged)} buildings carry an OSM height tag — bld/stats.json estimated_share. Cards say "(est.)".`;
+    const el = mod._row?.querySelector(":scope > .row .tw-b.approx"); if (el) { el.textContent = mod.badges[2].text; el.title = mod.badges[2].title; }
+  }
+  // classes the ETL writes but the static legend does not list yet (police / fire land here once build_tiles.py files them)
+  const leg = mod._row?.querySelector(":scope > .leg"), by = statsDoc?.by_class || {};
+  if (leg) for (const c of ["police", "fire"]) if (by[c] > 0 && cfg.classColors[c]) leg.insertAdjacentHTML("beforeend", `<span><i style="background:${esc(cfg.classColors[c])}"></i>${esc(cfg.classLabels[c] || c)}</span>`);
+}
 const mod = {
   id: "buildings", label: "Buildings", group: "City", defaultOn: true,
-  provenance: "OpenStreetMap buildings (ODbL) + HDB blocks (data.gov.sg); heights from OSM tags or estimated; ground from the DEM when terrain is loaded",
+  provenance: "OpenStreetMap buildings (ODbL) + HDB blocks (data.gov.sg); heights from OSM tags on 1.6 % of buildings, otherwise estimated from storeys or the class (est.); ground from the DEM when terrain is loaded",
+  /* declared badges (CONTRACT §5): OSM footprints, official HDB attributes, and the APPROX badge for the heights — 98.4 % of the skyline
+     is storeys × 3.3 or a class default (bld/stats.json; loadStats puts the exact share in the text and title) */
+  badges: [{ text: "OSM", kind: "osm", title: "Footprints and tags: OpenStreetMap (ODbL)" }, { text: "official", kind: "official", title: "HDB block attributes: data.gov.sg (Singapore Open Data Licence)" },
+           { text: "heights est.", kind: "approx", title: "Most heights are estimates from storeys or the building class (bld/stats.json estimated_share); cards say (est.)" }],
   legend: legendClasses.map(c => [cfg.classColors[c], cfg.classLabels[c]]),
   controls: [
     { label: "Neighbouring JB / Batam (dimmed)", kind: "toggle", badge: { text: "OSM", kind: "osm" }, title: "Buildings of Johor Bahru and Batam that sit inside the OpenStreetMap extract (tile flag x:1). Hidden by default; shown at 35 % opacity when on.",
@@ -350,22 +455,27 @@ const mod = {
     T.on("search:select", r => { if (r.module !== "buildings" || !r.id) return; const b = findFeature(r.id); if (b) openCard(b); else pendingSelect = { id: r.id, tile: r.tile }; });
     T.on("pick:building", r => { if (!r?.id) return; const b = findFeature(r.id); if (b) openCard(b); else pendingSelect = { id: r.id, tile: r.tile || null }; });
     T.on("quality", () => { if (lastCam) mod.onCamera(lastCam); });
+    mod._swapOff = scene.postRender.addEventListener(() => { if (swaps.size || todo.size) pumpSwaps(); });
+    loadStats();
     await loadIndex();
   },
   setVisible(on) {
-    visible = on; for (const t of tiles.values()) { if (t.primitive) t.primitive.show = on; if (t.nbPrim) t.nbPrim.show = on && neighboursOn; }
-    if (!on) { for (const ctl of loading.values()) ctl.abort(); loading.clear(); queue = []; } else if (lastCam) mod.onCamera(lastCam);
+    visible = on; for (const t of tiles.values()) { applyShow(t); if (t.nbPrim) t.nbPrim.show = on && neighboursOn; }
+    if (!on) { for (const ctl of loading.values()) ctl.abort(); loading.clear(); queue = []; todo.clear(); } else if (lastCam) mod.onCamera(lastCam);
   },
   onCamera(cam) {
     lastCam = cam; if (!visible || !index) return;
     const p = prof();
     curLod = (cam.band === "island" || cam.height >= (p.islandHeight ?? 12000)) ? 2 : cam.height >= (p.lodHeight ?? 6000) ? 1 : 0;   // 2 = island, 1 = district, 0 = full
     if (xray && cam.band !== "street" && cam.height >= 2500) curLod = 2;   // x-ray (Underground mode): ghosted buildings are context only — towers, big footprints, named
+    // island "mid" set: shown between islandHeight and cfg.lod.farH, hidden above — a show toggle, so 12 → 20 km never rebuilds or refetches
+    const far = curLod === 2 && cam.height >= (cfg.lod?.farH ?? 20000);
+    if (far !== farHidden) { farHidden = far; for (const t of tiles.values()) if (t.midPrim) t.midPrim.show = visible && !farHidden; }
     const list = cam.island && Array.isArray(cam.tilesAll) ? cam.tilesAll : cam.tiles;
     const want = list.filter(k => index.tiles[k]).slice(0, p.maxTilesInView ?? cfg.maxTilesLoaded);
-    const wantSet = new Set(want);
-    for (const k of want) { const t = tiles.get(k); if (t && t.lod > curLod && t.skipped) unload(k); }       // built reduced, now close: rebuild in full
-    queue = want.filter(k => !tiles.has(k) && !loading.has(k));
+    const wantSet = wantNow = new Set(want);
+    for (const k of want) { const t = tiles.get(k); if (t && needsRebuild(t)) todo.add(k); }     // built reduced (or with the other x-ray state), now close: replace, keeping the old one drawn until the new one is ready
+    queue = want.filter(k => (!tiles.has(k) || todo.has(k)) && !loading.has(k));
     for (const [k, ctl] of loading) if (!wantSet.has(k)) { ctl.abort(); loading.delete(k); }
     if (!cam.island) {
       const [cx, cy] = cam.tile.split("_").map(Number);
@@ -388,14 +498,20 @@ const mod = {
     out.sort((a, b) => a.score - b.score); return out.slice(0, 10);
   },
   featureAt, nearestOpen, findFeature, setNeighbours,
-  /* Underground x-ray: rebuild the loaded tiles ghosted (or solid again). Called by main.js on entering / leaving Underground mode. */
-  setXray(on) { on = !!on; if (on === xray) return; xray = on; for (const k of [...tiles.keys()]) unload(k); if (lastCam && visible) mod.onCamera(lastCam); },
+  /* Underground x-ray: rebuild the loaded tiles ghosted (or solid again) — in place, from the doc cache where possible, old primitives
+     drawn until the new ones are ready. Called by main.js on entering / leaving Underground mode. */
+  setXray(on) { on = !!on; if (on === xray) return; xray = on; for (const k of tiles.keys()) todo.add(k); if (lastCam && visible) mod.onCamera(lastCam); },
   hasTile: (lon, lat) => tiles.has(T.geo.tileKey(lon, lat)),     // true once the footprints around lon/lat are loaded (featureAt is only meaningful then)
   stats() {
     const c = counts();
-    return { tiles: tiles.size, drawn: c.drawn, loading: loading.size, index: index ? Object.keys(index.tiles).length : 0, lod_skipped: c.skipped,
-             neighbours_hidden: c.nbHidden, neighbours_drawn: c.nbDrawn, terrain: T?.terrain ? 1 : 0, lod: curLod, island: lastCam?.island ? 1 : 0 };
+    const out = { tiles: tiles.size, drawn: c.drawn, mid_set: c.mid, mid_hidden_far: c.midHidden, loading: loading.size, rebuilding: swaps.size + todo.size, docs_cached: docs.size,
+                  index: index ? Object.keys(index.tiles).length : 0, lod_skipped: c.skipped, neighbours_hidden: c.nbHidden, neighbours_drawn: c.nbDrawn, terrain: T?.terrain ? 1 : 0, lod: curLod, island: lastCam?.island ? 1 : 0 };
+    if (Number.isFinite(+statsDoc?.estimated_share)) { out.heights_estimated_pct = Math.round(+statsDoc.estimated_share * 100); out.heights_tagged = statsDoc.with_height_tag ?? null; }
+    return out;
   },
-  destroy() { for (const ctl of loading.values()) ctl.abort(); loading.clear(); if (indexTimer) clearInterval(indexTimer); scene.primitives.remove(prims); tiles.clear(); },
+  destroy() {
+    for (const ctl of loading.values()) ctl.abort(); loading.clear(); if (indexTimer) clearInterval(indexTimer); if (mod._swapOff) { mod._swapOff(); mod._swapOff = null; }
+    scene.primitives.remove(prims); tiles.clear(); swaps.clear(); todo.clear(); queue = [];
+  },
 };
 export default mod;

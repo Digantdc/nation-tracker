@@ -2,8 +2,8 @@
    picking, camera modes, search, clock, status, quality profiles, the hash deep-link API and the coverage board.
    Modules live in one file each (see config.js); every module hook runs inside try/catch with a per-module error counter,
    so a failing module can never take the page down. */
-import cfg, { DEV } from "./config.js?v=3";
-import { throttle, debounce, esc, clamp, deg, rad, offsetM, bearing, fmtNum } from "./util.js?v=3";
+import cfg, { DEV } from "./config.js?v=4";
+import { throttle, debounce, esc, clamp, deg, rad, offsetM, bearing, fmtNum, pointInRing } from "./util.js?v=4";
 
 const C = window.Cesium;
 const $ = s => document.querySelector(s);
@@ -78,7 +78,11 @@ T.geo = {
 const memo = new Map();
 T.data = {
   url: path => `data/${path}${path.includes("?") ? "&" : "?"}v=${T.data.stamp}`,
-  stamp: Date.now().toString(36),
+  /* Cache stamp: stable per DATA BUILD (manifest.json `built`, read at boot), not per page load — a per-load Date.now() made every
+     reload refetch the 52 MB island set and every LOD descent refetch its tiles (perf review P3c). Live files are fetched with
+     cache: "no-store" regardless. serve.py still sends no-store for everything; once it sends long max-age for the static folders
+     (bld/, roads/, nature/, pois/, utilities/, aero/, ports/, rail/, underground/) this stamp is what makes that safe. */
+  stamp: `v${cfg.version}`,
   /* fetch + parse with memo; rejects on 404. Network failures (the local python server resets sockets under parallel load) are
      retried 3× with backoff — HTTP errors are not. */
   async json(path, opts = {}) {
@@ -96,6 +100,13 @@ T.data = {
   },
   tilesInView: () => lastCam ? lastCam.tiles.slice() : [],
 };
+async function stampFromManifest() {
+  try {
+    const r = await fetch(`data/${cfg.coverage?.manifests?.osm || "manifest.json"}?v=${Date.now().toString(36)}`, { cache: "no-store" }); if (!r.ok) return;
+    const m = await r.json(); covCache.osm = m;
+    const t = Date.parse(m?.built); if (Number.isFinite(t)) T.data.stamp = `v${cfg.version}-${t.toString(36)}`;
+  } catch {}
+}
 
 /* ---------------- module hooks: every call guarded, errors counted per module ---------------- */
 function modErr(mod, hook, e) {
@@ -239,18 +250,33 @@ function makeImagery(theme) {
 
 function sgHour(d = new Date()) { return +new Intl.DateTimeFormat("en-SG", { timeZone: SG_TZ, hour: "2-digit", hour12: false }).format(d); }
 
-/* Attribution strip: cfg strings + terrain + every module's `attribution: [...]` (CONTRACT Additions) — unique by text. */
+/* Attribution strip: cfg strings + every module's `attribution: [...]` (CONTRACT Additions) + the terrain line — unique by text.
+   The strip wraps (twin.css) so nothing is clipped; short credits (source NAMES: OneMap, NEA, adsb.fi, LTA…) are kept in front of
+   the long licence sentences (data.gov.sg, USGS terrain), so every name reads on the first line (honesty review H4). */
+const ATTRIB_LONG = 60;
 function addAttribution(list) {
   const el = $("#attrib"); if (!el || !list) return;
   const have = new Set([...el.querySelectorAll("span")].map(s => s.textContent.trim()));
-  for (const s of [].concat(list)) { const t = String(s || "").trim(); if (!t || have.has(t)) continue; have.add(t); el.insertAdjacentHTML("beforeend", `<span>${esc(t)}</span>`); }
+  for (const s of [].concat(list)) {
+    const t = String(s || "").trim(); if (!t || have.has(t)) continue; have.add(t);
+    const span = document.createElement("span"); span.textContent = t; span.title = t;
+    if (t.length > ATTRIB_LONG) { span.className = "long"; el.appendChild(span); }
+    else { const firstLong = el.querySelector(":scope > span.long"); firstLong ? el.insertBefore(span, firstLong) : el.appendChild(span); }
+  }
 }
 T.attribution = { add: addAttribution, list: () => [...document.querySelectorAll("#attrib span")].map(s => s.textContent.trim()).filter(Boolean) };
+/* The strip's height is dynamic now: publish it as --attrib-h so the status pill, the hint and the layer panel sit above it. */
+function wireAttribStrip() {
+  const el = $("#attrib"); if (!el) return;
+  const apply = () => document.documentElement.style.setProperty("--attrib-h", `${Math.max(24, Math.ceil(el.getBoundingClientRect().height))}px`);
+  if ("ResizeObserver" in window) new ResizeObserver(apply).observe(el); else window.addEventListener("resize", apply);
+  apply();
+}
 
 async function boot() {
   const splashMsg = $("#splashMsg");
   splashMsg.textContent = "terrain…";
-  const terrainProvider = await makeTerrain();
+  const [terrainProvider] = await Promise.all([makeTerrain(), stampFromManifest()]);   // the data-build stamp must be known before the first tile fetch
   splashMsg.textContent = "scene…";
   const prof = T.quality;
   viewer = T.viewer = new C.Viewer("cesiumContainer", {
@@ -286,8 +312,8 @@ async function boot() {
   else if (vp0) { const hh = viewpointHeight(vp0); camera.setView({ destination: C.Cartesian3.fromDegrees(vp0.lon, vp0.lat, hh), orientation: { heading: rad(vp0.heading), pitch: rad(vp0.pitch), roll: 0 } }); hashVp = vp0.id; }
   else camera.setView({ destination: C.Cartesian3.fromDegrees(cfg.home.lon, cfg.home.lat, cfg.home.height), orientation: { heading: rad(cfg.home.heading), pitch: rad(cfg.home.pitch), roll: 0 } });
 
-  wireHeader(); wirePanel(); wirePicking(); wireKeys(); wireCamera(); wireClock(); wireStatus(); wireLive(); wireHash();
-  addAttribution(cfg.attribution); if (terrainAttribution) addAttribution([terrainAttribution]);
+  wireHeader(); wirePanel(); wirePicking(); wireKeys(); wireCamera(); wireClock(); wireStatus(); wireLive(); wireHash(); wireAttribStrip();
+  addAttribution(cfg.attribution);                       // the terrain sentence joins the strip after the module credits (below)
   if (DEV) { $("#phase").textContent = "phase 1 · dev"; $("#dataNote").textContent = "?dev=1: verbose console (same data)"; }
   T.emit("ready", T);
   splashMsg.textContent = "layers…";
@@ -297,10 +323,12 @@ async function boot() {
     if (/Failed to fetch dynamically imported module|404|Importing a module script failed/i.test(String(e?.message || e))) log(`module ${p} not present yet`); else console.error(`[twin] module ${p} failed`, e);
   })));
   $("#layersMeta").textContent = `${T.modules.size} module${T.modules.size === 1 ? "" : "s"}`;
+  if (terrainAttribution) addAttribution([terrainAttribution]);
   dispatchCamera();
   // #mode after the camera and the modules are in place (walk needs the ground, drive needs the sim)
   if (H0.mode && H0.mode !== "orbit") applyHashMode(H0.mode, !!(H0.at || vp0));
   if (vp0?.stand && !H0.mode) T.camera.mode("fly");
+  if (vp0?.roof) settleViewpoint(vp0);                   // the roof tile was not streamed when the camera was placed: re-seat the eye once it is
   if (vp0?.note) setTimeout(() => ui.toast(vp0.note, 5000), 800);
   loadCoverageManifests().catch(() => {});
   const hide = () => $("#splash").classList.add("gone");
@@ -339,7 +367,7 @@ function applyQuality(q, { persist = true, silent = false } = {}) {
   }
   const sel = $("#quality"); if (sel && sel.value !== q) sel.value = q;
   if (persist) { try { localStorage.setItem("sgtwin-quality", q); } catch {} }
-  if (prev !== q) { T.emit("quality", q); if (!silent) ui.toast(`Quality: ${prof.label || q}${q === "low" ? " — smaller tile ring, no anti-aliasing" : ""}`, 2200); writeHashSoon(); }
+  if (prev !== q) { T.emit("quality", q); if (!silent) ui.toast(`Quality: ${prof.label || q}${q === "low" ? ` — smaller tile ring, no anti-aliasing, nearest ${prof.maxTilesInView || 160} island cells only` : ""}`, 2600); writeHashSoon(); }
   if (canvas) dispatchCamera();
   return true;
 }
@@ -369,14 +397,42 @@ function togglePlay() { const c = viewer.clock; c.shouldAnimate = !c.shouldAnima
 function cycleSpeed() { const c = viewer.clock, i = cfg.speeds.indexOf(c.multiplier); c.multiplier = cfg.speeds[(i + 1) % cfg.speeds.length]; $("#speed").textContent = `${c.multiplier}×`; T.emit("time", { playing: c.shouldAnimate, speed: c.multiplier, date: C.JulianDate.toDate(c.currentTime) }); }
 
 /* ---------------- viewpoints ---------------- */
-/* agl = metres above the terrain at the viewpoint (used when the DEM is loaded); height = metres above the ellipsoid otherwise. */
-function viewpointHeight(v) { return (v.agl != null && T.terrain) ? T.geo.groundHeight(v.lon, v.lat) + v.agl : v.height; }
+/* roof = a building id: the eye stands cfg.walk.eye above that footprint's extruded top (tile z + h) when its tile is loaded;
+   else agl = metres above the terrain at the viewpoint (DEM loaded); else height = metres above the ellipsoid. */
+function roofTop(v) {
+  if (!v.roof) return null;
+  const b = T.modules.get("buildings")?.findFeature?.(v.roof); if (!b || !Number.isFinite(+b.h)) return null;
+  return (+b._z || 0) + (+b.h) + (v.eye ?? cfg.walk.eye);
+}
+function viewpointHeight(v) { const r = roofTop(v); if (r != null) return r; return (v.agl != null && T.terrain) ? T.geo.groundHeight(v.lon, v.lat) + v.agl : v.height; }
+/* A roof viewpoint reached before its tile streamed stands on the agl fallback; once the footprint is in, re-seat the eye at the
+   measured top (journeys review J-07) — only while the user is still on this viewpoint (hashVp) and near its coordinates. */
+let vpSettleTimer = null;
+function settleViewpoint(v) {
+  clearInterval(vpSettleTimer); if (!v?.roof) return; let tries = 0;
+  const fallback = (v.agl != null && T.terrain) ? T.geo.groundHeight(v.lon, v.lat) + v.agl : v.height;   // where the eye stands until the roof is known
+  vpSettleTimer = setInterval(() => {
+    const B = T.modules.get("buildings"), c = T.geo.cameraCarto();
+    // stop once the user has left the spot (55 m sideways or 5 m up/down from the fallback height — a deliberate R/F climb is theirs to keep)
+    const stillHere = Math.abs(c.lon - v.lon) < 0.0005 && Math.abs(c.lat - v.lat) < 0.0005 && Math.abs(c.height - fallback) < 5;
+    if (!stillHere || ++tries > 20) { clearInterval(vpSettleTimer); vpSettleTimer = null; return; }
+    const top = roofTop(v); if (top == null || !B?.hasTile?.(v.lon, v.lat)) return;
+    clearInterval(vpSettleTimer); vpSettleTimer = null;
+    try {   // is the eye really over the roof footprint? (its ring, decoded from the tile origin; a tower under the deck may share the point, so test this ring, not "whatever featureAt meets first")
+      const b = B.findFeature(v.roof), [tx, ty] = String(b?._id?.tile || "").split("_").map(Number);
+      if (b?.p?.[0] && Number.isFinite(tx)) { const f = T.geo.decode(T.geo.tileOrigin(tx, ty), b.p[0]); const ring = []; for (let i = 0; i < f.length; i += 2) ring.push([f[i], f[i + 1]]);
+        if (!pointInRing(v.lon, v.lat, ring)) console.warn(`[twin] viewpoint ${v.id}: (${v.lon}, ${v.lat}) is not over its roof footprint ${v.roof} — move it inside the ring`); }
+    } catch {}
+    if (Math.abs(c.height - top) < 0.2) return;
+    camera.setView({ destination: C.Cartesian3.fromDegrees(v.lon, v.lat, top), orientation: { heading: camera.heading, pitch: camera.pitch, roll: 0 } });
+  }, 1000);
+}
 T.viewpoint = (id, { duration = 2.2 } = {}) => {
   const v = cfg.viewpoints.find(x => x.id === id); if (!v) return false;
   ui.card(null);
   if (v.stand) { T.camera.mode("fly"); } else if (T.state.mode !== "orbit") T.camera.mode("orbit");
   hashVp = v.id; vpFlight = { done: false };
-  T.camera.flyTo({ lon: v.lon, lat: v.lat, height: viewpointHeight(v), heading: v.heading, pitch: v.pitch, duration, complete: () => { if (vpFlight) vpFlight.done = true; writeHashSoon(); }, cancel: () => { vpFlight = null; hashVp = null; } });
+  T.camera.flyTo({ lon: v.lon, lat: v.lat, height: viewpointHeight(v), heading: v.heading, pitch: v.pitch, duration, complete: () => { if (vpFlight) vpFlight.done = true; writeHashSoon(); if (v.roof) settleViewpoint(v); }, cancel: () => { vpFlight = null; hashVp = null; } });
   if (v.note) setTimeout(() => ui.toast(v.note, 5000), Math.min(1200, duration * 500));
   if (v.stand) ui.hint("Drag to look around · W A S D to move · 1 returns to orbit");
   return true;
@@ -384,26 +440,49 @@ T.viewpoint = (id, { duration = 2.2 } = {}) => {
 T.viewpoints = () => cfg.viewpoints.map(v => ({ id: v.id, label: v.label, stand: !!v.stand }));
 
 /* ---------------- search ---------------- */
+/* Module order for stable ranking ties: config.js order (a sub-module sorts right after its parent), then arrival. */
+function moduleRank(m) { const i = cfg.modules.findIndex(p => p.endsWith(`/${m.id}.js`)); if (i !== -1) return i * 10; const p = m.parent ? cfg.modules.findIndex(x => x.endsWith(`/${m.parent}.js`)) : -1; return p !== -1 ? p * 10 + 5 : 9999; }
 function wireSearch() {
-  const input = $("#search"), box = $("#searchResults"); let results = [], sel = -1, focused = false;
+  const input = $("#search"), box = $("#searchResults"); let results = [], sel = -1, focused = false, seq = 0;
   const render = () => {
     if (!results.length) { box.innerHTML = input.value.trim().length >= 2 ? `<div class="empty">No match</div>` : ""; box.classList.toggle("open", !!box.innerHTML); return; }
     box.innerHTML = results.map((r, i) => `<div data-i="${i}" class="${i === sel ? "sel" : ""}"><span>${esc(r.label)}</span><small>${esc(r.sub || "")}</small></div>`).join(""); box.classList.add("open");
   };
+  /* Deferred (lazy) modules that can answer a search are initialised on demand: the island view never fetched parks, airports or
+     utilities, so "MacRitchie" or "Changi Airport" found nothing there (boot review C2). A gated-out module draws nothing when it
+     initialises (setVisible(false) until the camera allows it), so this costs a fetch, not a frame. */
+  const waiting = () => [...T.modules.values()].filter(m => m.search && m._on && !m._failed && !m._ready);
+  const warm = () => { for (const m of waiting()) if (m._deferred || m._forceInit) queueLazy(m, true); };
   const run = debounce(async () => {
     const q = input.value.trim(); if (q.length < 2) { results = []; render(); return; }
-    const out = [];
-    for (const m of T.modules.values()) { if (!m.search || !m._on) continue; try { const r = await m.search(q); if (Array.isArray(r)) for (const x of r) out.push({ ...x, module: m.id }); } catch (e) { modErr(m, "search", e); } }
-    if (input.value.trim() !== q) return;
-    results = out.slice(0, 14); sel = results.length ? 0 : -1; render();
+    const my = ++seq, pend = waiting();
+    if (pend.length) {
+      box.innerHTML = `<div class="empty">loading ${esc(pend.map(m => (m.label || m.id).toLowerCase()).join(", "))}…</div>`; box.classList.add("open"); warm();
+      const t0 = performance.now(); while (my === seq && pend.some(m => !m._ready && !m._failed) && performance.now() - t0 < 3000) await new Promise(r => setTimeout(r, 100));
+      if (my !== seq || input.value.trim() !== q) return;
+    }
+    /* every hit gets a score (modules set one; 0.5 otherwise) — sorted by score, then label length, then module order; at most 4 per
+       module in the first pass so one module cannot swallow all 14 rows, leftovers fill the rest (journeys review J-08) */
+    const mods = [...T.modules.values()].filter(m => m.search && m._on && m._ready).sort((a, b) => moduleRank(a) - moduleRank(b));
+    const per = [];
+    for (const m of mods) { try { const r = await m.search(q); if (Array.isArray(r) && r.length) per.push(r.map(x => ({ ...x, module: x.module || m.id, _s: Number.isFinite(+x.score) ? +x.score : 0.5, _r: moduleRank(m) }))); } catch (e) { modErr(m, "search", e); } }
+    if (my !== seq || input.value.trim() !== q) return;
+    const byScore = (a, b) => (a._s - b._s) || (String(a.label || "").length - String(b.label || "").length) || (a._r - b._r);
+    const first = [], rest = [];
+    for (const list of per) { const s = list.slice().sort(byScore); first.push(...s.slice(0, 4)); rest.push(...s.slice(4)); }
+    first.sort(byScore); rest.sort(byScore);
+    results = first.concat(rest).slice(0, 14); sel = results.length ? 0 : -1; render();
   }, 160);
   const choose = i => { const r = results[i]; if (!r) return; box.classList.remove("open"); input.value = r.label; input.blur(); goTo(r); };
   const goTo = r => {
-    ui.card(null); if (T.state.mode !== "orbit") T.camera.mode("orbit");
-    T.camera.flyTo({ lon: r.lon, lat: r.lat, height: (r.height ?? 500) + (T.terrain ? T.geo.groundHeight(r.lon, r.lat) : 0), heading: 0, pitch: -42, duration: 1.8 });
+    ui.card(null);
+    const ug = /^underground/.test(r.module || "");
+    if (!ug && T.state.mode !== "orbit") T.camera.mode("orbit");          // an underground hit keeps the x-ray on (leaving + re-entering rebuilt every tile twice)
+    if (typeof r.action === "function") { try { r.action(r); } catch (e) { console.error("[twin] search action", e); } }
+    else if (Number.isFinite(+r.lon) && Number.isFinite(+r.lat)) T.camera.flyTo({ lon: r.lon, lat: r.lat, height: (r.height ?? 500) + (T.terrain ? T.geo.groundHeight(r.lon, r.lat) : 0), heading: 0, pitch: -42, duration: 1.8 });
     T.emit("search:select", r);
   };
-  input.addEventListener("focus", () => { if (!focused) { focused = true; T.emit("search:focus"); } if (results.length) box.classList.add("open"); });
+  input.addEventListener("focus", () => { if (!focused) { focused = true; T.emit("search:focus"); } warm(); if (results.length) box.classList.add("open"); });
   input.addEventListener("input", run);
   input.addEventListener("keydown", e => {
     if (e.key === "ArrowDown") { sel = Math.min(results.length - 1, sel + 1); render(); e.preventDefault(); }
@@ -477,7 +556,7 @@ function setLayer(id, on, { persist = true, user = false } = {}) {
   const mod = T.modules.get(id); if (!mod) return;
   mod._on = on; if (persist) { layerPrefs[id] = on; savePrefs(); } if (user) layersTouched = true;
   mod._row?.classList.toggle("off", !on); const cb = mod._row?.querySelector(":scope > .row input"); if (cb) cb.checked = on;
-  if (on && mod._deferred && lodAllows(mod, lastCam?.band)) queueLazy(mod);
+  if (mod._deferred) { if (on && lodAllows(mod, lastCam?.band)) queueLazy(mod); else lodNote(mod, on ? zoomNote(mod) : "loads when you switch it on"); }
   else if (mod._ready && !mod._lodHidden) { call(mod, "setVisible", on); if (on && mod.onCamera) { if (!lastCam) dispatchCamera(); else call(mod, "onCamera", lastCam); } }
   else if (mod._ready && mod._lodHidden && !on) call(mod, "setVisible", false);
   T.emit("layer", { id, on }); writeHashSoon();
@@ -490,13 +569,17 @@ T.layer = { set: setLayer, retry: retryInit, isOn: id => !!T.modules.get(id)?._o
 const BAND_RANK = { street: 0, district: 1, island: 2 };
 const bandKm = gate => ((gate === "street" ? cfg.lod?.streetH : cfg.lod?.islandH) ?? (gate === "street" ? 2500 : 12000)) / 1000;
 function lodAllows(mod, band) { const gate = cfg.lod?.gate?.[mod.id]; return !gate || !band || (BAND_RANK[band] ?? 0) <= (BAND_RANK[gate] ?? 2); }
+/* The note under a layer row ("zoom in below 2.5 km…", "loads when you switch it on"): its own class, not .prov, so an OFF row still
+   shows it; a no-op when the text is unchanged (applyLod re-evaluates it 4× a second). */
 function lodNote(mod, text) {
   let el = mod._row?.querySelector(":scope > .lodnote"); if (!text) { el?.remove(); return; }
-  if (!el) { el = document.createElement("div"); el.className = "prov lodnote"; mod._row?.appendChild(el); } el.textContent = text;
+  if (!el) { el = document.createElement("div"); el.className = "lodnote"; mod._row?.appendChild(el); } if (el.textContent !== text) el.textContent = text;
 }
 const zoomNote = mod => `zoom in below ${bandKm(cfg.lod?.gate?.[mod.id])} km to draw this layer`;
+/* Row state classes: `pending` = initialising or failed (name dimmed); `deferred` = healthy, waits for zoom / for its switch (normal name). */
+function markDeferred(mod, on) { const c = mod._row?.classList; if (!c) return; c.toggle("deferred", !!on); if (on) c.remove("pending"); }
 async function initModule(mod, tag = "") {
-  if (mod._ready || mod._initing) return; mod._initing = true; mod._deferred = false; lodNote(mod, "loading…");
+  if (mod._ready || mod._initing) return; mod._initing = true; mod._deferred = false; markDeferred(mod, false); mod._row?.classList.add("pending"); lodNote(mod, "loading…");
   try {
     await mod.init?.(T); mod._ready = true; mod._row?.classList.remove("pending");
     if (mod._lodHidden) call(mod, "setVisible", false);
@@ -510,13 +593,14 @@ async function initModule(mod, tag = "") {
    island → district transition would freeze the page for seconds. A module that was switched off or gated out again
    while it waited goes back to deferred. */
 const lazyQ = []; let lazyBusy = false;
-function queueLazy(mod) { if (mod._ready || mod._initing || lazyQ.includes(mod)) return; mod._deferred = false; lodNote(mod, "queued…"); lazyQ.push(mod); pumpLazy(); }
+/* force = initialise even while gated out (the search box needs the module's data; it stays setVisible(false) until the camera allows it). */
+function queueLazy(mod, force = false) { if (force) mod._forceInit = true; if (mod._ready || mod._initing || lazyQ.includes(mod)) return; mod._deferred = false; lodNote(mod, "queued…"); lazyQ.push(mod); pumpLazy(); }
 async function pumpLazy() {
   if (lazyBusy) return; lazyBusy = true;
   while (lazyQ.length) {
     const m = lazyQ.shift();
-    if (m._lodHidden || !m._on) { m._deferred = true; lodNote(m, m._lodHidden ? zoomNote(m) : "loads when you switch it on"); continue; }
-    await initModule(m, " (lazy)"); await new Promise(r => setTimeout(r, 300));
+    if (!m._forceInit && (m._lodHidden || !m._on)) { m._deferred = true; markDeferred(m, true); lodNote(m, m._lodHidden ? zoomNote(m) : "loads when you switch it on"); continue; }
+    await initModule(m, m._forceInit ? " (search)" : " (lazy)"); m._forceInit = false; await new Promise(r => setTimeout(r, 300));
   }
   lazyBusy = false;
 }
@@ -543,7 +627,11 @@ T.register = async function register(mod) {
   if (mod.attribution) addAttribution(mod.attribution);
   const gate = cfg.lod?.gate?.[mod.id], lazy = Array.isArray(cfg.lod?.lazy) && cfg.lod.lazy.includes(mod.id);
   if (gate && lastCam?.band && !lodAllows(mod, lastCam.band)) { mod._lodHidden = true; lodNote(mod, `zoom in below ${bandKm(gate)} km to draw this layer`); }
-  if (lazy && (!lastCam?.band || mod._lodHidden || !mod._on)) { mod._deferred = true; if (!mod._lodHidden) lodNote(mod, `loads when you zoom in below ${bandKm(gate)} km`); T.emit("module", { id: mod.id, ready: false }); }
+  if (lazy && (!lastCam?.band || mod._lodHidden || !mod._on)) {
+    mod._deferred = true; markDeferred(mod, true);                    // healthy, just not loaded yet: normal name colour, note visible even on an OFF row
+    if (!mod._lodHidden) lodNote(mod, mod._on ? `loads when you zoom in below ${bandKm(gate)} km` : "loads when you switch it on");
+    T.emit("module", { id: mod.id, ready: false });
+  }
   else await initModule(mod);
   return mod;
 };
@@ -592,16 +680,27 @@ function wirePicking() {
   const handler = new C.ScreenSpaceEventHandler(canvas);
   handler.setInputAction(e => doPick(e.position, false), C.ScreenSpaceEventType.LEFT_CLICK);
   handler.setInputAction(e => doPick(e.position, true), C.ScreenSpaceEventType.LEFT_CLICK, C.KeyboardEventModifier.SHIFT);
-  let lastHover = null;
-  const hover = throttle(pos => {
-    if (dragging) return;
+  /* Hover = one scene.pick (a full pick-pass render) on pointer PAUSE, not on every move: the old 70 ms throttle added up to 14 renders a
+     second while the mouse moved, roughly halving the frame rate at district / street (perf review P5). Skipped while a button is
+     held (drag), while the camera is still moving (changed within 150 ms) and at the island band (300 tiles to pick through, no
+     tooltip worth it). Click / shift-click picking is unchanged. */
+  let lastHover = null, tipAt = null, ptrDown = false, camMovedAt = 0;
+  camera.changed.addEventListener(() => { camMovedAt = performance.now(); });
+  canvas.addEventListener("pointerdown", () => { ptrDown = true; }); window.addEventListener("pointerup", () => { ptrDown = false; }); window.addEventListener("pointercancel", () => { ptrDown = false; });
+  const clearHover = () => { ui.tooltip(null); tipAt = null; canvas.style.cursor = ""; if (lastHover) { lastHover = null; T.emit("hover", { picked: undefined }); } };
+  const hover = debounce(pos => {
+    if (dragging || ptrDown || performance.now() - camMovedAt < 150 || lastCam?.band === "island") return;
     let picked; try { picked = scene.pick(pos); } catch { picked = undefined; }
-    const tip = picked?.id?.tip; ui.tooltip(tip, pos.x, pos.y); canvas.style.cursor = picked?.id ? "pointer" : "";
+    const tip = picked?.id?.tip; ui.tooltip(tip, pos.x, pos.y); tipAt = tip ? pos : null; canvas.style.cursor = picked?.id ? "pointer" : "";
     const key = picked?.id ? `${picked.id.module}:${picked.id.key}` : null;
     if (key !== lastHover) { lastHover = key; T.emit("hover", { picked, position: pos }); }
-  }, 70);
-  handler.setInputAction(e => hover(e.endPosition), C.ScreenSpaceEventType.MOUSE_MOVE);
-  canvas.addEventListener("mouseleave", () => { ui.tooltip(null); if (lastHover) { lastHover = null; T.emit("hover", { picked: undefined }); } });
+  }, 80);
+  handler.setInputAction(e => {
+    const pos = e.endPosition;
+    if (tipAt && (Math.abs(pos.x - tipAt.x) > 24 || Math.abs(pos.y - tipAt.y) > 24)) { ui.tooltip(null); tipAt = null; }   // the tooltip does not trail the pointer
+    hover(pos);
+  }, C.ScreenSpaceEventType.MOUSE_MOVE);
+  canvas.addEventListener("mouseleave", clearHover);
   T._pickHandler = handler;
 }
 
@@ -609,6 +708,7 @@ function wirePicking() {
 let dragging = false;
 T.camera = {
   info() { const c = T.geo.cameraCarto(); return { ...c, heading: deg(camera.heading), pitch: deg(camera.pitch), roll: deg(camera.roll) }; },
+  band() { return lastCam?.band || bandOfHeight(T.geo.cameraCarto().height); },     // street | district | island (the band modules were last told about)
   flyTo({ lon, lat, height, heading = 0, pitch = -45, duration = 1.6, roll = 0, complete, cancel }) {
     ui.tooltip(null);
     camera.flyTo({ destination: C.Cartesian3.fromDegrees(lon, lat, height), orientation: { heading: rad(heading), pitch: rad(pitch), roll: rad(roll) }, duration, easingFunction: C.EasingFunction.QUADRATIC_IN_OUT, complete, cancel });
@@ -671,7 +771,8 @@ function enterMode(m, prev) {
   else if (m === "fly") { ssc().enableInputs = false; ui.hint("Fly: W A S D move · R/F up/down · shift ×5 · drag to look"); }
   else if (m === "underground") {
     T.state.underground = true; ssc().enableCollisionDetection = false; scene.globe.translucency.enabled = true;
-    const ug = cfg.underground || {}, bandNow = lastCam?.band || (T.camera.info().height >= 12000 ? "island" : "district");
+    // the band of the camera as it is NOW — lastCam is throttled to 4 Hz and is stale right after a programmatic jump (#mode=underground landed at the 5.2 km overview instead of −28 m at Raffles Place: boot review C1)
+    const ug = cfg.underground || {}, bandNow = bandOfHeight(T.camera.info().height);
     scene.globe.translucency.frontFaceAlpha = ug.xray?.[bandNow] ?? 0.3; scene.globe.translucency.backFaceAlpha = 0.6;
     T.modules.get("buildings")?.setXray?.(true);
     xrayHide();
@@ -699,6 +800,7 @@ function applyHashMode(m, placed) {
   if (!placed && d) {
     if (m === "walk") T.camera.lookAt(d.lon, d.lat, walkEye, d.heading ?? 0, d.pitch ?? -2);
     else { const base = m === "underground" ? T.geo.groundHeight(d.lon, d.lat) : 0; camera.setView({ destination: C.Cartesian3.fromDegrees(d.lon, d.lat, base + (d.height ?? 200)), orientation: { heading: rad(d.heading ?? 0), pitch: rad(d.pitch ?? -10), roll: 0 } }); }
+    dispatchCamera();                                    // refresh lastCam (band, tiles) for the new position before the mode reads it
   }
   if (m === "drive" && !driveFn) { ui.toast("#mode=drive: the traffic simulation has not registered a driver yet"); return; }
   T.camera.mode(m);
@@ -757,17 +859,35 @@ function stepMotion(dt) {
   const str = (has("d") || has("arrowright") ? 1 : 0) - (has("a") || has("arrowleft") ? 1 : 0);
   const vert = (has("r") || has("e") ? 1 : 0) - (has("f") || has("q") ? 1 : 0);
   if (mode === "walk") {
-    const c = T.geo.cameraCarto(); let lon = c.lon, lat = c.lat;
+    const c = T.geo.cameraCarto(); let lon = c.lon, lat = c.lat, moved = false;
     const sp = (shift ? cfg.walk.run : cfg.walk.speed) * dt;
-    if (fwd || str) { const ang = deg(camera.heading) + deg(Math.atan2(str, fwd)); [lon, lat] = offsetM(lon, lat, ang, sp); }
+    if (fwd || str) {
+      const hd = deg(camera.heading), [nlon, nlat] = offsetM(lon, lat, hd + deg(Math.atan2(str, fwd)), sp);
+      const hit = walkBlocked(lon, lat, nlon, nlat);
+      if (!hit) { lon = nlon; lat = nlat; moved = true; }
+      else {                                                           // slide along the wall: the forward-only move, then the sideways-only move
+        for (const a of [fwd ? hd + (fwd > 0 ? 0 : 180) : null, str ? hd + (str > 0 ? 90 : -90) : null]) {
+          if (a == null) continue; const [x, y] = offsetM(lon, lat, a, sp); if (!walkBlocked(lon, lat, x, y)) { lon = x; lat = y; moved = true; break; }
+        }
+        if (!moved && performance.now() - lastBlockHint > 1500) { lastBlockHint = performance.now(); ui.hint(`Blocked by ${hit.n || (cfg.classLabels[hit.c] || "a building").toLowerCase()} — turn or step sideways`, 1800); }
+      }
+    }
     if (vert) walkEye = clamp(walkEye + vert * 0.8 * dt, cfg.walk.minEye, cfg.walk.maxEye);
-    if (fwd || str || vert) T.camera.lookAt(lon, lat, walkEye, deg(camera.heading), deg(camera.pitch));
+    if (moved || vert) T.camera.lookAt(lon, lat, walkEye, deg(camera.heading), deg(camera.pitch));
   } else if (mode === "fly" || mode === "underground") {
     const sp = cfg.fly.speed * (shift ? cfg.fly.boost : 1) * dt;
     if (fwd) camera.moveForward(fwd * sp); if (str) camera.moveRight(str * sp); if (vert) camera.moveUp(vert * sp);
     const c = T.geo.cameraCarto(), g = T.geo.groundHeight(c.lon, c.lat); const floor = mode === "underground" ? g + cfg.underground.minHeight : g + 1.2;
     if (c.height < floor) camera.setView({ destination: C.Cartesian3.fromDegrees(c.lon, c.lat, floor), orientation: { heading: camera.heading, pitch: camera.pitch, roll: 0 } });
   }
+}
+/* Walk mode collision (journeys review J-05): the footprint the step from → to would enter, or null when it is open ground, when the
+   Buildings layer is off / not streamed here yet, or when the walker is already inside one (so a bad landing can still be walked out
+   of). featureAt is a centroid-prefiltered point-in-ring over ≤ 9 tiles — cheap enough for every frame a key is held. */
+let lastBlockHint = 0;
+function walkBlocked(lon, lat, nlon, nlat) {
+  const B = T.modules.get("buildings"); if (!B?._ready || !B._on || !B.hasTile?.(nlon, nlat)) return null;
+  try { const b = B.featureAt(nlon, nlat); if (!b || B.featureAt(lon, lat)) return null; return b; } catch { return null; }
 }
 function stepFollow() {
   if (!followFn) return; let p; try { p = followFn(); } catch (e) { console.error("[twin] follow", e); followFn = null; return; }
@@ -789,6 +909,16 @@ function stepUnderground() {
 }
 
 /* ---------------- camera events ---------------- */
+/* Camera band from height. With `prev`, hysteresis (cfg.lod.hysteresis, 0.1): street is only left above streetH × 1.1 and island only
+   below islandH × 0.9, so a camera hovering at 2.5 km or 12 km does not flip roads / signs / utilities / nature / aero / pois / live /
+   buildings on every 4 Hz event (perf review P8). Without `prev` it is the plain threshold test (one-off decisions). */
+let prevBand = null;
+function bandOfHeight(h, prev = null) {
+  const sH = cfg.lod?.streetH ?? 2500, iH = T.quality?.islandHeight || cfg.lod?.islandH || 12000, hy = cfg.lod?.hysteresis ?? 0.1;
+  if (prev === "street" && h < sH * (1 + hy)) return "street";
+  if (prev === "island" && h >= iH * (1 - hy)) return "island";
+  return h < sH ? "street" : h >= iH ? "island" : "district";
+}
 function camPayload() {
   const info = T.camera.info();
   let g = groundAt(new C.Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2));
@@ -802,16 +932,16 @@ function camPayload() {
   const [cx, cy] = T.geo.tileOf(centre.lon, centre.lat), tiles = [];
   const prof = T.quality || {};
   const r = (prof.tileRadiusByHeight || cfg.tileRadiusByHeight || []).find(([h]) => info.height < h)?.[1] ?? cfg.tileRadius;
-  const band = info.height < (cfg.lod?.streetH ?? 2500) ? "street" : info.height >= (prof.islandHeight || cfg.lod?.islandH || 12000) ? "island" : "district";
+  const band = bandOfHeight(info.height, prevBand); prevBand = band;
   for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
     const tx = cx + dx, ty = cy + dy; if (tx < 0 || ty < 0 || tx > G.txMax || ty > G.tyMax) continue;
     const [w, s, e, n] = T.geo.tileRect(tx, ty); if (e < bbox[0] - G.cell || w > bbox[2] + G.cell || n < bbox[1] - G.cell || s > bbox[3] + G.cell) continue;
     tiles.push({ k: `${tx}_${ty}`, d: dx * dx + dy * dy });
   }
   tiles.sort((a, b) => a.d - b.d);
-  // island view: every grid cell the view rectangle touches, nearest first (buildings.js uses this above prof.islandHeight)
+  // island band: every grid cell the view rectangle touches, nearest first (buildings.js uses this at the island band; follows the band's hysteresis)
   let tilesAll = null;
-  if (info.height >= (prof.islandHeight || 12000)) {
+  if (band === "island") {
     tilesAll = [];
     const x0 = Math.max(0, Math.floor((bbox[0] - G.lon0) / G.cell)), x1 = Math.min(G.txMax, Math.floor((bbox[2] - G.lon0) / G.cell));
     const y0 = Math.max(0, Math.floor((bbox[1] - G.lat0) / G.cell)), y1 = Math.min(G.tyMax, Math.floor((bbox[3] - G.lat0) / G.cell));
@@ -936,6 +1066,7 @@ function coverage() {
   const modules = [...T.modules.values()].map(m => ({
     id: m.id, label: m.label || m.id, group: m.group || "City", provenance: m.provenance || "", badges: badgesFor(m).map(b => b.text),
     live: !!m.live, simulated: !!m.simulated, approx: !!m.approx, on: !!m._on, ready: !!m._ready, failed: !!m._failed, errors: m._errors || 0, lastError: m._lastError || null,
+    deferred: !!m._deferred, lodHidden: !!m._lodHidden, gateKm: cfg.lod?.gate?.[m.id] ? bandKm(cfg.lod.gate[m.id]) : null,   // lazy / gated state, so the board never calls a healthy deferred layer "loading"
     tickOff: !!m._tickOff, stats: safeStats(m), attribution: m.attribution ? [].concat(m.attribution) : [], datasets: m.datasets || null, sources: m.sources || null,
   }));
   return {
@@ -975,7 +1106,12 @@ function renderCoverage(cov) {
     const mods = cov.modules.filter(m => m.group === g); if (!mods.length) return "";
     return `<tr class="g"><th colspan="5">${esc(g)}</th></tr>` + mods.map(m => {
       const st = m.stats && !m.stats.error ? Object.entries(m.stats).filter(([k, v]) => v !== null && v !== undefined && v !== "").slice(0, 12).map(([k, v]) => chip(k, typeof v === "number" ? fmtNum(v, Number.isInteger(v) ? 0 : 2) : v)).join("") : (m.stats?.error ? `<span class="chip bad">stats failed</span>` : `<span class="dim">no stats()</span>`);
-      const state = m.failed ? `<span class="tw-b err">failed</span>` : !m.ready ? `<span class="tw-b">loading</span>` : m.on ? `<span class="dot on" title="shown"></span>` : `<span class="dot" title="hidden (layer off)"></span>`;
+      const km = m.gateKm != null ? `${m.gateKm} km` : "";
+      const state = m.failed ? `<span class="tw-b err">failed</span>`
+        : m.deferred ? (m.on ? `<span class="tw-b" title="not loaded yet — its data is fetched when you zoom in below ${km}">waits for zoom &lt; ${km}</span>` : `<span class="tw-b" title="not loaded yet — fetched when you switch the layer on">off · loads on demand</span>`)
+        : !m.ready ? `<span class="tw-b">loading</span>`
+        : m.lodHidden ? `<span class="tw-b" title="loaded; drawn only below ${km}">${m.on ? "hidden at this height" : "hidden (layer off)"}</span>`
+        : m.on ? `<span class="dot on" title="shown"></span>` : `<span class="dot" title="hidden (layer off)"></span>`;
       const errs = m.errors ? `<span class="tw-b err" title="${esc(m.lastError || "")}">${m.errors} err${m.tickOff ? " · tick off" : ""}</span>` : `<span class="dim">0</span>`;
       const badges = ui.badges([...badgesFor(T.modules.get(m.id))]);
       return `<tr data-mod="${esc(m.id)}"><td class="n">${state} <b>${esc(m.label)}</b>${badges}<div class="prov">${esc(m.provenance)}</div></td><td class="s">${st}</td><td class="d">${esc(moduleAsOf(m, man))}</td><td class="e">${errs}</td><td class="t"><button class="tw-ib sm" data-toggle="${esc(m.id)}">${m.on ? "hide" : "show"}</button></td></tr>`;

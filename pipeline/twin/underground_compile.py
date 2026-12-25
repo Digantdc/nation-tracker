@@ -2061,6 +2061,29 @@ class Compiler:
                 n += 1
         return n
 
+    def mark_unresolved(self):
+        """crossings the clearance pass left as drawn (structures_manifest clearance.unresolved) → clearance_unresolved: true +
+        clearance_note (the reason); a pair still closer than CONFLICT_MARGIN_M also loses known_order: its drawn gap is an artefact"""
+        n = 0
+        for u in self.clearance.get("unresolved", []):
+            ux, uy = xy(u["lon"], u["lat"])
+            best = None
+            for c in self.crossings:
+                if {c["a"], c["b"]} != {u["a"], u["b"]}:
+                    continue
+                d = math.hypot(*(p - q for p, q in zip(xy(c["lon"], c["lat"]), (ux, uy))))
+                if d < 5.0 and (best is None or d < best[0]):
+                    best = (d, c)
+            if best is None:
+                continue
+            c = best[1]
+            c["clearance_unresolved"] = True
+            c["clearance_note"] = u["reason"]
+            if c["separation_m"] < CONFLICT_MARGIN_M:
+                c["known_order"], c["order_basis"] = False, "clearance unresolved: the envelopes overlap and neither structure could move — the drawn gap is not an order"
+            n += 1
+        return n
+
     def _emit_orphans(self, covered):
         """official UNDERGROUND segments the routes did not use (depot leads, second alignments) → single-bore default-depth structures"""
         count = 0
@@ -3146,14 +3169,37 @@ class Compiler:
             if relation in ("over", "under") and sep >= 0.3:
                 agrees = (relation == "over") == (above == "a")
             pub = {"id": rel["id"], "relation": f"a {relation} b", "separation_m": r.get("separation_m"), "where": r.get("where"), "source": r.get("source"),
-                   "confidence": r.get("confidence"), "agrees_with_model": agrees}
+                   "confidence": r.get("confidence"), "agrees_with_model": agrees, **({"above": "a" if relation == "over" else "b"} if relation in ("over", "under") else {})}
             break
         note = f"depth_a {A['depth_source']} · depth_b {B['depth_source']}; both are metres below local ground at the crossing"
         if sep < 0.3:
             note += "; same level within 0.3 m — order undetermined"
+        known, basis = self._order_basis(A, B, sep, pub)
         return {"id": None, "a": A["id"], "b": B["id"], "names": [A["name"], B["name"]], "kinds": [A["kind"], B["kind"]], "lines": [A["line"], B["line"]],
                 "lon": r6(lon), "lat": r6(lat), "depth_a": r1(za), "depth_b": r1(zb), "separation_m": r1(sep), "above": above, "type": typ,
-                "ground_level_note": note, "confidence": conf_min(A["confidence"], B["confidence"]), **(extra or {}), **({"published": pub} if pub else {})}
+                "ground_level_note": note, "known_order": known, "order_basis": basis, "confidence": conf_min(A["confidence"], B["confidence"]),
+                **(extra or {}), **({"published": pub} if pub else {})}
+
+    @staticmethod
+    def _depth_weak(s):
+        """a line/kind default or an OSM-layer guess that no published ordering anchors: it says nothing about the vertical order"""
+        return s["depth_source"] in ("default", "osm_layer") and s.get("level_basis") != "derived" and not s.get("anchors")
+
+    def _order_basis(self, A, B, sep, pub):
+        """(known_order, order_basis) for a crossing / parallel run, so every consumer shows an unknown order as unknown — never as a
+        0 m gap: a published relation orders the pair; two depths within 0.3 m are one level; two defaults (line/kind default or OSM
+        layer, e.g. CRL −40 over DTL −30, submarine cable −2 over gas −2) carry no order at all; one founded depth makes the order
+        likely and the gap approximate; two founded depths (published/interpolated) make both as good as their sources."""
+        if pub and pub.get("relation") in ("a over b", "a under b"):
+            return True, f"published relation {pub['id']}" + (" (the drawn order disagrees — the relation is the truth)" if pub.get("agrees_with_model") is False else "")
+        wa, wb = self._depth_weak(A), self._depth_weak(B)
+        if wa and wb:
+            return False, "both depths are defaults (line/kind default or OSM layer): the vertical order is unknown, not a 0 m gap"
+        if sep < 0.3:
+            return False, "same level within 0.3 m — order undetermined"
+        if wa or wb:
+            return True, "one depth founded (published/interpolated/derived level), the other a default: order likely, gap approximate"
+        return True, "both depths founded (published/interpolated)"
 
     # ================================================================ 9b. published relations (v2): statements + cross-check
     @staticmethod
@@ -3382,6 +3428,7 @@ class Compiler:
             return 2
         self.build_relations()
         self.clearance["crossings_adjusted"] = self.mark_adjusted()
+        self.clearance["crossings_unresolved_flagged"] = self.mark_unresolved()
         for c in self.crossings:
             for k in [k for k in c if k.startswith("_")]:
                 c.pop(k)
@@ -3402,7 +3449,7 @@ class Compiler:
                                 "Wikipedia facts CC BY-SA 4.0 (article URLs in sources); Wikidata CC0; OpenStreetMap ODbL — attribute on the page",
                                 "v3: depth_adjustments[] on a structure = local clearance dips/humps where its drawn envelope met another structure or contradicted a published relation (schematic, weaker-founded member moved; see structures_manifest.json clearance); nominal: true = a default figure no source states; anchors[] = station levels a future tunnel's profile was threaded through; level_basis derived = a station level read off a relation or the passing tunnel"],
                       "structures": self.structures}
-        crossings = {"v": 1, "built": built, "note": "plan-view intersections and parallel runs (< 15 m for ≥ 200 m) between structures of different lines/kinds; depths are the two structures' own (published/interpolated/default), so a separation is only as good as its weakest depth_source; relations[] = every published vertical relation (depths_research.json) as a statement with its computed check (agrees true|false|null, independent, computed.basis crossings|station boxes|bore gap); published_relations[] = the raw research rows (v1 readers)",
+        crossings = {"v": 1, "built": built, "note": "plan-view intersections and parallel runs (< 15 m for ≥ 200 m) between structures of different lines/kinds; depths are the two structures' own (published/interpolated/default), so a separation is only as good as its weakest depth_source; known_order true|false + order_basis on every row — false when both depths are defaults (line/kind default or OSM layer) and no published relation orders the pair, when the two sit within 0.3 m, or when a clearance conflict stayed unresolved: show it as an unknown order, never as a 0 m gap; clearance_unresolved true + clearance_note = pairs the clearance pass left as drawn (structures_manifest clearance.unresolved); published.above = the side a published relation puts on top; relations[] = every published vertical relation (depths_research.json) as a statement with its computed check (agrees true|false|null, independent, computed.basis crossings|station boxes|bore gap); published_relations[] = the raw research rows (v1 readers)",
                      "crossings": self.crossings, "relations": self.relations, "published_relations": self.research.get("relations", [])}
         profiles = {"v": 1, "built": built, "lines": self.profiles}
         index = self.build_index()
@@ -3431,7 +3478,7 @@ class Compiler:
         xs = [c for c in self.crossings if c["type"] == "crossing"]
         majors = [c for c in xs if all(k in MAJOR_KINDS for k in c["kinds"]) and CONF_RANK.get(c["confidence"], 1) >= 2]
         brief = lambda c: {"id": c["id"], "names": c["names"], "kinds": c["kinds"], "lines": c["lines"], "depth_a": c["depth_a"], "depth_b": c["depth_b"],
-                           "separation_m": c["separation_m"], "above": c["above"], "lon": c["lon"], "lat": c["lat"], "confidence": c["confidence"], **({"published": c["published"]} if c.get("published") else {})}
+                           "separation_m": c["separation_m"], "above": c["above"], "known_order": c.get("known_order"), "lon": c["lon"], "lat": c["lat"], "confidence": c["confidence"], **({"published": c["published"]} if c.get("published") else {})}
         # v2: research station rows used / unused, with the reason
         rows = self.research.get("stations", [])
         unused = []
@@ -3469,6 +3516,8 @@ class Compiler:
             "counts": {"structures": len(self.structures), "by_kind": dict(by_kind), "by_klass": dict(Counter(s.get("klass") for s in self.structures)),
                        "crossings": len(xs), "parallel_runs": len(self.crossings) - len(xs), "crossings_with_published_relation": sum(1 for c in self.crossings if c.get("published")),
                        "crossings_disagreeing_with_published": sum(1 for c in self.crossings if c.get("published") and c["published"].get("agrees_with_model") is False),
+                       "crossings_order_unknown": sum(1 for c in self.crossings if c.get("known_order") is False),
+                       "crossings_clearance_unresolved": sum(1 for c in self.crossings if c.get("clearance_unresolved")),
                        "profiles": len(self.profiles), "stations": dict(self.station_tally), "stations_future": dict(self.future_tally),
                        "stations_by_name": dict(Counter(by_name.values())), "derived_levels": len(self.derived), "depots": [d["id"] for d in self.depots],
                        "routes": {k: {"length_km": round(r["len"] / 1000, 2), "stations": len(r["sti"]),

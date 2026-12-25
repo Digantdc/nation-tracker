@@ -10,17 +10,20 @@
      one solid Primitive for towers + lighthouses, one icon, point and label collection each — O(1) CPU per frame each.
    · street tier (camera < 2.5 km): taxiway centrelines, piers / quays / breakwaters, cranes, anchorage hatch, gate, pier and
      berth labels are built in onCamera for the features inside the view box only (cam.bbox ∩ centre ± 0.06°, plus one 0.02°
-     grid cell of margin, snapped to grid cells so a pan rebuilds only when the cell range changes) and released when the
-     camera leaves the band or the layer is hidden. Lines go into Primitives (one draw command per set and no per-polyline
-     CPU work per frame — a PolylineCollection walks every polyline every frame); new sets are staged hidden and swapped in
-     by tick() once their async geometry is ready, so a rebuild never blanks the view.
-   · island band: main.js (cfg.lod.gate = district) calls setVisible(false) and skips onCamera; handled here too as a fallback. */
-import cfg from "./config.js?v=3";
-import { esc, fmtNum, title, distM, bearing, offsetM, ringsOf, ringCentroid, bboxOf, rad } from "./util.js?v=3";
-import { icon } from "./sign_canvas.js?v=3";
+     grid cell of margin on every side) and released when the camera leaves the band or the layer is hidden. A rebuild happens
+     only when the cells the view needs leave the padded range already built — orbiting, tilting and small pans inside the
+     margin rebuild nothing. Lines go into Primitives (one draw command per set and no per-polyline CPU work per frame — a
+     PolylineCollection walks every polyline every frame); new sets are staged hidden and swapped in by tick() once their
+     async geometry is ready, so a rebuild never blanks the view; stats() reports a set as drawn only once it is live.
+   · island band: main.js (cfg.lod.gate = district) calls setVisible(false) and skips onCamera; handled here too as a fallback.
+   Ferry-route chords longer than 2 km are split so the straight PolylineGeometry stays above the sea (a 20 km chord sags ~8 m).
+   The Coastline card reads the extract from manifest.json and its island coverage from the coastline data — no hard-coded notes. */
+import cfg from "./config.js?v=4";
+import { esc, fmtNum, title, distM, bearing, offsetM, ringsOf, ringCentroid, bboxOf, rad } from "./util.js?v=4";
+import { icon } from "./sign_canvas.js?v=4";
 
 const C = window.Cesium;
-let T, scene, labelsOn = true, shown = false, band = null, lastCam = null, streetKey = null;
+let T, scene, labelsOn = true, shown = false, band = null, lastCam = null, streetKey = null, osmMan = null;   // streetKey = padded cell range [x0,y0,x1,y1] the street tier is built for (null = none); osmMan = manifest.json
 const FONT = `600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
 const GRID = cfg.grid || { lon0: 103.55, lat0: 1.10, cell: 0.02 };
 const STREET_H = cfg.lod?.streetH ?? 2500, ISLAND_H = cfg.lod?.islandH ?? 12000;
@@ -35,7 +38,7 @@ const centroidOf = f => { if (f.geometry.type === "Point") return f.geometry.coo
 const K = { runway: col("#3a3d42", 0.96), mark: col("#f1f5f9"), taxi: col("#64748b", 0.9), apron: col("#4b5563", 0.6), helipad: col("#9ca3af", 0.7),
   port: col("#475569", 0.45), shipyard: col("#57534e", 0.45), dock: col("#1e40af", 0.4), pier: col("#6b7280", 0.7), breakwater: col("#44403c", 0.7), pierLine: col("#9ca3af"),
   crane: col("#4f86c6"), steel: col("#94a3b8"), hatch: col("#1d4ed8", 0.8), anchorage: col("#1d4ed8"), coast: col("#94a3b8", 0.9), ferry: col("#22d3ee"),
-  tower: col("#cbd5e1"), towerTop: col("#94a3b8"), light: col("#f8fafc"), lightTop: col("#ef4444"), lamp: col("#fde047"), lampRim: col("#f59e0b"), berth: col("#0ea5e9") };
+  tower: col("#cbd5e1"), towerTop: col("#94a3b8"), light: col("#f8fafc"), lightTop: col("#ef4444"), lamp: col("#fde047"), lampRim: col("#f59e0b"), berth: col("#0ea5e9"), taxiFill: col("#64748b", 0.5) };
 
 const A = { fc: null, airports: [], feats: new Map(), runways: [] };
 const Pt = { fc: null, feats: new Map(), coast: null };
@@ -47,6 +50,7 @@ const st = { airports: 0, runways: 0, aprons: 0, taxiways: 0, gates: 0, ports: 0
 const zeroDrawn = () => ({ taxiways: 0, piers: 0, cranes: 0, hatch: 0, gates: 0, berths: 0, labels: 0 });
 let drawn = zeroDrawn();
 const views = {};
+const cov = { tekong: false, south: false };   // coastline coverage read off the data itself (Coastline card): any vertex inside the Pulau Tekong / southern-islands boxes
 
 /* ---------- geometry factories (nothing here touches the scene) ---------- */
 function fillInstances(f, color, id) {
@@ -118,6 +122,18 @@ function simplify(line, tol) {
   }
   const out = []; for (let i = 0; i < n; i++) if (keep[i]) out.push(line[i]); return out;
 }
+/* split chords longer than stepM metres (linear in lon/lat): a straight PolylineGeometry chord (ArcType.NONE) sags below the
+   ellipsoid at its middle — 20 km ≈ 8 m, the 22.9 km Harbour Bay–Tanjung Balai leg ≈ 10 m — and vanishes under the sea with
+   depth testing on; 2 km steps keep the sag under 10 cm (+281 vertices over the 40 ferry routes, still one draw command) */
+function densify(line, stepM) {
+  const out = [line[0]];
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1], b = line[i], n = Math.ceil(distM(a[0], a[1], b[0], b[1]) / stepM);
+    for (let k = 1; k < n; k++) out.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]);
+    out.push(b);
+  }
+  return out;
+}
 
 /* ---------- district tier: static, batched; also indexes the street-tier features ---------- */
 function buildStatic(names) {
@@ -148,9 +164,9 @@ function buildStatic(names) {
       const rw = { f, ref: pr.ref, lengthM: pr.length ? +pr.length : Math.round(lenM), width: pr.width ? +pr.width : null, surface: pr.surface, a, b, labA, labB, brg, mid: line[Math.floor(line.length / 2)] };
       A.runways.push(rw); st.runways++;
       if (labA === "02L") views.changi_02l = { lon: a[0], lat: a[1], heading: brg }; else if (labB === "02L") views.changi_02l = { lon: b[0], lat: b[1], heading: (brg + 180) % 360 };
-    } else if (kind === "taxiway" || kind === "taxilane" || kind === "stopway") {       // street tier, inside the view box
-      const lines = linesOf(f.geometry).filter(l => l.length >= 2);
-      if (lines.length) IX.lines.push({ cls: "taxi", lines, bb: bboxOf(lines.flat()), width: kind === "taxiway" ? 3 : 1.6, lift: 0.3, color: K.taxi, id });
+    } else if (kind === "taxiway" || kind === "taxilane" || kind === "stopway") {       // street tier, inside the view box; cls = kind so taxiways_drawn counts taxiways only
+      if (f.geometry.type === "Polygon" || f.geometry.type === "MultiPolygon") { const rings = ringsOf(f.geometry); if (rings.length) IX.polys.push({ cls: kind, f, bb: bboxOf(rings.flat()), color: K.taxiFill, id }); }   // 2 area taxiways
+      else { const lines = linesOf(f.geometry).filter(l => l.length >= 2); if (lines.length) IX.lines.push({ cls: kind, lines, bb: bboxOf(lines.flat()), width: kind === "taxiway" ? 3 : 1.6, lift: 0.3, color: K.taxi, id }); }
       if (kind === "taxiway") st.taxiways++;
     } else if (kind === "apron") { ground.push(...fillInstances(f, K.apron, id)); st.aprons++; if (pr.name && !/^[A-Z]\d{1,2}$/.test(pr.name)) { const c = centroidOf(f); addLabel(S.labels, c[0], c[1], gh(c[0], c[1]) + 1, pr.name, id, 3000, 11, -14, p); } }
     else if (kind === "helipad") { if (f.geometry.type !== "Point") ground.push(...fillInstances(f, K.helipad, id)); const c = centroidOf(f); addLabel(S.labels, c[0], c[1], gh(c[0], c[1]) + 1, "H", id, 2500, 13, 0, p); st.helipads++; }
@@ -166,7 +182,8 @@ function buildStatic(names) {
   for (const ap of A.airports) { const id = { module: "aero_ports", kind: "airport", key: ap.id, tip: `${ap.name}${ap.icao ? " · " + ap.icao : ""}` }; addIcon(S.icons, ap.lon, ap.lat, gh(ap.lon, ap.lat) + 4, "✈", ap.role === "military" ? "#64748b" : "#0ea5e9", id, 80000); addLabel(S.labels, ap.lon, ap.lat, gh(ap.lon, ap.lat) + 4, `${ap.name}${ap.icao ? ` · ${ap.icao}` : ""}`, id, 80000, 13, -20, p); st.airports++; }
 
   /* ports */
-  const coastV = []; if (Pt.coast) for (const f of Pt.coast.features) for (const line of linesOf(f.geometry)) for (let i = 0; i < line.length; i += 3) coastV.push(line[i]);
+  const coastV = []; if (Pt.coast) for (const f of Pt.coast.features) for (const line of linesOf(f.geometry)) for (let i = 0; i < line.length; i += 3) { const v = line[i]; coastV.push(v);
+    if (v[0] >= 104.0 && v[0] <= 104.1 && v[1] >= 1.37 && v[1] <= 1.43) cov.tekong = true; else if (v[0] >= 103.7 && v[0] <= 103.85 && v[1] >= 1.17 && v[1] <= 1.23) cov.south = true; }
   for (const f of Pt.fc.features) {
     const pr = f.properties, kind = pr.kind; Pt.feats.set(pr.id, f);
     const name = pr.name || pr.seamark_name || null;
@@ -188,7 +205,7 @@ function buildStatic(names) {
       IX.anch.push({ segs, bb: bboxOf(ring), id }); st.hatchSegments += segs.length;                 // hatch: street tier
       glines.push(gline(ring.flat(), 2, K.anchorage, id));                                             // outline: district tier
       const c = ringCentroid(ring); if (name) addLabel(S.labels, c[0], c[1], 1, name, id, 40000, 12, -14, p); st.anchorages++;
-    } else if (kind === "ferry_route") { for (const line of linesOf(f.geometry)) { if (line.length < 2) continue; ferry.push(pline(line.map(c => pos(c[0], c[1], 1.5)), 2, null, id)); } st.ferryRoutes++; if (name) { const l = linesOf(f.geometry)[0]; const m = l[Math.floor(l.length / 2)]; addLabel(S.labels, m[0], m[1], 2, name.length > 44 ? name.slice(0, 42) + "…" : name, id, 25000, 10.5, -14, p); } }
+    } else if (kind === "ferry_route") { for (const line of linesOf(f.geometry)) { if (line.length < 2) continue; ferry.push(pline(densify(line, 2000).map(c => pos(c[0], c[1], 1.5)), 2, null, id)); } st.ferryRoutes++; if (name) { const l = linesOf(f.geometry)[0]; const m = l[Math.floor(l.length / 2)]; addLabel(S.labels, m[0], m[1], 2, name.length > 44 ? name.slice(0, 42) + "…" : name, id, 25000, 10.5, -14, p); } }
     else if (kind === "ferry_terminal" || kind === "marina") { const c = centroidOf(f); if (!c) continue; addIcon(S.icons, c[0], c[1], gh(c[0], c[1]) + 4, kind === "marina" ? "M" : "FT", kind === "marina" ? "#8b5cf6" : "#0284c7", id, 30000); if (name) addLabel(S.labels, c[0], c[1], gh(c[0], c[1]) + 4, name, id, 15000, 11, -14, p); if (kind === "ferry_terminal") st.ferryTerminals++; }
     else if (kind === "lighthouse") { const c = centroidOf(f); if (!c) continue; const g = gh(c[0], c[1]), h = Math.min(30, +pr.seamark_light_1_height || +pr.height || 14); solid.push(cylinder(c[0], c[1], g, h, 1.8, 2.6, K.light, id), cylinder(c[0], c[1], g + h, 2.2, 1.6, 1.6, K.lightTop, id)); S.pts.add({ position: pos(c[0], c[1], g + h + 2), color: K.lamp, pixelSize: 9, outlineColor: K.lampRim, outlineWidth: 2, disableDepthTestDistance: Number.POSITIVE_INFINITY, distanceDisplayCondition: new C.DistanceDisplayCondition(0, 50000), id }); if (name) addLabel(S.labels, c[0], c[1], g + h + 2, name, id, 50000, 11, -14, p); st.lighthouses++; }
   }
@@ -203,15 +220,19 @@ function buildStatic(names) {
   for (const k in S) if (S[k]) { S[k].show = false; scene.primitives.add(S[k]); }
 }
 
-/* ---------- street tier: the features inside the view box, rebuilt only when the grid-cell range changes ---------- */
-function streetBox(cam) {
+/* ---------- street tier: the features inside the view box, rebuilt only when the cells the view needs leave the built range ---------- */
+/* grid cells (unpadded) the clipped view rectangle touches. The tier is built one cell wider on every side (streetKey) and rebuilt
+   only when this range is no longer inside it, so orbiting / tilting in place — the far edge of cam.bbox swinging across cell
+   boundaries on most 4 Hz camera events — and small pans cost nothing (an exact key match rebuilt on 11 of 16 heading steps). */
+function streetCells(cam) {
   const c = cam.centre || cam, cell = GRID.cell;
   let [w, s, e, n] = cam.bbox || [c.lon - 0.03, c.lat - 0.03, c.lon + 0.03, c.lat + 0.03];
   w = Math.max(w, c.lon - CAP); e = Math.min(e, c.lon + CAP); s = Math.max(s, c.lat - CAP); n = Math.min(n, c.lat + CAP);
   if (!(e > w && n > s)) { w = c.lon - 0.01; e = c.lon + 0.01; s = c.lat - 0.01; n = c.lat + 0.01; }   // centre outside the view rectangle (sky-filled view): footprint
-  const x0 = Math.floor((w - GRID.lon0) / cell) - 1, x1 = Math.floor((e - GRID.lon0) / cell) + 1, y0 = Math.floor((s - GRID.lat0) / cell) - 1, y1 = Math.floor((n - GRID.lat0) / cell) + 1;   // snap outward + one cell of margin
-  return { key: `${x0}_${y0}_${x1}_${y1}`, box: [GRID.lon0 + x0 * cell, GRID.lat0 + y0 * cell, GRID.lon0 + (x1 + 1) * cell, GRID.lat0 + (y1 + 1) * cell] };
+  return [Math.floor((w - GRID.lon0) / cell), Math.floor((s - GRID.lat0) / cell), Math.floor((e - GRID.lon0) / cell), Math.floor((n - GRID.lat0) / cell)];
 }
+const cellsInside = (u, b) => !!b && u[0] >= b[0] && u[1] >= b[1] && u[2] <= b[2] && u[3] <= b[3];
+const cellBox = r => [GRID.lon0 + r[0] * GRID.cell, GRID.lat0 + r[1] * GRID.cell, GRID.lon0 + (r[2] + 1) * GRID.cell, GRID.lat0 + (r[3] + 1) * GRID.cell];
 function craneBoxes(c, out) {
   const g = gh(c.lon, c.lat), L = c.gantry ? 70 : 52;
   out.push(box(c.lon, c.lat, g, [9, 9, 34], c.brg, [0, 0, 17], K.crane, c.id),           // pedestal / portal legs
@@ -220,22 +241,23 @@ function craneBoxes(c, out) {
     box(c.lon, c.lat, g, [16, 3, 2], c.brg, [-11, 0, 36], K.steel, c.id));              // counterweight
 }
 function buildStreet(bx) {
+  if (!D.labels || !D.pts || !A.fc) return;                                 // after destroy(): nothing to draw into
   const [w, s, e, n] = bx, hit = b => b[2] >= w && b[0] <= e && b[3] >= s && b[1] <= n, inBox = (lon, lat) => lon >= w && lon <= e && lat >= s && lat <= n;
   const p = T.palette(), d = zeroDrawn();
   D.labels.removeAll(); D.pts.removeAll();                                   // synchronous collections swap at once
   for (const l of IX.labels) if (inBox(l.lon, l.lat)) { addLabel(D.labels, l.lon, l.lat, gh(l.lon, l.lat) + l.lift, l.text, l.id, l.far, l.size, l.offY, p); d.labels++; if (l.cls === "gate") d.gates++; }
   for (const b of IX.berths) if (inBox(b.lon, b.lat)) { D.pts.add({ position: pos(b.lon, b.lat, gh(b.lon, b.lat) + 1), color: K.berth, pixelSize: 6, outlineColor: C.Color.WHITE, outlineWidth: 1, distanceDisplayCondition: new C.DistanceDisplayCondition(0, 4000), id: b.id }); d.berths++; }
   const lines = [], ground = [], cranes = [], hatch = [];
-  for (const r of IX.lines) if (hit(r.bb)) { for (const line of r.lines) lines.push(pline(line.map(c => pos(c[0], c[1], gh(c[0], c[1]) + r.lift)), r.width, r.color, r.id)); if (r.cls === "taxi") d.taxiways++; else if (r.cls === "pier") d.piers++; }
-  for (const r of IX.polys) if (hit(r.bb)) { ground.push(...fillInstances(r.f, r.color, r.id)); if (r.cls === "pier") d.piers++; }
+  for (const r of IX.lines) if (hit(r.bb)) { for (const line of r.lines) lines.push(pline(line.map(c => pos(c[0], c[1], gh(c[0], c[1]) + r.lift)), r.width, r.color, r.id)); if (r.cls === "taxiway") d.taxiways++; else if (r.cls === "pier") d.piers++; }
+  for (const r of IX.polys) if (hit(r.bb)) { ground.push(...fillInstances(r.f, r.color, r.id)); if (r.cls === "pier") d.piers++; else if (r.cls === "taxiway") d.taxiways++; }
   for (const c of IX.cranes) if (inBox(c.lon, c.lat)) { craneBoxes(c, cranes); d.cranes++; }
   for (const a of IX.anch) if (hit(a.bb)) { for (const q of a.segs) hatch.push(gline(q, 1.5, K.hatch, a.id)); d.hatch += a.segs.length; }
-  drawn = d;
-  stage([["lines", linePrim(lines)], ["ground", groundPrim(ground)], ["cranes", solidPrim(cranes)], ["hatch", groundLines(hatch, false)]]);
+  drawn = { ...drawn, labels: d.labels, gates: d.gates, berths: d.berths };   // labels + berth points are live now; the staged sets count once they are shown
+  stage([["lines", linePrim(lines)], ["ground", groundPrim(ground)], ["cranes", solidPrim(cranes)], ["hatch", groundLines(hatch, false)]], d);
 }
 /* async primitives are added hidden and shown (the previous set removed) once ready — or after 3 s regardless — so a rebuild never blanks the view */
-function stage(items) {
-  cancelPending(); pend = { items, t0: performance.now() };
+function stage(items, d) {
+  cancelPending(); pend = { items, d, t0: performance.now() };
   for (const [, pr] of items) if (pr) { pr.show = false; scene.primitives.add(pr); }
   checkSwap();
 }
@@ -243,7 +265,7 @@ function checkSwap() {
   if (!pend) return;
   if (!pend.items.every(([, pr]) => !pr || pr.ready) && performance.now() - pend.t0 < 3000) return;
   for (const [slot, pr] of pend.items) { if (D[slot]) scene.primitives.remove(D[slot]); D[slot] = pr; }
-  pend = null; apply();
+  drawn = pend.d; pend = null; apply();
 }
 function cancelPending() { if (!pend) return; for (const [, pr] of pend.items) if (pr) scene.primitives.remove(pr); pend = null; }
 function releaseStreet() {
@@ -263,8 +285,8 @@ function onCamera(cam) {
   const b = bandOf(cam), changed = b !== band; band = b;
   if (!shown) { if (streetKey || pend) releaseStreet(); return; }
   if (b !== "street") { if (streetKey || pend) releaseStreet(); if (changed) apply(); return; }
-  const { key, box: bx } = streetBox(cam);
-  if (key !== streetKey) { streetKey = key; buildStreet(bx); }     // same cells + same band → nothing to do
+  const u = streetCells(cam);
+  if (!cellsInside(u, streetKey)) { streetKey = [u[0] - 1, u[1] - 1, u[2] + 1, u[3] + 1]; buildStreet(cellBox(streetKey)); }   // needed cells still inside the built range → nothing to do
   if (changed) apply();
 }
 
@@ -285,8 +307,19 @@ function aeroCard(id) {
   return { key: `aero:${p.id}`, title: p.name || (p.ref ? `${title(kind)} ${p.ref}` : title(kind.replace(/_/g, " "))), subtitle: rw?.airport ? `${rw.airport.name}` : "Airfield feature", badges, rows,
     actions: c ? [{ label: rw ? "Stand at the threshold" : "Look at it", run: () => rw ? standAt(rw) : T.camera.lookAtTarget(c[0], c[1], gh(c[0], c[1]), { distance: 400, heading: 30, pitch: -35 }) }] : [], source: "OpenStreetMap aeroway features (ODbL)" };
 }
+/* Coastline: the extract comes from manifest.json (loaded at init; the coverage board's copy as a fallback) and the island coverage
+   from the coastline vertices themselves — a hard-coded "BBBike omits Tekong + the southern islands" note outlived the Geofabrik rebuild */
+function coastCard() {
+  const m = osmMan || T.coverage?.cache?.osm || null, missing = [!cov.tekong && "Pulau Tekong", !cov.south && "the southern islands"].filter(Boolean);
+  const rows = [["Source", "OpenStreetMap natural=coastline"],
+    ["Extract", m ? `${m.osm_source_id || "OSM"} · data ${m.osm_date || "date unknown"}${m.built ? ` · built ${String(m.built).slice(0, 16).replace("T", " ")}` : ""}` : "manifest.json not found"],
+    ["Covers", ["main island", cov.tekong ? "Pulau Tekong" : null, cov.south ? "southern islands" : null].filter(Boolean).join(" · ")],
+    ["Missing", missing.length ? `${missing.join(", ")} — the extract has no coastline there` : null],
+    ["Drawn", `${fmtNum(st.coastlineLines)} lines · ${fmtNum(st.coastVertices)} vertices (simplified to 2 m)`]];
+  return { key: "coast", title: "Coastline", badges: [{ text: "OSM", kind: "osm" }], rows, source: "OpenStreetMap (ODbL)" };
+}
 function portCard(id) {
-  if (id.kind === "coast") return { key: "coast", title: "Coastline", badges: [{ text: "OSM", kind: "osm" }], rows: [["Source", "OpenStreetMap natural=coastline"], ["Note", "the BBBike extract omits Pulau Tekong and the southern islands (stage-1 QA gap 1)"]], source: "OpenStreetMap (ODbL)" };
+  if (id.kind === "coast") return coastCard();
   const f = Pt.feats.get(id.key); if (!f) return; const p = f.properties, kind = p.kind, c = centroidOf(f), name = p.name || p.seamark_name;
   const label = { port: "Port terminal", pier: "Pier / jetty", berth: "Berth", crane: "Crane", anchorage: "Anchorage", ferry_route: "Ferry route", ferry_terminal: "Ferry terminal", lighthouse: "Lighthouse", shipyard: "Shipyard", breakwater: "Breakwater", marina: "Marina", dock: "Dock" }[kind] || title(kind.replace(/_/g, " "));
   const badges = [{ text: "OSM", kind: "osm" }]; if (kind === "crane") badges.push({ text: "approx", kind: "approx", title: "schematic box-and-boom model ≈ 40 m; heading points at the nearest coastline" });
@@ -304,9 +337,10 @@ const mod = {
   legend: [["#3a3d42", "Runway"], ["#4b5563", "Apron"], ["#475569", "Port terminal"], ["#6b7280", "Pier"], ["#4f86c6", "Crane (schematic)"], ["#1d4ed8", "Anchorage"], ["#22d3ee", "Ferry route"], ["#f8fafc", "Lighthouse"]],
   async init(_T) {
     T = _T; scene = T.scene; labelsOn = T.state.labels !== false;
-    const [aero, ports, coast, names] = await Promise.all([T.data.json(`${cfg.paths.aero}/aero.json`), T.data.json(`${cfg.paths.ports}/ports.json`),
-      T.data.json(`${cfg.paths.nature}/coastline.json`).catch(() => T.data.json("coastline.json")).catch(() => null), T.data.json(`${cfg.paths.bld}/names.json`).catch(() => [])]);
-    A.fc = aero; Pt.fc = ports; Pt.coast = coast;
+    const [aero, ports, coast, names, man] = await Promise.all([T.data.json(`${cfg.paths.aero}/aero.json`), T.data.json(`${cfg.paths.ports}/ports.json`),
+      T.data.json(`${cfg.paths.nature}/coastline.json`).catch(() => T.data.json("coastline.json")).catch(() => null), T.data.json(`${cfg.paths.bld}/names.json`).catch(() => []),
+      T.data.json("manifest.json").catch(() => null)]);
+    A.fc = aero; Pt.fc = ports; Pt.coast = coast; osmMan = man;
     D.labels = new C.LabelCollection({ scene }); D.pts = new C.PointPrimitiveCollection();
     for (const pr of [D.labels, D.pts]) { pr.show = false; scene.primitives.add(pr); }
     buildStatic(names);
@@ -316,10 +350,12 @@ const mod = {
     T.on("theme", recolour);
     T.on("search:select", r => { if (r.module !== "aero_ports") return; const ap = A.airports.find(a => a.id === r.id); if (ap) T.ui.card(airportCard(ap)); });
   },
-  /* off: hide the district tier, release the street tier. on: show for the current band and rebuild the street tier from the last camera */
+  /* off: hide the district tier, release the street tier and forget the camera — main.js sends no onCamera while a layer is off or
+     LOD-hidden, so the remembered one may be a street view the camera left long ago; it follows every setVisible(true) with a fresh
+     onCamera (toggle, lazy init, LOD re-entry), which does the street build. on: show for the current band. */
   setVisible(on) {
     shown = !!on;
-    if (!shown) { releaseStreet(); apply(); return; }
+    if (!shown) { releaseStreet(); lastCam = null; apply(); return; }
     apply(); if (lastCam) onCamera(lastCam);
   },
   onCamera,
@@ -337,7 +373,7 @@ const mod = {
     return out.slice(0, 8);
   },
   viewpoints: () => ({ ...views }),
-  /* totals come from the data; *_drawn = what the street tier holds right now (0 above the street band) */
+  /* totals come from the data; *_drawn = what the street tier has live right now (0 above the street band; a staged rebuild counts once shown) */
   stats: () => ({ airports: st.airports, runways: st.runways, aprons: st.aprons, taxiways: st.taxiways, taxiways_drawn: drawn.taxiways, gates: st.gates, gates_drawn: drawn.gates, ports: st.ports, piers: st.piers, piers_drawn: drawn.piers, cranes: st.cranes, cranes_drawn: drawn.cranes,
     hatchSegments: st.hatchSegments, hatch_drawn: drawn.hatch, berths: st.berths, berths_drawn: drawn.berths, street_labels_drawn: drawn.labels, terminals: st.terminals, helipads: st.helipads, towersDrawn: st.towersDrawn, shipyards: st.shipyards, breakwaters: st.breakwaters, anchorages: st.anchorages,
     ferryRoutes: st.ferryRoutes, ferryTerminals: st.ferryTerminals, lighthouses: st.lighthouses, coastlineLines: st.coastlineLines, coastVertices: st.coastVertices, band: band || "—" }),
@@ -345,6 +381,7 @@ const mod = {
     releaseStreet();
     for (const k in S) if (S[k]) { scene.primitives.remove(S[k]); S[k] = null; }
     for (const k of ["labels", "pts"]) if (D[k]) { scene.primitives.remove(D[k]); D[k] = null; }
+    shown = false; lastCam = null; band = null;                               // a later onCamera / setVisible(true) is a no-op (buildStreet also guards)
   },
 };
 export default mod;

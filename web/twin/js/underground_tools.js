@@ -8,12 +8,16 @@
      4  "Section here" — a vertical slice perpendicular to the camera heading (±150 m wide, ≥ 80 m deep, tubes at true diameter);
      5  rankings — deepest structures, longest tunnels, busiest crossing clusters (500 m cells).
    Honesty (CONTRACT §5): every depth is the structure's own and badged published / derived / interpolated / default / OSM layer; a
-   separation is only as good as its weakest depth source (card badge APPROX whenever a default or interpolation is involved); the
+   separation is only as good as its weakest depth source (card badge APPROX whenever a default or interpolation is involved); a
+   pair has NO claimed vertical order when crossings.json says so (known_order false + order_basis, underground_compile.py: both depths
+   are defaults — line/kind default or OSM layer not anchored by a published order —, the two sit within 0.3 m, or a clearance conflict
+   stayed unresolved; a published over/under relation orders a pair): it is titled "order unknown", drawn grey (2 m stick), sorted last
+   and left out of the gap buckets — the same rule is applied here when the flag is missing; the
    ground is drawn flat (depths are metres below LOCAL ground); nothing here is a survey. Sources: URA Master Plan 2025 rail layer
    (data.gov.sg), LTA / operator / press publications, Wikipedia (CC BY-SA 4.0), Wikidata (CC0), OpenStreetMap (ODbL).
    CONTRACT §4 module API + Additions (controls, stats, attribution). No per-frame work (no tick); markers drawn at every band. */
-import cfg from "./config.js?v=3";
-import { esc, fmtNum, distM, offsetM, clamp, pointInRing } from "./util.js?v=3";
+import cfg from "./config.js?v=4";
+import { esc, fmtNum, distM, offsetM, clamp, pointInRing } from "./util.js?v=4";
 
 const C = window.Cesium;
 const ID = "underground_tools";
@@ -23,7 +27,7 @@ const unsub = [];
 /* data (loaded once in init) · primitives · counters · last analyses (redrawn on theme change, re-opened from their markers) */
 const D = { ok: false, built: null, structures: [], byId: new Map(), crossings: [], byXid: new Map(), relations: [], profiles: { lines: {} }, index: null, sources: new Map(), defaults: {}, stations: [] };
 const P = { points: null, sticks: null, probe: null, probePts: null, probeLabels: null, section: null };
-const stats = { crossings: 0, parallels: 0, relations: 0, published_matches: 0, probes: 0, sections: 0, profiles: 0 };
+const stats = { crossings: 0, parallels: 0, relations: 0, published_matches: 0, order_unknown: 0, probes: 0, sections: 0, profiles: 0 };
 const last = { probe: null, section: null, probeCard: null, sectionCard: null };
 
 /* ---------- small helpers ---------- */
@@ -39,7 +43,7 @@ const compass = h => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round((((
 const noData = () => { T.ui.toast("Underground analysis: data not built yet (data/twin/underground/structures.json + crossings.json)", 4000); return null; };
 
 /* separation classes (legend colours) */
-const SEP = { tight: { c: "#e5484d", l: "< 5 m apart" }, close: { c: "#f0a832", l: "5–15 m apart" }, clear: { c: "#38c793", l: "> 15 m apart" }, unknown: { c: "#9aa3ad", l: "separation unknown" } };
+const SEP = { tight: { c: "#e5484d", l: "< 5 m apart" }, close: { c: "#f0a832", l: "5–15 m apart" }, clear: { c: "#38c793", l: "> 15 m apart" }, unknown: { c: "#9aa3ad", l: "order or gap unknown" } };
 const sepClass = s => (s === null || s === undefined || !Number.isFinite(+s)) ? "unknown" : s < 5 ? "tight" : s <= 15 ? "close" : "clear";
 const sepColour = s => SEP[sepClass(s)].c;
 
@@ -80,6 +84,28 @@ const SRC = {
 };
 const srcBadge = src => T.ui.badges([SRC[src] || { text: src || "unknown", kind: "approx", title: "depth source not stated" }]);
 const isApproxSrc = src => !src || src === "default" || src === "interpolated";
+/* vertical order of a pair (BROWSER_FINDINGS #2 / #10, J-09): crossings.json known_order + order_basis (underground_compile.py
+   _order_basis / mark_unresolved) rule when the compiler wrote them; the same rule is applied here when they are missing: a published
+   over/under relation orders the pair; two weak depths (line/kind default or OSM layer, not derived from a published order) carry no
+   order; two depths within 0.3 m are one level; a pair the clearance pass left overlapping is unresolved. Unknown = grey marker, "order
+   unknown" title, listed last, outside the gap buckets. Set on every crossing in load(). */
+const SAME_LEVEL_M = 0.3;
+const isWeak = s => (!s?.depth_source || s.depth_source === "default" || s.depth_source === "osm_layer") && s?.level_basis !== "derived" && !s?.anchors;
+const pubRel = x => /^a (over|under) b$/.test(String(x.published?.relation || "")) ? x.published : null;
+function orderOf(x, a, b) {                                                   // → { known, basis }
+  if (typeof x.known_order === "boolean") return { known: x.known_order, basis: x.order_basis || (x.known_order ? "" : "the catalogue marks this pair unresolved") };
+  if (x.order === "unknown") return { known: false, basis: x.order_basis || "the catalogue marks this pair unresolved" };
+  if (x.clearance_unresolved && Number.isFinite(+x.separation_m) && x.separation_m < 0.5) return { known: false, basis: "clearance unresolved: the envelopes overlap and neither structure could move — the drawn gap is not an order" };
+  const p = pubRel(x);
+  if (p) return { known: true, basis: `published relation ${p.id || ""}`.trim() + (p.agrees_with_model === false ? " (the drawn order disagrees — the relation is the truth)" : "") };
+  if (isWeak(a) && isWeak(b)) return { known: false, basis: "both depths are defaults (line/kind default or OSM layer): the vertical order is unknown, not a 0 m gap" };
+  if (Number.isFinite(+x.separation_m) && x.separation_m < SAME_LEVEL_M) return { known: false, basis: "same level within 0.3 m — order undetermined" };
+  return { known: true, basis: isWeak(a) || isWeak(b) ? "one depth founded (published/interpolated/derived level), the other a default: order likely, gap approximate" : "both depths founded (published/interpolated)" };
+}
+const whyShort = x => String(x.orderBasis || "order unknown").split(/:| — /)[0];     // the clause before the explanation, for titles and tips
+const aboveOf = x => x.published?.above === "a" || x.published?.above === "b" ? x.published.above : x.above;   // a published relation's side wins over the drawn one
+const xClass = x => x.orderKnown === false ? "unknown" : sepClass(x.separation_m);
+const xColour = x => SEP[xClass(x)].c;
 
 /* ---------- names ---------- */
 function stationName(s) { const m = /^(.*?) station(?:\s*·\s*.*?\((\w+)\))?/i.exec(s?.name || ""); return m ? `${m[1]}${m[2] ? ` (${m[2]})` : ""}` : cut(s?.name, 30); }
@@ -191,19 +217,21 @@ function load(S, X, Pf, I) {
     if (!Array.isArray(x.names)) x.names = [a?.name ?? x.a, b?.name ?? x.b];
     if (x.separation_m == null && Number.isFinite(x.depth_a) && Number.isFinite(x.depth_b)) x.separation_m = Math.abs(x.depth_a - x.depth_b);
     if (!x.above && Number.isFinite(x.depth_a) && Number.isFinite(x.depth_b)) x.above = x.depth_a >= x.depth_b ? "a" : "b";
+    const o = orderOf(x, a, b); x.orderKnown = o.known; x.orderBasis = o.basis; x.orderWhy = o.known ? "" : whyShort(x);
     D.byXid.set(x.id, x);
   }
   D.relations = Array.isArray(X.published_relations) ? X.published_relations : Array.isArray(X.relations) ? X.relations : [];
   D.profiles = Pf && Pf.lines ? Pf : { lines: {} }; D.index = I && I.cells && Array.isArray(I.o) && I.cell ? I : null;
   stats.parallels = D.crossings.filter(isParallel).length; stats.crossings = D.crossings.length - stats.parallels;
   stats.relations = D.relations.length; stats.published_matches = D.crossings.filter(x => x.published).length;
+  stats.order_unknown = D.crossings.filter(x => x.orderKnown === false).length;
 }
 
 /* ---------- crossing markers (one PointPrimitiveCollection + one Primitive of vertical "gap" sticks / parallel bars) ---------- */
-function relWord(x) { return isParallel(x) ? "beside" : x.above === "a" ? "over" : "under"; }
+function relWord(x) { return isParallel(x) ? "beside" : aboveOf(x) === "a" ? "over" : "under"; }
 function titleOf(x) {
   const a = D.byId.get(x.a), b = D.byId.get(x.b), sep = x.separation_m;
-  if (Number.isFinite(+sep) && sep < 0.5 && !isParallel(x)) return `${handle(a)} level with ${handle(b)} (same depth)`;
+  if (x.orderKnown === false) return isParallel(x) ? `${handle(a)} beside ${handle(b)} — gap unknown (${x.orderWhy})` : `${handle(a)} and ${handle(b)} — order unknown (${x.orderWhy})`;
   return `${handle(a)} ${num(sep, sep < 10 ? 1 : 0)} m ${relWord(x)} ${handle(b)}`;
 }
 function tipOf(x) { const a = D.byId.get(x.a), b = D.byId.get(x.b); const approx = isApproxSrc(a?.depth_source) || isApproxSrc(b?.depth_source); return `${titleOf(x)}${isParallel(x) ? ` · side by side ${num(x.length_m)} m` : ""}${approx ? " · approx" : ""}`; }
@@ -214,7 +242,7 @@ function buildCrossings() {
   P.points = new C.PointPrimitiveCollection(); P.points.show = false;
   const inst = [];
   for (const x of D.crossings) {
-    const g = gh(x.lon, x.lat), da = Number.isFinite(x.depth_a) ? x.depth_a : -20, db = Number.isFinite(x.depth_b) ? x.depth_b : -20, mid = (da + db) / 2, hex = sepColour(x.separation_m);
+    const g = gh(x.lon, x.lat), da = Number.isFinite(x.depth_a) ? x.depth_a : -20, db = Number.isFinite(x.depth_b) ? x.depth_b : -20, mid = (da + db) / 2, hex = xColour(x);
     const id = { module: ID, kind: "crossing", key: x.id, tip: tipOf(x) };
     try {
       if (isParallel(x)) {
@@ -222,7 +250,7 @@ function buildCrossings() {
         const [l1, b1] = offsetM(x.lon, x.lat, brg, -half), [l2, b2] = offsetM(x.lon, x.lat, brg, half);
         inst.push(lineInstance([pos(l1, b1, g + mid), pos(l2, b2, g + mid)], hex, 6, id));
       } else {
-        let top = Math.max(da, db), bot = Math.min(da, db); if (top - bot < 0.6) { top += 1; bot -= 1; }      // a 2 m stick when the depths coincide
+        let top = Math.max(da, db), bot = Math.min(da, db); if (x.orderKnown === false || top - bot < 0.6) { top = mid + 1; bot = mid - 1; }      // a 2 m stick (grey) when no order is claimed
         inst.push(lineInstance([pos(x.lon, x.lat, g + top), pos(x.lon, x.lat, g + bot)], hex, 3, id));
       }
     } catch (e) { console.warn("[underground_tools] marker skipped", x.id, e.message); }
@@ -290,12 +318,13 @@ function pairSvg(a, b, x) {
   s += tube(a, xA, dA, rA) + tube(b, xB, dB, rB);
   const lab = (st, X, d, anchor) => `<text x="${r1(X + (anchor === "end" ? -1 : 1) * (Math.max(4, diamOf(st) / 2 * sc) + 6))}" y="${r1(y(d) + 3.5)}" text-anchor="${anchor}" style="fill:var(--text);font-weight:600">${esc(handle(st))} ${esc(mm(d))}</text>`;
   s += lab(a, xA, dA, "end") + lab(b, xB, dB, "start");
-  const gx = W - R - 26, y1 = Math.min(y(dA), y(dB)), y2 = Math.max(y(dA), y(dB));
-  if (y2 - y1 > 2) s += `<line x1="${gx}" x2="${gx}" y1="${y1}" y2="${y2}" style="stroke:${sepColour(x.separation_m)};stroke-width:2"/><line x1="${gx - 5}" x2="${gx + 5}" y1="${y1}" y2="${y1}" style="stroke:${sepColour(x.separation_m)};stroke-width:2"/><line x1="${gx - 5}" x2="${gx + 5}" y1="${y2}" y2="${y2}" style="stroke:${sepColour(x.separation_m)};stroke-width:2"/>`;
-  s += `<text x="${gx}" y="${r1(y1 - 6)}" text-anchor="middle" style="fill:${sepColour(x.separation_m)};font-weight:700">Δ ${esc(mm(x.separation_m))}</text>`;
+  const gx = W - R - 26, y1 = Math.min(y(dA), y(dB)), y2 = Math.max(y(dA), y(dB)), gc = xColour(x), unknown = x.orderKnown === false;
+  if (y2 - y1 > 2) s += `<line x1="${gx}" x2="${gx}" y1="${y1}" y2="${y2}" style="stroke:${gc};stroke-width:2${unknown ? ";stroke-dasharray:3 3" : ""}"/><line x1="${gx - 5}" x2="${gx + 5}" y1="${y1}" y2="${y1}" style="stroke:${gc};stroke-width:2"/><line x1="${gx - 5}" x2="${gx + 5}" y1="${y2}" y2="${y2}" style="stroke:${gc};stroke-width:2"/>`;
+  s += unknown ? `<text x="${W - R}" y="${r1(y1 - 6)}" text-anchor="end" style="fill:${gc};font-weight:700">order unknown</text>`
+               : `<text x="${gx}" y="${r1(y1 - 6)}" text-anchor="middle" style="fill:${gc};font-weight:700">Δ ${esc(mm(x.separation_m))}</text>`;
   if (par) s += `<text x="${cx}" y="${H - 3}" text-anchor="middle" style="fill:var(--dim)">plan gap ${esc(mm(x.min_plan_gap_m))} for ${num(x.length_m)} m</text>`;
   s += "</svg>";
-  return `<div class="ugt-fig">${s}<div class="ugt-key">centre-to-centre depths at the crossing · tube size = diameter · <span style="color:var(--amber)">dashed amber</span> outline = default or interpolated depth</div></div>`;
+  return `<div class="ugt-fig">${s}<div class="ugt-key">centre-to-centre depths at the crossing · tube size = diameter · <span style="color:var(--amber)">dashed amber</span> outline = default or interpolated depth${x.orderKnown === false ? " · grey dashed gap = no vertical order claimed" : ""}</div></div>`;
 }
 /* longitudinal profile of one line: chainage across, depth down (viaducts above the ground line), stations and portals */
 function profileSvg(L) {
@@ -359,53 +388,64 @@ function publishedRow(x, a, b) {
   return `elsewhere on these lines: ${esc(r.a)} ${esc(r.relation)} ${esc(r.b)}${r.separation_m != null ? ` · ${esc(mm(r.separation_m))}` : ""}${r.where ? ` · ${esc(r.where)}` : ""}${r.source ? ` <a href="${esc(r.source)}" target="_blank" rel="noopener">source</a>` : ""}`;
 }
 function crossingCard(x) {
-  const a = D.byId.get(x.a), b = D.byId.get(x.b), par = isParallel(x), upA = x.above !== "b", U = upA ? a : b, Lw = upA ? b : a, dU = upA ? x.depth_a : x.depth_b, dL = upA ? x.depth_b : x.depth_a;
-  const approx = isApproxSrc(U?.depth_source) || isApproxSrc(Lw?.depth_source), cls = sepClass(x.separation_m);
-  const badges = [{ text: par ? "side by side" : "crossing", kind: "" }, ...(approx ? [{ text: "approx", kind: "approx", title: "at least one depth is a line/kind default or interpolated — the gap inherits that uncertainty" }] : []), { text: `confidence ${x.confidence || "?"}`, kind: "", title: "low = a default depth is involved · medium = published or interpolated depths · high = both published" }];
+  const a = D.byId.get(x.a), b = D.byId.get(x.b), par = isParallel(x), unknown = x.orderKnown === false, upA = unknown || aboveOf(x) !== "b";
+  const U = upA ? a : b, Lw = upA ? b : a, dU = upA ? x.depth_a : x.depth_b, dL = upA ? x.depth_b : x.depth_a;
+  const approx = isApproxSrc(U?.depth_source) || isApproxSrc(Lw?.depth_source), cls = xClass(x);
+  const badges = [{ text: par ? "side by side" : "crossing", kind: "" },
+    ...(unknown ? [{ text: "order unknown", kind: "approx", title: `${x.orderBasis} — no vertical order or clearance is claimed for this pair` }] : []),
+    ...(x.clearance_unresolved && !unknown ? [{ text: "clearance unresolved", kind: "approx", title: x.clearance_note || "the clearance pass could not separate these envelopes — the drawn gap is as modelled, not a clearance" }] : []),
+    ...(approx ? [{ text: "approx", kind: "approx", title: "at least one depth is a line/kind default or interpolated — the gap inherits that uncertainty" }] : []),
+    { text: `confidence ${x.confidence || "?"}`, kind: "", title: "low = a default depth is involved · medium = published or interpolated depths · high = both published" }];
+  const who = (s, d) => `<b>${esc(shortName(s))}</b><div class="s">${esc(kindOf(s).l)}${s?.status && s.status !== "open" ? ` · ${esc(s.status)}` : ""} · ${esc(mm(d))} ${srcBadge(s?.depth_source)}</div>`;
   const rows = [
-    [par ? "Shallower" : "Above", `<b>${esc(shortName(U))}</b><div class="s">${esc(kindOf(U).l)}${U?.status && U.status !== "open" ? ` · ${esc(U.status)}` : ""} · ${esc(mm(dU))} ${srcBadge(U?.depth_source)}</div>`, { html: true }],
-    [par ? "Deeper" : "Below", `<b>${esc(shortName(Lw))}</b><div class="s">${esc(kindOf(Lw).l)}${Lw?.status && Lw.status !== "open" ? ` · ${esc(Lw.status)}` : ""} · ${esc(mm(dL))} ${srcBadge(Lw?.depth_source)}</div>`, { html: true }],
-    ["Vertical gap", `<i class="ugt-dot" style="background:${sepColour(x.separation_m)}"></i>${esc(mm(x.separation_m))} centre to centre · ${esc(SEP[cls].l)}`, { html: true }],
+    [unknown ? "Structure A" : par ? "Shallower" : "Above", who(U, dU), { html: true }],
+    [unknown ? "Structure B" : par ? "Deeper" : "Below", who(Lw, dL), { html: true }],
+    ["Vertical gap", unknown ? `<i class="ugt-dot" style="background:${SEP.unknown.c}"></i>unknown — ${esc(x.orderBasis)} · the modelled depths differ by ${esc(mm(x.separation_m))}, which is not a clearance`
+                             : `<i class="ugt-dot" style="background:${xColour(x)}"></i>${esc(mm(x.separation_m))} centre to centre · ${esc(SEP[cls].l)}${x.orderBasis ? `<div class="s">${esc(x.orderBasis)}</div>` : ""}`, { html: true }],
+    x.clearance_unresolved ? ["Clearance", `<span class="s">${esc(x.clearance_note || "left as drawn by the clearance pass")}</span>`, { html: true }] : null,
     par ? ["Side by side", `${num(x.length_m)} m long · plan gap ${mm(x.min_plan_gap_m)}`] : null,
     ["Published", publishedRow(x, a, b), { html: true }],
     ["Depth basis", x.ground_level_note],
     ["Where", `${(+x.lat).toFixed(5)}, ${(+x.lon).toFixed(5)}`],
   ];
   const brg = bearingAt(a, x.lon, x.lat) ?? 0;
-  return { key: `ugt:x:${x.id}`, title: titleOf(x), subtitle: par ? `parallel run · ${num(x.length_m)} m within ${mm(x.min_plan_gap_m)} in plan` : "plan-view crossing of two alignments", badges,
+  return { key: `ugt:x:${x.id}`, title: titleOf(x), subtitle: par ? `parallel run · ${num(x.length_m)} m within ${mm(x.min_plan_gap_m)} in plan${unknown ? " · which is shallower is not known" : ""}` : unknown ? "plan-view crossing of two alignments · vertical order not known" : "plan-view crossing of two alignments", badges,
     html: pairSvg(a, b, x), sections: [{ id: "ugt-detail", title: "The two structures", rows }],
     actions: [{ label: "Look", run: () => lookAtCrossing(x) }, { label: "Probe here", run: () => probeAt(x.lon, x.lat) }, { label: "Section across", run: () => { if (!T.state.underground) T.camera.mode("underground"); sectionAt(x.lon, x.lat, (brg + 90) % 360); } }, { label: "List crossings", run: () => T.ui.card(listCard()) }],
-    source: "How computed: the two alignments intersect in plan here; each depth is that structure's own at its nearest vertex (published / derived / interpolated / default / OSM layer, as badged), metres below local ground; the gap is their difference, centre to centre — only as good as the weaker depth source. Not a survey." };
+    source: "How computed: the two alignments intersect in plan here; each depth is that structure's own at its nearest vertex (published / derived / interpolated / default / OSM layer, as badged), metres below local ground; the gap is their difference, centre to centre — only as good as the weaker depth source. When both depths are defaults (line/kind default or OSM layer, not anchored by a published order), or lie within 0.3 m of each other, or the clearance pass left the pair overlapping, no vertical order is claimed ('order unknown': grey marker, listed last, left out of the gap buckets); a published over/under relation fixes the order (crossings.json known_order / order_basis). Not a survey." };
 }
 function listCard(filter = listFilter) {
   listFilter = filter; const all = D.crossings; let rows = all;
   if (filter === "rail") rows = all.filter(x => x.kinds.every(k => RAIL_KINDS.has(k)));
   else if (filter === "parallel") rows = all.filter(isParallel);
   else if (filter === "published") rows = all.filter(x => x.published);
-  else if (filter === "tight") rows = all.filter(x => sepClass(x.separation_m) === "tight");
+  else if (filter === "tight") rows = all.filter(x => xClass(x) === "tight");
+  else if (filter === "unknown") rows = all.filter(x => x.orderKnown === false);
   else if (filter !== "all") rows = all.filter(x => x.lines.includes(filter));
-  rows = [...rows].sort((p, q) => (p.separation_m ?? 1e9) - (q.separation_m ?? 1e9)); const shown = rows.slice(0, 150);
+  const rank = x => x.orderKnown === false ? 1e9 + (x.separation_m ?? 0) : (x.separation_m ?? 1e8);     // known order first, smallest gap first; unknown last
+  rows = [...rows].sort((p, q) => rank(p) - rank(q)); const shown = rows.slice(0, 150), nUnknown = rows.filter(x => x.orderKnown === false).length;
   const lines = [...new Set(all.flatMap(x => x.lines).filter(Boolean))].sort();
-  const chips = [["all", `All ${all.length}`], ["tight", "Under 5 m"], ["rail", "Rail × rail"], ["parallel", "Side by side"], ["published", "Published"], ...lines.map(l => [l, l])]
+  const chips = [["all", `All ${all.length}`], ["tight", "Under 5 m"], ["rail", "Rail × rail"], ["parallel", "Side by side"], ["published", "Published"], ["unknown", `Order unknown ${stats.order_unknown}`], ...lines.map(l => [l, l])]
     .map(([v, l]) => `<button class="ugt-chip${v === filter ? " on" : ""}" data-ugt="filter" data-arg="${esc(v)}">${esc(l)}</button>`).join("");
   const table = `<table class="ugt"><thead><tr><th>gap</th><th>${listFilter === "parallel" ? "shallower" : "above"}</th><th></th><th>${listFilter === "parallel" ? "deeper" : "below"}</th><th></th></tr></thead><tbody>${shown.map(x => {
-    const upA = x.above !== "b", U = D.byId.get(upA ? x.a : x.b), Lw = D.byId.get(upA ? x.b : x.a), dU = upA ? x.depth_a : x.depth_b, dL = upA ? x.depth_b : x.depth_a, approx = isApproxSrc(U?.depth_source) || isApproxSrc(Lw?.depth_source);
-    return `<tr><td class="v"><i class="dot" style="background:${sepColour(x.separation_m)}"></i>${esc(mm(x.separation_m))}${approx ? `<div class="s" style="color:var(--amber)">approx</div>` : ""}</td><td>${esc(handle(U))}<div class="s">${esc(mm(dU))}</div></td><td class="rel">${isParallel(x) ? "beside" : "over"}</td><td>${esc(handle(Lw))}<div class="s">${esc(mm(dL))}</div></td><td class="a"><button class="ugt-mini" data-ugt="look" data-arg="${esc(x.id)}">Look</button> <button class="ugt-mini" data-ugt="card" data-arg="${esc(x.id)}">info</button></td></tr>`; }).join("")}</tbody></table>`;
-  return { key: "ugt:list", title: "Crossings", subtitle: `${rows.length} of ${all.length} · smallest vertical gap first${rows.length > shown.length ? ` · first ${shown.length} shown` : ""}`,
-    badges: [{ text: "approx", kind: "approx", title: "most gaps rest on line-default depths — see the badge on each crossing" }, { text: `${stats.published_matches} published`, kind: "", title: "crossings with a published relation attached" }],
+    const unknown = x.orderKnown === false, upA = unknown || aboveOf(x) !== "b", U = D.byId.get(upA ? x.a : x.b), Lw = D.byId.get(upA ? x.b : x.a), dU = upA ? x.depth_a : x.depth_b, dL = upA ? x.depth_b : x.depth_a, approx = isApproxSrc(U?.depth_source) || isApproxSrc(Lw?.depth_source);
+    const gap = unknown ? `—<div class="s" title="${esc(x.orderBasis)}">order unknown</div>` : `${esc(mm(x.separation_m))}${x.clearance_unresolved ? `<div class="s" style="color:var(--amber)" title="${esc(x.clearance_note || "")}">clearance unresolved</div>` : approx ? `<div class="s" style="color:var(--amber)">approx</div>` : ""}`;
+    return `<tr><td class="v"><i class="dot" style="background:${xColour(x)}"></i>${gap}</td><td>${esc(handle(U))}<div class="s">${esc(mm(dU))}</div></td><td class="rel">${isParallel(x) ? "beside" : unknown ? "and" : "over"}</td><td>${esc(handle(Lw))}<div class="s">${esc(mm(dL))}</div></td><td class="a"><button class="ugt-mini" data-ugt="look" data-arg="${esc(x.id)}">Look</button> <button class="ugt-mini" data-ugt="card" data-arg="${esc(x.id)}">info</button></td></tr>`; }).join("")}</tbody></table>`;
+  return { key: "ugt:list", title: "Crossings", subtitle: `${rows.length} of ${all.length} · known order first, smallest gap first${nUnknown ? ` · ${nUnknown} with unknown order last` : ""}${rows.length > shown.length ? ` · first ${shown.length} shown` : ""}`,
+    badges: [{ text: "approx", kind: "approx", title: "most gaps rest on line-default depths — see the badge on each crossing" }, { text: `${stats.published_matches} published`, kind: "", title: "crossings with a published relation attached" }, ...(stats.order_unknown ? [{ text: `${stats.order_unknown} order unknown`, kind: "approx", title: "both depths are defaults (line/kind default or OSM layer), the two sit within 0.3 m, or a clearance conflict stayed unresolved — no over/under is claimed" }] : [])],
     html: `<div class="ugt-chips">${chips}</div>${table}`,
-    source: "How computed: plan-view intersections and parallel runs (< 15 m apart for ≥ 200 m) between structures of different lines or kinds; gap = |depth A − depth B| at the crossing from each structure's own depth (published / interpolated / default) — as good as its weakest depth source. Not a survey." };
+    source: "How computed: plan-view intersections and parallel runs (< 15 m apart for ≥ 200 m) between structures of different lines or kinds; gap = |depth A − depth B| at the crossing from each structure's own depth (published / interpolated / default) — as good as its weakest depth source. Pairs whose depths are both defaults (line/kind default or OSM layer), or within 0.3 m of each other, or left overlapping by the clearance pass, are 'order unknown' (crossings.json known_order): no over/under or gap is claimed, they are listed last and left out of the gap buckets; a published over/under relation fixes the order. Not a survey." };
 }
 function probeCard(lon, lat, g, hits) {
   const anyApprox = hits.some(h => isApproxSrc(h.s.depth_source));
   const rows = hits.map((h, i) => [`${i + 1}`, `<b>${esc(shortName(h.s))}</b><div class="s">${esc(kindOf(h.s).l)} · ${esc(mm(h.depth))}${h.d > 1 ? ` · ${num(h.d)} m away` : " · right below"} ${srcBadge(h.s.depth_source)} <button class="ugt-mini" data-ugt="look" data-lon="${h.lon}" data-lat="${h.lat}" data-depth="${h.depth}">Look</button> <button class="ugt-mini" data-ugt="struct" data-arg="${esc(h.s.id)}">info</button></div>`, { html: true }]);
   const html = hits.length ? stackSvg(hits.map((h, i) => ({ n: i + 1, depth: h.depth, dist: h.d, diam: diamOf(h.s), colour: colourOf(h.s), rect: !!kindOf(h.s).rect, src: h.s.depth_source })))
                            : `<p class="muted">Nothing in the catalogue within 60 m of this point down to −150 m. The catalogue holds published tunnels, the official rail alignments and OSM tunnels — not every pipe and cable (those networks are not published).</p>`;
-  return { key: "ugt:probe", title: "Below this point", subtitle: `${lat.toFixed(5)}, ${lon.toFixed(5)} · ground ${num(g)} m · ${hits.length} structure${hits.length === 1 ? "" : "s"} within 60 m`,
+  return { key: "ugt:probe", title: "Below this point", subtitle: `${lat.toFixed(5)}, ${lon.toFixed(5)} · ground ${num(g)} m (${T.terrain ? `DEM${T.terrain.px_m ? `, ${num(T.terrain.px_m)} m cells` : ""}` : "no DEM, flat"}) · ${hits.length} structure${hits.length === 1 ? "" : "s"} within 60 m`,
     badges: [{ text: "probe", kind: "" }, ...(anyApprox ? [{ text: "approx", kind: "approx", title: "at least one depth is a default or interpolated" }] : [])],
     html, sections: hits.length ? [{ id: "ugt-stack", title: "Shallowest first", rows }] : [],
     actions: [{ label: "Section here", run: () => sectionAt(lon, lat, lastCam?.heading ?? T.camera.info().heading ?? 0) }, { label: "Look", run: () => lookAt(lon, lat, hits[0]?.depth ?? -20, { distance: 180, pitch: -35 }) }, { label: "Clear probe", run: () => { clearProbe(); T.ui.card(null); } }],
-    source: "How computed: every catalogued structure whose alignment passes within 60 m (plan) of the click; depth = the structure's own depth at its nearest vertex (published / derived / interpolated / default / OSM layer, as badged), metres below local ground. Not a survey; unpublished pipe and cable networks are absent." };
+    source: "How computed: every catalogued structure whose alignment passes within 60 m (plan) of the click; depth = the structure's own depth at its nearest vertex (published / derived / interpolated / default / OSM layer, as badged), metres below local ground. Ground = the DEM height at the clicked point (bilinear between cells), so on a slope it can differ by tens of metres from a point 100 m away. Not a survey; unpublished pipe and cable networks are absent." };
 }
 function profileCard(L) {
   const st = Array.isArray(L.stations) ? L.stations : [], under = st.filter(t => t.ground_level === "underground"), S = Array.isArray(L.samples) ? L.samples : [];
@@ -438,17 +478,19 @@ function rankingsCard() {
   const deep = D.structures.filter(s => s._dmin < -5 && BELOW_KINDS.has(s.kind)).sort((p, q) => p._dmin - q._dmin).slice(0, 10);
   const long = D.structures.filter(s => s.geometry === "line" && TUNNEL_KINDS.has(s.kind) && s.kind !== "pedestrian_link" && !["culvert", "submarine_cable"].includes(s.sub)).map(s => ({ s, len: lengthOf(s) })).filter(r => r.len > 0).sort((p, q) => q.len - p.len).slice(0, 10);
   const cells = new Map();
-  for (const x of D.crossings) { const key = cell500(x.lon, x.lat); let c = cells.get(key); if (!c) cells.set(key, c = { n: 0, tight: 0, lon: 0, lat: 0, dsum: 0, lines: new Set() }); c.n++; c.lon += +x.lon; c.lat += +x.lat; c.dsum += ((x.depth_a ?? -20) + (x.depth_b ?? -20)) / 2; if (sepClass(x.separation_m) === "tight") c.tight++; for (const l of x.lines) if (l) c.lines.add(l); }
+  for (const x of D.crossings) { const key = cell500(x.lon, x.lat); let c = cells.get(key); if (!c) cells.set(key, c = { n: 0, tight: 0, unknown: 0, lon: 0, lat: 0, dsum: 0, lines: new Set() }); c.n++; c.lon += +x.lon; c.lat += +x.lat; c.dsum += ((x.depth_a ?? -20) + (x.depth_b ?? -20)) / 2; if (xClass(x) === "tight") c.tight++; if (x.orderKnown === false) c.unknown++; for (const l of x.lines) if (l) c.lines.add(l); }
   const busy = [...cells.values()].map(c => ({ ...c, lon: c.lon / c.n, lat: c.lat / c.n, depth: c.dsum / c.n })).sort((p, q) => q.n - p.n).slice(0, 8);
-  const mix = ["tight", "close", "clear"].map(k => ({ k, n: D.crossings.filter(x => sepClass(x.separation_m) === k).length }));
-  const mixHtml = `<table class="ugt"><tbody>${mix.map(r => `<tr><td><i class="dot" style="background:${SEP[r.k].c}"></i>${esc(SEP[r.k].l)}<div class="bar"><i style="width:${(r.n / Math.max(1, D.crossings.length) * 100).toFixed(1)}%;background:${SEP[r.k].c}"></i></div></td><td class="v">${r.n}</td><td class="a"><button class="ugt-mini" data-ugt="filter" data-arg="${r.k === "tight" ? "tight" : "all"}">list</button></td></tr>`).join("")}</tbody></table><div class="ugt-note">${stats.parallels} parallel runs · ${stats.published_matches} crossings carry a published relation · ${stats.relations} published relations in the register</div>`;
+  /* the three gap buckets count only pairs with a claimed order; the grey row is what was left out */
+  const known = D.crossings.filter(x => x.orderKnown !== false), excluded = D.crossings.length - known.length;
+  const mix = [...["tight", "close", "clear"].map(k => ({ k, n: known.filter(x => sepClass(x.separation_m) === k).length, arg: k === "tight" ? "tight" : "all" })), { k: "unknown", n: excluded, arg: "unknown" }];
+  const mixHtml = `<table class="ugt"><tbody>${mix.map(r => `<tr><td><i class="dot" style="background:${SEP[r.k].c}"></i>${esc(SEP[r.k].l)}<div class="bar"><i style="width:${(r.n / Math.max(1, D.crossings.length) * 100).toFixed(1)}%;background:${SEP[r.k].c}"></i></div></td><td class="v">${r.n}</td><td class="a"><button class="ugt-mini" data-ugt="filter" data-arg="${r.arg}">list</button></td></tr>`).join("")}</tbody></table><div class="ugt-note">${excluded} of ${D.crossings.length} pairs have no claimed order (both depths defaults — line/kind default or OSM layer —, within 0.3 m of each other, or clearance unresolved) and are left out of the three gap buckets · ${stats.parallels} parallel runs · ${stats.published_matches} crossings carry a published relation · ${stats.relations} published relations in the register</div>`;
   const deepRows = deep.map(s => { const v = deepestVertex(s); return { label: esc(shortName(s)), sub: `${esc(kindOf(s).l)} ${srcBadge(s.depth_source)}`, value: -s._dmin, text: esc(mm(s._dmin, 0)), colour: colourOf(s), look: v ? { lon: v[0], lat: v[1], depth: v[2] } : null, id: s.id }; });
   const longRows = long.map(({ s, len }) => { const q = s.coords[Math.floor(s.coords.length / 2)]; return { label: esc(shortName(s)), sub: `${esc(kindOf(s).l)} · ${esc(mm(s._dmin, 0))} ${srcBadge(s.depth_source)}`, value: len, text: `${num(len / 1000, 1)} km`, colour: colourOf(s), look: q ? { lon: q[0], lat: q[1], depth: q[2] ?? -10 } : null, id: s.id }; });
-  const busyRows = busy.map(c => { const st = nearestStation(c.lon, c.lat); return { label: st ? `near ${esc(st.name)}${st.d > 400 ? ` (${num(st.d / 1000, 1)} km)` : ""}` : `${c.lat.toFixed(3)}, ${c.lon.toFixed(3)}`, sub: `${c.tight} under 5 m · ${esc([...c.lines].join(" · ") || "no rail line")}`, value: c.n, text: `${c.n}`, colour: c.tight ? SEP.tight.c : SEP.close.c, look: { lon: c.lon, lat: c.lat, depth: c.depth } }; });
+  const busyRows = busy.map(c => { const st = nearestStation(c.lon, c.lat); return { label: st ? `near ${esc(st.name)}${st.d > 400 ? ` (${num(st.d / 1000, 1)} km)` : ""}` : `${c.lat.toFixed(3)}, ${c.lon.toFixed(3)}`, sub: `${c.tight} under 5 m${c.unknown ? ` · ${c.unknown} order unknown` : ""} · ${esc([...c.lines].join(" · ") || "no rail line")}`, value: c.n, text: `${c.n}`, colour: c.tight ? SEP.tight.c : SEP.close.c, look: { lon: c.lon, lat: c.lat, depth: c.depth } }; });
   return { key: "ugt:rank", title: "Underground rankings", subtitle: `${D.structures.length} structures · ${D.crossings.length} crossings${D.built ? ` · built ${esc(String(D.built).slice(0, 10))}` : ""}`,
     badges: [{ text: "approx", kind: "approx", title: "depths are published / interpolated / default per row badge — not a survey" }],
     sections: [{ id: "ugt-mix", title: "Crossings by vertical gap", html: mixHtml }, { id: "ugt-deep", title: "Deepest structures", html: barTable(deepRows) }, { id: "ugt-long", title: "Longest tunnels", html: barTable(longRows) }, { id: "ugt-busy", title: "Busiest crossing clusters · 500 m cells", html: barTable(busyRows) }],
-    source: "How computed: deepest = each structure's lowest vertex (surface facilities excluded); longest = alignment length (culverts and submarine cables excluded); clusters = crossings counted in 500 m cells, named after the nearest station. Every depth badged with its source; nothing is a survey." };
+    source: "How computed: deepest = each structure's lowest vertex (surface facilities excluded); longest = alignment length (culverts and submarine cables excluded); gap buckets count only pairs with a claimed vertical order (crossings.json known_order; pairs whose depths are both defaults — line/kind default or OSM layer —, or within 0.3 m, or clearance-unresolved, are the grey row instead); clusters = crossings counted in 500 m cells, named after the nearest station. Every depth badged with its source; nothing is a survey." };
 }
 function structureCard(s) {
   const k = kindOf(s), approx = s.approx || isApproxSrc(s.depth_source), srcs = s.sources || [];
@@ -583,8 +625,9 @@ function search(q) {
   if (!D.ok) return []; const toks = String(q || "").toLowerCase().split(/\s+/).filter(Boolean); if (!toks.length) return [];
   const hits = [];
   for (const x of D.crossings) { const hay = `${x.lines.join(" ")} ${x.names.join(" ")} ${x.kinds.join(" ")} crossing ${isParallel(x) ? "parallel side by side" : ""}`.toLowerCase(); if (toks.every(t => hay.includes(t))) hits.push(x); }
-  hits.sort((p, q2) => (p.separation_m ?? 1e9) - (q2.separation_m ?? 1e9));
-  return hits.slice(0, 6).map(x => ({ label: titleOf(x), sub: `${isParallel(x) ? "parallel run" : "crossing"} · ${mm(x.separation_m)} apart · confidence ${x.confidence || "?"}`, lon: +x.lon, lat: +x.lat, height: 450, id: x.id }));
+  const rank = x => x.orderKnown === false ? 1e9 + (x.separation_m ?? 0) : (x.separation_m ?? 1e8);
+  hits.sort((p, q2) => rank(p) - rank(q2));
+  return hits.slice(0, 6).map(x => ({ label: titleOf(x), sub: `${isParallel(x) ? "parallel run" : "crossing"} · ${x.orderKnown === false ? `gap not claimed — ${x.orderWhy}` : `${mm(x.separation_m)} apart`} · confidence ${x.confidence || "?"}`, lon: +x.lon, lat: +x.lat, height: 450, id: x.id }));
 }
 
 const LINE_OPTIONS = [["", "choose a line…"], ["NSL", "NSL · North South"], ["EWL", "EWL · East West"], ["EWL-CG", "EWL · Changi branch"], ["NEL", "NEL · North East"], ["CCL", "CCL · Circle"], ["DTL", "DTL · Downtown"], ["TEL", "TEL · Thomson-East Coast"],
@@ -594,7 +637,7 @@ const mod = {
   id: ID, label: "Underground analysis", group: "Underground", defaultOn: true, approx: true,
   provenance: "Computed from the unified underground catalogue (MP2025 rail alignments, published depths, OSM tunnels): crossings, probes, profiles, sections — depths published / interpolated / default, never a survey",
   attribution: ["Wikipedia (CC BY-SA) · Wikidata (CC0)"],
-  legend: [[SEP.tight.c, "crossing < 5 m apart"], [SEP.close.c, "5–15 m"], [SEP.clear.c, "> 15 m"], [SEP.unknown.c, "parallel run = short line"]],
+  legend: [[SEP.tight.c, "crossing < 5 m apart"], [SEP.close.c, "5–15 m"], [SEP.clear.c, "> 15 m"], [SEP.unknown.c, "order unknown (both depths default / OSM layer) · parallel run = short bar"]],
   controls: [
     { label: "Probe · click the map", kind: "toggle", get: () => probeOn, set: v => setProbe(v), title: "What lies below a clicked point: a vertical probe from +30 to −150 m with a marker per structure within 60 m, and a stack diagram" },
     { label: "List crossings", kind: "button", run: () => { if (!D.ok) return noData(); T.ui.card(listCard()); }, title: "Every crossing and parallel run, smallest vertical gap first" },
@@ -618,7 +661,7 @@ const mod = {
   setVisible(on) { visible = !!on; applyVisibility(); },
   onCamera(cam) { lastCam = cam; },
   pick, search,
-  stats: () => ({ structures: D.structures.length, crossings: stats.crossings, parallels: stats.parallels, relations: stats.relations, published_matches: stats.published_matches, probes: stats.probes, sections: stats.sections, profiles: stats.profiles, probe_on: probeOn ? 1 : 0 }),
+  stats: () => ({ structures: D.structures.length, crossings: stats.crossings, parallels: stats.parallels, relations: stats.relations, published_matches: stats.published_matches, order_unknown: stats.order_unknown, probes: stats.probes, sections: stats.sections, profiles: stats.profiles, probe_on: probeOn ? 1 : 0 }),
   destroy() {
     for (const u of unsub) { try { u(); } catch {} } unsub.length = 0;
     for (const p of [P.points, P.sticks, P.probe, P.probePts, P.probeLabels, P.section]) if (p) { try { scene.primitives.remove(p); } catch {} }
@@ -628,4 +671,4 @@ const mod = {
 };
 export default mod;
 /* pure helpers for a node-side check (no Cesium needed): load → nearest / structuresNear / collectSection / the SVG builders */
-export const _test = { D, load, nearest, structuresNear, collectSection, stackSvg, pairSvg, profileSvg, sectionSvg, sepClass, handle, shortName, titleOf, cell500, nearestStation, lengthOf };
+export const _test = { D, stats, load, nearest, structuresNear, collectSection, stackSvg, pairSvg, profileSvg, sectionSvg, sepClass, xClass, orderOf, isWeak, aboveOf, handle, shortName, titleOf, crossingCard, listCard, rankingsCard, search, cell500, nearestStation, lengthOf, setT: t => { T = t; } };

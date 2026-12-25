@@ -46,13 +46,13 @@ Licence = Singapore Open Data Licence v1.0 for every row. Rows = records written
 | polyclinics | d_b22489c7dc4065b6e7e45f177fdb33be | MOH | 8 (vaccination polyclinics only; OSM fills the other polyclinics) | pois (polyclinic) |
 | chas_clinics | d_548c33ea2d99e29ec63a7cc9edcccedc | MOH | 1,192 | pois (clinic) |
 | moe_schools | d_688b934f82c1059ed0a6993d2a829089 | MOE | 335 / 337 geocoded | pois (school) |
-| preschools | d_61eefab99958fd70e6aab17320a71f1c | ECDA | 2,290 | pois (preschool) |
+| preschools | d_61eefab99958fd70e6aab17320a71f1c | ECDA | 2,290 rows → 1,950 places (a centre repeats per service) | pois (preschool) |
 | libraries | d_27b8dae65d9ca1539e14d09578b17cbf | NLB | 27 | pois (library) |
 | community_clubs | d_9de02d3fb33d96da1855f4fbef549a0f | PA | 129 | pois (community_club) |
 | hawker_centres | d_4a086da0a5553be1d89383cd90d07ecd | NEA | 129 | pois (hawker) |
 | sportsg · dus_sport | d_9b87bab59d036a60fad2a91530e10773 · d_7ff555dfb7104533494b23a60188a044 | SportSG | 45 · 183 | pois (sports) |
 | historic_sites | d_31e16b12809e66673e90d8b04fdee1b2 | NHB | 100 | heritage/sites.json |
-| monuments | d_4b1c160040f9c9309be12b2fed5e6395 | URA | 171 | heritage/sites.json + pois (monument) |
+| monuments | d_4b1c160040f9c9309be12b2fed5e6395 | URA | 171 polygons → 85 monuments | heritage/sites.json (every polygon) + pois (one point per monument) |
 | unesco | d_7a36470accc937bd7752ba6f829b74c1 | URA | 2 | heritage/sites.json |
 | conservation_areas | d_71dde3cffb001759a26674bbde7d888b | URA | 297 | heritage/conservation_areas.json |
 | attractions | d_0f2f47515425404e6c9d2a040dd87354 | STB | 109 (2018 vintage) | pois (attraction) |
@@ -82,6 +82,14 @@ Licence = Singapore Open Data Licence v1.0 for every row. Rows = records written
   when a geometry is missing. Building join: OSM footprint containing the point, else nearest within 25 m (5,191 of 5,244).
   OSM merge (`data/twin/osm_pois.json`, re-read at merge time): an OSM item within 60 m of an official record of the same cat is
   absorbed (its id kept in `props.osm_id`); the rest are appended with `src: OpenStreetMap`. OSM kindergartens count as `preschool`.
+  Official duplicates are merged BEFORE that pass (2026-12-25): records of one cat whose normalised name repeats within 60 m are
+  one place — the first id stays, the others sit in `props.also`, a missing address/building is filled from them and differing
+  tel / hci_code / centre_code / facilities / hours are joined with " · " (ECDA repeats a centre per service: 340 merged; two
+  CHAS licences of one clinic: 3; two DUS rows per school: 2; two STB pages for one attraction: 2). National monuments (the URA
+  layer has one polygon per gazetted building/site) are one point per monument name — the largest polygon's point, with
+  `props.area_m2` (171 rows → 85). Result: 5,306 → 4,873 official rows, 433 merged; categories.json carries `n_merged` and
+  `dedupe_rule`. `build pois_remerge` repeats dedupe + OSM merge from pois.json's official rows + osm_pois.json (+ sites.json
+  polygon areas) with no download — for when the raw files have left the cache; `build pois` does the same from the raw data.
 - **MOE school geocoding** (CSV has no coordinates): exact normalised name vs OSM school/university names (317), OSM building
   with the same postal code (6), same-campus loose match (8: "CHIJ (Kellock)" vs "CHIJ (Kellock) Primary School"), bracket-free
   unambiguous name (4). Unmatched and NOT guessed: CHIJ Primary (Toa Payoh) 319765, Northoaks Primary School 757622.
