@@ -86,6 +86,7 @@ EU_MIP = {"name": "EU imbalance scoreboard (Eurostat)", "url": "https://ec.europ
 EU_FERT = {"name": "Eurostat, fertility statistics", "url": "https://ec.europa.eu/eurostat/statistics-explained/index.php?title=Fertility_statistics"}
 WHO_AGE = {"name": "WHO Western Pacific, ageing", "url": "https://www.who.int/westernpacific/newsroom/commentaries/detail/preparing-for-population-ageing-in-the-western-pacific-region"}
 EU_RND = {"name": "Eurostat, R&D expenditure", "url": "https://ec.europa.eu/eurostat/statistics-explained/index.php?title=R%26D_expenditure"}
+NATO = {"name": "NATO, The Hague Summit Declaration (2025)", "url": "https://www.nato.int/cps/en/natohq/official_texts_236705.htm"}
 ECB_2 = {"name": "ECB monetary policy strategy", "url": "https://www.ecb.europa.eu/mopo/strategy/html/index.en.html"}
 
 # The six questions, in page order. `lead` is the measure that answers it; `chart` is what the country page draws.
@@ -162,7 +163,8 @@ METRICS = {
     "law": M(s="Rule of law", l="Rule of law, score out of 100", u="", d=0, up=1, q="staying", src="wgi", why="The World Bank's reading of contracts, courts, police and property rights."),
     "stable": M(s="Stability", l="Political stability, score out of 100", u="", d=0, up=1, q="staying", src="wgi", why="The World Bank's reading of how unlikely unrest and violence are."),
     "manuf": M(s="Factories", l="Manufacturing, share of GDP", u="%", d=0, up=0, q="world", src="wdi", why="What factories add to national output."),
-    "military": M(s="Defence", l="Military spending, share of GDP", u="%", d=1, up=0, q="staying", src="wdi", marks=[{"v": 2, "t": "NATO floor 2%"}], why="What the country spends on its armed forces."),
+    "military": M(s="Defence", l="Military spending, share of GDP", u="%", d=1, up=0, q="staying", src="wdi", marks=[{"v": 3.5, "t": "NATO aim 3.5%"}], ref=NATO,
+                  why="What the country spends on its armed forces. NATO members agreed in 2025 to reach at least 3.5% by 2035 for core defence."),
     "hh_debt": M(s="Household debt", l="Household debt, share of GDP", u="%", d=0, up=-1, q="money", src="tv", why="What families owe against one year of national output."),
 }
 

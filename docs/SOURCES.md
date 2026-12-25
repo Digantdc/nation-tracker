@@ -12,6 +12,7 @@ no official Singapore publisher provides.
 | D | [SOURCES_D.md](SOURCES_D.md) | FX, rates, banking, household balance sheet, GDP, prices, labour, trade |
 | E | [SOURCES_E.md](SOURCES_E.md) | Population, income, households, employment, housing, COE, vehicles |
 | F | [SOURCES_F.md](SOURCES_F.md) | Port, aviation, defence, security, national targets, energy |
+| W | [SOURCES_WORLD.md](SOURCES_WORLD.md) | The 30-country pages: World Bank, TradingView, public yardsticks |
 
 ## Named gaps
 The Home tab renders every `NOT AVAILABLE` entry from these files as a table. A gap listed there

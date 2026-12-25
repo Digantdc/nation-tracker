@@ -104,3 +104,13 @@ Everything actually committed (`web/data/**`, `data/cn/geo/*.geojson`, code, doc
 5MB and no single tracked file exceeds 1MB (`data/cn/geo/provinces.geojson` at 413.5KB is the
 largest). `data/raw` (1.3GB incl. caches), `data/cn/raw` (74MB) and `data/geo` (27.8MB) are
 excluded per the owner's no-raw-panels-in-git rule and are rebuilt by `./run_all.sh`.
+
+## The 30-country lane (`pipeline/world`)
+
+| Path | What | Size | As-of | Coverage | Producer | Source |
+|---|---|---|---|---|---|---|
+| `web/data/world/world.json` | 30 countries × 35 measures, ranks, verdict lines, shock test | 118KB | 2026-12-25 | latest | `pipeline/world/build/build_world.py` | `docs/SOURCES_WORLD.md` |
+| `web/data/world/hist.json` | Yearly history behind the country charts | 78KB | 2026-12-25 | 2004–now | `pipeline/world/build/build_world.py` | `docs/SOURCES_WORLD.md` |
+| `web/data/world/chapters.json` | Topic cards for Singapore and China, cut from their full pages | 99KB | 2026-12-25 | as each page | `pipeline/world/build/zz_build_chapters.py` | the pages' own `meta.sources` |
+| `data/world/raw/` | Pulls (git-ignored; `./run_all.sh --country world` fetches them again) | – | – | 2004–now | `pipeline/world/sources/*.py` | World Bank Data360, TradingView |
+| `pipeline/world/curated_tw.json` | Taiwan's own official figures, read by hand | 4KB | 2026-12-23 | latest | by hand | named per figure in the file |

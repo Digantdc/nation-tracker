@@ -1,9 +1,19 @@
-# PROJECT_STATE — Singapore Nation Tracker
-Updated 2026-09-16. Read this first on any resume; it is designed to cost <2k tokens.
+# PROJECT_STATE — Nation Tracker
+Updated 2026-12-25. Read this first on any resume; it is designed to cost <2k tokens.
 
 **Goal**: a localhost platform reading Singapore as a company (P&L / balance sheet / segments /
 capex / KPIs) joined to politics, geography, military and society. Official Singapore sources only,
 20 years of history, region-sliced. **Refined brief**: SPEC.md. **Lane contract**: docs/AGENT_BRIEF.md.
+
+## The 30-country front (2026-12-25, owner: "too heavy … more actionable to understand different countries")
+`state/CONSOLIDATION_STATE.md` has the short history. What to know:
+- **Front:** `web/world.js` (routes, pages), `web/world_charts.js` (own SVG charts), `web/world.css`. The old shell `app.js` still draws
+  the deep pages; `map.js` and the map engine load only on the map pages. Bump `?v=` in `index.html` and in the import lines.
+- **Data:** `pipeline/world/spec.py` lists countries, measures, public lines and the measures muted for a country; `build_world.py` writes
+  the verdict lines from the numbers; `zz_build_chapters.py` cuts the topic cards from the Singapore and China pages.
+- **Refresh:** yearly figures on the Saturday job (`run_refresh.sh`, lane `world`); the moving ones each morning in the Cockpit's close run
+  (`live.py` + `build_world.py`, about 2 s). The Cockpit's guardrail flags the page when its date falls more than three sessions behind.
+- **Tests:** `tests/test_world.py`, `tests/test_wb360.py`, `tests/test_run_all_order.py`; the Cockpit repo has contract tests on `index.html`.
 
 ## Run it
 ```
