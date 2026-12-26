@@ -15,9 +15,9 @@
    module never assumes the grid is a surface or a bare-earth model — T.terrain.bare says which, the layer row and every card repeat
    it. Positions are seated at build and re-seated when the grid changes (a "terrain" event, or a different terrainStamp() seen on a
    camera step); the "ground" section below says where T.geo.groundHeight's rendered-mesh correction is applied. */
-import cfg from "./config.js?v=5";
-import { esc, title, fmtNum, distM, bearing, offsetM, pointInRing, bboxOf, ringCentroid } from "./util.js?v=5";
-import * as K from "./icons.js?v=5";
+import cfg from "./config.js?v=6";
+import { esc, title, fmtNum, distM, bearing, offsetM, pointInRing, bboxOf, ringCentroid } from "./util.js?v=6";
+import * as K from "./icons.js?v=6";
 
 const C = window.Cesium;
 const PIN_H = 3000, PIN_REACH = 0.05, PIN_FAR = 9000, LABEL_H = 1600, LABEL_R = 650, LABEL_MAX = 120, BUILD_CHUNK = 3000;

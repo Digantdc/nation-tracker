@@ -12,7 +12,8 @@ are lane E2's; live feeds are lane L1's.
 ./pipeline/twin/build_twin.sh --build-only     # skip the download
 ./pipeline/twin/build_twin.sh --force          # re-download and rebuild everything
 ./pipeline/twin/build_twin.sh --source bbbike  # fallback extract (BBBike Singapore polygon — no Pulau Tekong, nothing south of lat 1.2385)
-./pipeline/twin/build_twin.sh --terrain        # force the terrain rebuild (otherwise skipped once terrain/heights.bin exists)
+./pipeline/twin/build_twin.sh --terrain        # rebuild the v2 terrain beside the served grid (dev/terrain_rebuild_v2.sh; installed only when no grid is served)
+./pipeline/twin/build_twin.sh --terrain-legacy # old AWS-tile build; overwrites the served grid (warning printed)
 ```
 Real runs go detached: `nohup ./pipeline/twin/build_twin.sh > /dev/null 2>&1 &`, then poll `logs/twin_build_<stamp>.log`
 and `data/twin/raw/_checkpoint.json` (`{download|etl|terrain|tiles: {ok, at, seconds, md5}}`). Steps whose input extract (md5)
@@ -24,6 +25,12 @@ download ≈2 min (255 MB), ETL ≈15.5 min (30.5 M nodes streamed, peak RSS ≈
 Individual steps: `python3 pipeline/twin/etl_osm.py [--source geofabrik|bbbike] [--pbf …] [--bbox w,s,e,n|none] [--out …]
 [--supplement extra.osm …]`, `python3 pipeline/twin/build_terrain.py [--zoom 13] [--force]`,
 `python3 pipeline/twin/build_tiles.py [--only bld,roads,rail,utilities,nature,aero,ports,pois] [--no-validate] [--no-clip]`.
+
+**Terrain since 2026-12-27:** the served grid is the bare-earth estimate v2 on Copernicus GLO-30, built in two steps (fetch with the venv, then
+`build_terrain.py --surface-npy …`). `bash pipeline/twin/dev/terrain_rebuild_v2.sh` holds the exact flags and checks the md5. The AWS-tile notes
+below describe the older grid; `build_twin.sh --terrain` now runs the v2 recipe beside the served grid (installing it only when no grid
+is served) and `--terrain-legacy` builds the old one, overwriting the served files. The page now credits
+Copernicus instead of Mapzen / USGS (notice, licence, rollback: `docs/twin/TERRAIN_SOURCES.md` section 8).
 
 Every output file is written atomically (`<name>.tmp` → rename) and stale tiles are deleted only after the new `index.json`
 is in place, so the page (and the other lanes) never read a half-written tile during a rebuild.

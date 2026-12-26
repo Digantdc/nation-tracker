@@ -46,8 +46,8 @@
    stats() reports drawn vs shown under the current filters; planned, never-built items follow the Future toggle.
    Fallback: without structures.json the old files (known.json, road_tunnels.json, pedestrian.json, stations_depth.json +
    ../geo/mrt_stations.geojson) are adapted into the same contract in memory (console.info). CONTRACT §3.4, §4, §5. */
-import cfg, { DEV } from "./config.js?v=5";
-import { esc, fmtNum, title, distM, bearing, clamp, deg, rad, ringCentroid } from "./util.js?v=5";
+import cfg, { DEV } from "./config.js?v=6";
+import { esc, fmtNum, title, distM, bearing, clamp, deg, rad, ringCentroid } from "./util.js?v=6";
 
 const C = window.Cesium;
 const MODULE = "underground";

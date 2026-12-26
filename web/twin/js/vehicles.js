@@ -9,7 +9,7 @@
    "sim:signals:state" {gen, n, t, phase, colourA, colourB, nextA, nextB} (Uint8Arrays per table row; colour 1 green 2 amber 3 red, next = s
    to the group's next colour). mod.signals() returns the table for a listener that loaded late; mod.signalAt(lon, lat, heading?, date?)
    reads the nearest row's colour on the page clock. All SIM: real signal timings are not published. */
-import { esc, deg, clamp } from "./util.js?v=5";
+import { esc, deg, clamp } from "./util.js?v=6";
 
 const C = window.Cesium;
 const STRIDE = 10;
@@ -65,7 +65,7 @@ const tintOf = (v, kind) => {
 
 /* ---------- worker ---------- */
 function startWorker() {
-  worker = new Worker(new URL("./sim_worker.js?v=5", import.meta.url));
+  worker = new Worker(new URL("./sim_worker.js?v=6", import.meta.url));
   worker.onmessage = ev => {
     const m = ev.data;
     if (m.type === "ready") { ready = true; info = m; graphBytes = m.bytes; N = m.n; buildPrimitives(); if (m.reloaded) T.ui.toast("Traffic sim: road graph reloaded"); console.info("[twin] vehicles worker ready", m.n, "vehicles ·", m.component, "nodes in the largest component"); }

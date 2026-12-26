@@ -44,13 +44,44 @@ ground lies within 100 m (tight HDB precincts); a wide masked region on a slope 
 
 Usage: python3 pipeline/twin/build_terrain.py [--bbox 103.55,1.10,104.12,1.50] [--zoom 13] [--out data/twin/terrain] [--force]
                                               [--from-existing] [--no-bare] [--probe] [--bld data/twin/bld] [--nature data/twin/nature]
+                                              [--surface-npy P --source-meta M] [--canopy-m X | --no-forest] [--footprint-dilate N] [--pit-fill]
+                                              [--platform-floor TRUTH_JSON --source-years A-B] [--water-flatten [WATER_JSON]] [--variant-name NAME]
   (default)        download / mosaic the tiles (cached; skipped when heights.bin exists unless --force), then the bare pass
   --from-existing  skip the download: read heights_surface.bin (or heights.bin when no surface file exists) and run the bare pass
   --no-bare        old behaviour: heights.bin = the raw surface, terrain.json "model": "surface"
   --probe          print mask / distance / fill diagnostics at the six sample points
+
+Other surfaces and a configurable clean-up (2026-12-26; without these flags nothing changes). Any of them makes terrain.json "model":
+"bare-earth estimate v2" ("surface" with --no-bare) with a "variant" block {name, base, steps, flags, …}:
+  --surface-npy P --source-meta M   use a float32 (2560, 3584) grid as the surface instead of the tiles (NaN → 0, counted; sea clamp as
+                   usual); source, licence, attribution, datum, years and file hashes come from the meta file. Copernicus data must carry
+                   the licence's own notice for modified data (COP_NOTICE) and, in a legal notice, its liability sentence (COP_LIABILITY)
+  --canopy-m X     forest canopy offset (default 15) · --no-forest  skip the forest step (forest cells count as open ground)
+  --footprint-dilate N   the plain 'footprints + N cells' clean-up: mask = every footprint dilated by N cells, filled by the inward
+                   interpolation + relaxation, never above the surface. The parts of today's pass that exist for smeared towers (height-based
+                   dilation, dense clusters, 400 m low-ground blend, drop limit, open-cell guard, smoothing of building cells) are off
+  LAND mask (used by the next three; no flag): the UNION of (a) the Singapore coastline / island polygons of
+                   data/twin/utilities/water_official.json (SLA National Map; the Johor outlines are left out) and (b) the land inside the
+                   OpenStreetMap coastline (data/twin/nature/coastline.json, ODbL), which has newer reclamation such as the Tekong polder:
+                   ways chained into closed rings (land on the left), Singapore's only (see osm_land), minus OSM water polygons
+                   (data/twin/utilities/water.json: lagoons, ponds, reservoirs behind barrages). Official water that is not flattened (sea
+                   basins, docks, rivers, canals, drains, marsh) is taken out of both. terrain.json "land_mask" records sources and counts.
+                   Coastline file missing: (a) alone; water_official.json missing: the URA subzones, which include planned outlines - both logged
+  --pit-fill       two kinds of unknown cells, which anchor nothing in the pass and are filled afterwards from the known land around them
+                   (never from the sea; ≥ 0.5 m): (a) pits = land cells below 0 m in the source (land mask, or not connected to the sea);
+                   (b) sea-on-land = land-mask cells ≤ 0.2 m in the source that no applied platform zone covers. Other sea stays 0
+  --platform-floor TRUTH_JSON --source-years A-B   after the fills: in each reclaimed_zones bbox whose last stated reclamation year is later
+                   than A, land-mask cells whose SOURCE value is below 1.0 m (sea or fresh fill when the source was flown) are raised to the
+                   platform level: PLATFORM_OVERRIDE_M, else min_platform_m, else 3 m (finished before 2011) or 4 m. A source value of 1.0 m
+                   or more is a measurement and is never touched. 'onwards' = still open; a bare 'from 1979' counts as 1979
+  --water-flatten [WATER_JSON]   last step: every reservoir, lake, pond ≥ 0.5 ha and named inland waterbody becomes one level = 10th percentile
+                   of the dry cells in the 1-cell ring around it, within [0, median before]. Overlapping or touching polygons are one body.
+                   Rivers, canals, drains, marsh, sea, docks and creeks are never flattened
+  --variant-name NAME    name in the variant block (default: the --out folder name)
+Every such run prints one line 'RESULT {json}' (probes, checks, limit failures), also when validation refuses to write.
 """
 from __future__ import annotations
-import argparse, io, json, math, os, sys, time, urllib.request
+import argparse, io, json, math, os, re, sys, time, urllib.request
 from pathlib import Path
 
 import numpy as np
@@ -65,6 +96,7 @@ ATTRIBUTION = "Terrain: Mapzen / AWS Terrain Tiles — United States 3DEP (forme
 
 # ---- bare-earth estimate (TERRAIN CONTRACT 2026-12-25) ----
 MODEL_BARE, MODEL_SURFACE = "bare-earth estimate", "surface"
+MODEL_BARE_V2 = "bare-earth estimate v2"   # any run with the surface / clean-up flags of 2026-12-26
 SURFACE_BIN = "heights_surface.bin"
 CANOPY_M = 15.0                       # SRTM canopy lift over tall forest: Bukit Timah summit reads 178.9 m, surveyed 163.6 m
 FOREST_KINDS = {"wood", "forest"}     # nature/woods.json kinds with a tall canopy; low vegetation (scrub, grass …) reads near the ground
@@ -92,6 +124,34 @@ BARE_NOTE = ("BARE-EARTH ESTIMATE derived from the SRTM-type surface mosaic (kep
              "height) and forest polygons were masked and filled from the open ground around them; forest keeps its relief minus a 15 m "
              "canopy offset calibrated at the Bukit Timah summit. An estimate, not a surveyed DTM: tight HDB precincts may keep a 5-15 m "
              "lift, wide masked areas on slopes settle to the low ground around them, sea stays 0. Method and checks under 'bare'.")
+
+# ---- other surfaces + clean-up flags (2026-12-26) ----
+# licence of COP-DEM-GLO-30-F, "(b) Where the Copernicus WorldDEM-30 data have been adapted or modified" — wording read in the PDF at meta licence_url
+COP_NOTICE = ("produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS "
+              "by the European Union and ESA; all rights reserved")
+COP_LIABILITY = ("The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the "
+                 "Copernicus WorldDEM-30")                                 # "(c)": must stand in a licence, legal warning or notice
+SOURCE_ATTRIBUTION = {"copdem_glo30": "Terrain: " + COP_NOTICE, "gedtm30_v1_2": "GEDTM30 v1.2 (OpenGeoHub, CC BY 4.0)"}
+SUBZONES = REPO / "data/geo/subzones.geojson"                               # last-resort land mask: URA subzones, planned reclamation included
+WATER_OFFICIAL = REPO / "data/twin/utilities/water_official.json"           # SLA National Map + URA MP2025 polygons: land outlines and water
+TRUTH = REPO / "state/twin/TERRAIN_TRUTH_2026-12-26.json"                    # only to say which filled cells lie in a reclaimed bbox
+COASTLINE_OSM = REPO / "data/twin/nature/coastline.json"                    # OSM natural=coastline ways, clipped to the extract's box
+WATER_OSM = REPO / "data/twin/utilities/water.json"                         # OSM water features: taken out of the land the OSM coastline adds
+OSM_WATER_KINDS = {"water", "pond", "lake", "reservoir", "basin", "lagoon", "river", "stream", "canal", "drain", "dock", "cove", "aquaculture", "reflecting_pool", "wastewater"}
+OSM_SG_REACH_M = 1000.0                                                     # an OSM island off the official outline counts as Singapore's only within this distance
+LAND_KINDS, FOREIGN_LAND = {"coastline", "island"}, re.compile(r"johor|malaysia", re.I)
+FLAT_KINDS, FLAT_MIN_HA = {"reservoir", "lake", "pond"}, 0.5               # still water: one level per body
+WET_KINDS = {"river", "canal", "drain", "marsh", "sea"}                     # never flattened, never filled or raised as land
+TIDAL_NAME = re.compile(r"wharf|dock|creek|basin", re.I)                    # named 'waterbody' features that are open to the sea
+WATER_PCT, SEA_ON_LAND_M = 10.0, 0.2
+PLATFORM_PRE2011_M, PLATFORM_DEFAULT_M, PLATFORM_REACH_M = 3.0, 4.0, 100.0  # truth file platform_level_rules; reach = only for the planned-outline warning
+YOUNG_LAND_M = 1.0                                                          # a source value ≥ 1 m is a real measurement: the platform floor leaves it alone
+PLATFORM_OVERRIDE_M = {"Pulau Tekong north-west polder": 1.0}               # a polder is reclaimed below the conventional level; its dike is not modelled
+PROBES = {"bukit_timah": (103.7765, 1.3545), "raffles_place": (103.8514, 1.2840), "changi_runway": (103.9915, 1.3644),
+          "marina_bay_water": (103.8600, 1.2820), "amk_ave3": (103.8480, 1.3700), "tuas_port": (103.6200, 1.2600),
+          "marina_reservoir_centre": (103.8640, 1.2900), "tuas_phase1": (103.6350, 1.2350), "tekong_polder": (104.0100, 1.4300),
+          "tekong_polder_inside": (104.02362, 1.42386),
+          "macritchie_centre": (103.8240, 1.3450), "jurong_lake": (103.7280, 1.3350), "changi_east_runway": (104.0190, 1.3300)}
 
 
 def lonlat_to_tile(lon, lat, z):
@@ -231,15 +291,15 @@ def box_mean(arr, r):
     return (box_sum(arr, r) / cnt).astype(np.float32)
 
 
-def onion_fill(vals, known, max_iter):
+def onion_fill(vals, known, max_iter, domain=None):
     """Inward interpolation: pass k gives every unfilled cell with a filled 8-neighbour the mean of those neighbours, so the
     boundary values walk inward ring by ring (distance-weighted by construction). Returns (filled grid, pass index per cell:
-    0 = known, k = filled in pass k, -1 = never reached). Each pass works on the bounding box of what is still unfilled."""
+    0 = known, k = filled in pass k, -1 = never reached). domain: cells the walk may enter (default all). Each pass works on the bounding box of what is still unfilled."""
     H, W = vals.shape
     v = np.where(known, vals, 0.0).astype(np.float32); k = known.copy()
     dist = np.where(known, 0, -1).astype(np.int16)
     for it in range(1, max_iter + 1):
-        un = ~k
+        un = ~k if domain is None else domain & ~k
         rows = np.flatnonzero(un.any(1))
         if rows.size == 0:
             break
@@ -254,6 +314,8 @@ def onion_fill(vals, known, max_iter):
                 if dy or dx:
                     s += vp[1 + dy:1 + dy + hs, 1 + dx:1 + dx + ws]; c += kp[1 + dy:1 + dy + hs, 1 + dx:1 + dx + ws]
         new = (~ks) & (c > 0)
+        if domain is not None:
+            new &= domain[r0:r1, c0:c1]
         if not new.any():
             break
         vs[new] = (s / np.maximum(c, 1.0))[new]; ks[new] = True
@@ -411,21 +473,32 @@ def rasterise_forest(grid: Grid, nature_dir: Path, log):
 
 
 # ---------------------------------------------------------------- the bare-earth pass ----------------------------------------------------------------
-def bare_earth(surface: np.ndarray, grid: Grid, bld_dir: Path, nature_dir: Path, log, probe=None):
-    """surface (float32 metres, sea = 0) → (bare float32, info dict). See the module docstring for the method."""
+def bare_earth(surface: np.ndarray, grid: Grid, bld_dir: Path, nature_dir: Path, log, probe=None, *, canopy_m=None, forest=True,
+               footprint_dilate=None, pits=None, keep=None):
+    """surface (float32 metres, sea = 0) → (bare float32, info dict). See the module docstring for the method. canopy_m / forest /
+    footprint_dilate: the clean-up flags; pits: cells that must not anchor the fill; keep: dict that receives the footprint mask."""
     t0 = time.time(); px_m = grid.px_m
+    canopy_m = CANOPY_M if canopy_m is None else float(canopy_m); fixed = footprint_dilate is not None
     land = surface > 0.0                                                     # sea-clamped cells can not be lowered → never masked
     # 1. masks
     hr, n_bld, n_tiles, bad_tiles = rasterise_buildings(grid, bld_dir, log)
     foot = hr > 0
     log(f"  buildings: {n_bld:,} footprints from {n_tiles} tiles → {int(foot.sum()):,} cells ({time.time()-t0:.0f}s)")
-    bmask = hr >= (TALL_MAX_CELLS - 1) * TALL_M_PER_CELL                      # ∪_r dilate({h ≥ (r-1)·20 m}, r) in 12 single-step passes
-    for r in range(TALL_MAX_CELLS - 1, 0, -1):
-        bmask = dilate(bmask, 1) | (hr >= max((r - 1) * TALL_M_PER_CELL, 0.5))
-    bmask = dilate(bmask, 1)
-    dense = box_mean(foot.astype(np.float32), DENSE_RADIUS) >= DENSE_COVER
+    if keep is not None:
+        keep["foot"] = foot
+    if fixed:
+        bmask = dilate(foot, footprint_dilate); dense = np.zeros_like(foot)
+    else:
+        bmask = hr >= (TALL_MAX_CELLS - 1) * TALL_M_PER_CELL                  # ∪_r dilate({h ≥ (r-1)·20 m}, r) in 12 single-step passes
+        for r in range(TALL_MAX_CELLS - 1, 0, -1):
+            bmask = dilate(bmask, 1) | (hr >= max((r - 1) * TALL_M_PER_CELL, 0.5))
+        bmask = dilate(bmask, 1)
+        dense = box_mean(foot.astype(np.float32), DENSE_RADIUS) >= DENSE_COVER
     bmask = (bmask | dense) & land
-    forest_raw, nf = rasterise_forest(grid, nature_dir, log)
+    if forest:
+        forest_raw, nf = rasterise_forest(grid, nature_dir, log)
+    else:
+        forest_raw, nf = np.zeros(land.shape, bool), {"woods": 0, "reserves": 0, "rings": 0, "holes": 0}
     flat = (window_max(surface, FLAT_RADIUS) - window_min(surface, FLAT_RADIUS)) <= FLAT_RANGE_M
     water_kept = int((forest_raw & flat & land).sum())
     fmask = forest_raw & land & ~flat
@@ -433,6 +506,8 @@ def bare_earth(surface: np.ndarray, grid: Grid, bld_dir: Path, nature_dir: Path,
     masked = bmask | fmask
     sea, inland_zero = sea_split(surface, SEA_BLOCK)
     reliable = ~masked & ~inland_zero                                        # open ground + sea anchor the fill; inland zero pits do not
+    if pits is not None:
+        reliable &= ~pits
     log(f"  masks: buildings {int(bmask.sum()):,} cells (dense-cluster {int((dense & land & ~fmask).sum()):,}), forest {int(fmask.sum()):,} cells "
         f"({nf['woods']} woods + {nf['reserves']} reserves, {nf['holes']} holes, {water_kept:,} flat-water cells kept), "
         f"masked {100.0*masked.sum()/masked.size:.1f} % of the grid, {100.0*masked.sum()/max(land.sum(),1):.1f} % of land; "
@@ -449,11 +524,13 @@ def bare_earth(surface: np.ndarray, grid: Grid, bld_dir: Path, nature_dir: Path,
     hmax_local = window_max(hr.astype(np.float32), TALL_MAX_CELLS)          # tallest footprint within 12 cells (230 m)
     w_tall = box_mean(np.clip((hmax_local - TALL_FLOOR_FROM_M) / (TALL_FLOOR_TO_M - TALL_FLOOR_FROM_M), 0.0, 1.0), TALL_MAX_CELLS // 2)   # ramps instead of the max filter's square plateaus
     wgt = np.maximum(np.clip((d_m - BLEND_FROM_M) / (BLEND_TO_M - BLEND_FROM_M), 0.0, 1.0), w_tall)
+    if fixed:                                                                # plain 'footprints + N cells': interpolation only
+        w_tall = np.zeros_like(w_tall); wgt = np.zeros_like(wgt)
     floor = box_mean(np.where(have_p, p_low, interp), 3)                     # the 95 m-block percentile, smoothed over ±3 cells
     fill_b = (1.0 - wgt) * interp + wgt * floor
     fill_b = np.where(unreached, surface, fill_b)
     edge = fmask & ~erode(fmask, 1)
-    f_sub = surface - CANOPY_M * np.where(edge, 0.5, 1.0)
+    f_sub = surface - canopy_m * np.where(edge, 0.5, 1.0)
     near = (~unreached) & (d_m <= FILL_RADIUS_M)
     fill_f = np.where(near, np.maximum(interp, f_sub), f_sub)
     fill = np.where(fmask, fill_f, fill_b).astype(np.float32)
@@ -462,8 +539,13 @@ def bare_earth(surface: np.ndarray, grid: Grid, bld_dir: Path, nature_dir: Path,
         f"{(TALL_FLOOR_FROM_M + TALL_FLOOR_TO_M) / 2:.0f} m towers ({time.time()-t0:.0f}s)")
     # 3. guards + smoothing
     allowed = np.maximum(DROP_FLOOR_M, DROP_TALL_FACTOR * hmax_local).astype(np.float32)   # ≤ MAX_DROP_M wherever the tallest building is < 100 m
+    if fixed:
+        allowed[bmask] = np.inf
     guard = window_min(np.where(reliable, surface, np.inf).astype(np.float32), GUARD_RADIUS)
     gm = bmask & np.isfinite(guard) & (w_tall < 0.5)                         # beside skyscrapers the visible ground is smeared too: no floor from it
+    if fixed:
+        gm = np.zeros_like(gm)
+    smooth = fmask if fixed else masked
 
     def clamp(b):
         return np.maximum(np.maximum(np.minimum(b, surface), surface - allowed), MIN_FILL_M)
@@ -472,7 +554,7 @@ def bare_earth(surface: np.ndarray, grid: Grid, bld_dir: Path, nature_dir: Path,
     bare[masked] = clamp(fill)[masked]
     bare[gm] = np.minimum(surface[gm], np.maximum(bare[gm], guard[gm]))
     sm = box_mean(bare, 1)
-    bare[masked] = clamp(sm)[masked]
+    bare[smooth] = clamp(sm)[smooth]
     bare[gm] = np.minimum(surface[gm], np.maximum(bare[gm], guard[gm]))
     bare = bare.astype(np.float32)
     # 4. diagnostics
@@ -489,7 +571,7 @@ def bare_earth(surface: np.ndarray, grid: Grid, bld_dir: Path, nature_dir: Path,
                   "forest = max(interpolation, surface − 15 m canopy offset, half on the edge cell); guards: ≤ surface, ≥ 0.5 m, "
                   "drop ≤ max(15 m, 0.6 × tallest building within 12 cells), building cells ≥ lowest open cell within 100 m (not beside towers); "
                   "3×3 smoothing on filled cells; unmasked cells untouched",
-        "canopy_offset_m": CANOPY_M,
+        "canopy_offset_m": canopy_m if forest else None,
         "canopy_calibration": "Bukit Timah summit: surface 178.9 m vs surveyed 163.6 m",
         "masks": {"buildings": int(bmask.sum()), "forest": int(fmask.sum()), "dense_cluster": int((dense & land & ~fmask).sum()),
                   "flat_water_kept": water_kept, "footprint_cells": int(foot.sum()), "footprints": n_bld, "bld_tiles": n_tiles,
@@ -512,6 +594,12 @@ def bare_earth(surface: np.ndarray, grid: Grid, bld_dir: Path, nature_dir: Path,
         "seconds": round(time.time() - t0, 1),
         "bad_tiles": bad_tiles,
     }
+    if fixed or not forest or canopy_m != CANOPY_M or pits is not None:      # clean-up flags in use: say what really ran
+        info["method"] = "; ".join(variant_steps(True, canopy_m if forest else None, footprint_dilate, pits is not None))
+        if not forest or canopy_m != CANOPY_M:
+            info["canopy_calibration"] = None
+        if fixed:
+            info["params"] = {"footprint_dilate_cells": footprint_dilate, "min_fill_m": MIN_FILL_M, "sea_block_cells": SEA_BLOCK, "relax_iters": RELAX_ITERS}
     if probe:
         for name, (lon, lat) in SAMPLES.items():
             i, j = grid.cell(lon, lat)
@@ -530,6 +618,421 @@ def bare_earth(surface: np.ndarray, grid: Grid, bld_dir: Path, nature_dir: Path,
                                 f"{surface[ii[p], jj[p]]:.0f}→{bare[ii[p], jj[p]]:.0f}" for p in pick)
                 log(f"  floor-filled, lowered {band}, no tower ≥ 100 m near: {int(sel.sum()):,} cells, e.g. {pts}")
     return bare, info
+
+
+# ---------------------------------------------------------------- clean-up steps outside the pass ----------------------------------------------------------------
+def variant_steps(bare, canopy_m, footprint_dilate, pit_fill, platform=None, water=False):
+    """What a run did, one line per step, in order (canopy_m None = no forest step; platform = (min year, zone count) or None)."""
+    st = [f"surface: values < {SEA_CLAMP} m set to 0"]
+    if bare and footprint_dilate is not None:
+        st.append(f"footprints dilated by {footprint_dilate} cell(s), filled by inward interpolation + {RELAX_ITERS} relaxation sweeps, never above the surface, ≥ {MIN_FILL_M} m")
+    elif bare:
+        st.append("building pass: footprints dilated by ceil(h/20 m) cells 1-12 + dense clusters, interpolation blended into the 400 m low ground, drop limit, open-cell guard, 3×3 smoothing")
+    if bare:
+        st.append("no forest step" if canopy_m is None else f"forest: max(interpolation, surface − {canopy_m:g} m canopy, half on the edge cell), 3×3 smoothing")
+    if pit_fill:
+        st.append(f"pit fill: land cells below 0 m in the source, and land cells ≤ {SEA_ON_LAND_M} m (sea in the source) outside the platform zones, refilled from the known land around them, ≥ {MIN_FILL_M} m")
+    if platform:
+        st.append(f"platform floor: {platform[1]} reclaimed zone(s) finished after {platform[0]}, land cells below {YOUNG_LAND_M:g} m in the source raised to the platform level")
+    if water:
+        st.append(f"water flattening: reservoirs, lakes, ponds and named inland waterbodies set to one level, the {WATER_PCT:.0f}th percentile of the dry ring around them")
+    return st
+
+
+def rasterise_land(grid: Grid, path: Path = SUBZONES):
+    """Last-resort land mask: union of the subzone polygons (holes cut; a subzone lying inside another's hole is land)."""
+    img = Image.new("L", (grid.w, grid.h), 0); draw = ImageDraw.Draw(img); polys = []
+    for f in json.loads(path.read_text())["features"]:
+        g = f.get("geometry") or {}; cs = g.get("coordinates") or []
+        polys += [cs] if g.get("type") == "Polygon" else cs if g.get("type") == "MultiPolygon" else []
+    polys.sort(key=lambda p: -len(p))                                        # polygons with holes first, so their holes never cut another subzone
+    for poly in polys:
+        for k, ring in enumerate(poly):
+            draw.polygon([v for c in ring for v in grid.xy(float(c[0]), float(c[1]))], fill=0 if k else 255)
+    return np.asarray(img) > 0
+
+
+def rasterise_roads(grid: Grid, road_dir: Path, log):
+    """Cells touched by a road centre line: roads/<tx>_<ty>.json rows r[].p = [dx,dy,…] integers, lon = o[0] + dx·1e-6 (as buildings)."""
+    img = Image.new("L", (grid.w, grid.h), 0); draw = ImageDraw.Draw(img); n = 0
+    for p in sorted(road_dir.glob("[0-9]*_[0-9]*.json")):                    # tiles only, not the whole-island extracts beside them
+        try:
+            doc = json.loads(p.read_text())
+        except Exception as e:
+            log(f"  ! roads {p.name}: {e}"); continue
+        o = doc.get("o")
+        if not o:
+            continue
+        for r in doc.get("r") or []:
+            q = r.get("p") or []
+            if len(q) >= 4:
+                draw.line([v for i in range(0, len(q) - 1, 2) for v in grid.xy(o[0] + q[i] * 1e-6, o[1] + q[i + 1] * 1e-6)], fill=255); n += 1
+    log(f"  roads: {n:,} lines")
+    return np.asarray(img) > 0
+
+
+def polygon_parts(geom):
+    """GeoJSON geometry → list of polygons (each a list of rings)."""
+    g = geom or {}; cs = g.get("coordinates") or []
+    return [cs] if g.get("type") == "Polygon" else cs if g.get("type") == "MultiPolygon" else []
+
+
+def cells_inside(grid: Grid, geom):
+    """(row slice, column slice, bool block) of the cells whose CENTRE lies in the geometry (even-odd scan lines per polygon, holes cut), or
+    None. PIL also paints every cell its outline touches, which would make neighbouring water bodies overlap."""
+    parts = []
+    for poly in polygon_parts(geom):
+        A, B = [], []
+        for ring in poly:
+            q = np.array([grid.xy(float(c[0]), float(c[1])) for c in ring]) - 0.5         # cell (i, j) has its centre at (j, i)
+            if len(q) >= 3:
+                A.append(q); B.append(np.roll(q, -1, axis=0))
+        if A:
+            parts.append((np.concatenate(A), np.concatenate(B)))
+    if not parts:
+        return None
+    lo = np.min([p[0].min(0) for p in parts], axis=0); hi = np.max([p[0].max(0) for p in parts], axis=0)
+    j0, i0 = max(int(math.ceil(lo[0])), 0), max(int(math.ceil(lo[1])), 0); j1, i1 = min(int(math.floor(hi[0])), grid.w - 1), min(int(math.floor(hi[1])), grid.h - 1)
+    if j1 < j0 or i1 < i0:
+        return None
+    m = np.zeros((i1 - i0 + 1, j1 - j0 + 1), bool)
+    for a, b in parts:
+        for i in range(i0, i1 + 1):
+            c = (a[:, 1] <= i) != (b[:, 1] <= i)
+            if c.any():
+                x = np.sort(a[c, 0] + (i - a[c, 1]) * (b[c, 0] - a[c, 0]) / (b[c, 1] - a[c, 1]))
+                for x0, x1 in zip(x[0::2], x[1::2]):
+                    f, l = max(int(math.ceil(x0)), j0), min(int(math.ceil(x1)), j1 + 1)
+                    if l > f:
+                        m[i - i0, f - j0:l - j0] = True
+    return slice(i0, i1 + 1), slice(j0, j1 + 1), m
+
+
+def flattened(p):
+    """Is this official water feature a still-water body that gets one level?"""
+    k, name = p.get("kind"), p.get("name") or ""
+    return float(p.get("area_ha") or 0) >= FLAT_MIN_HA and (k in FLAT_KINDS or (k == "waterbody" and bool(name) and not TIDAL_NAME.search(name)))
+
+
+def coast_rings(path: Path):
+    """OSM coastline ways chained end to start → (closed rings, open chains). Open chains are coasts cut by the edge of the extract."""
+    st, rings, chains = {}, [], []
+    for f in json.loads(path.read_text())["features"]:
+        g = f.get("geometry") or {}; cs = g.get("coordinates") or []
+        for c in [cs] if g.get("type") == "LineString" else cs if g.get("type") == "MultiLineString" else []:
+            c = [(float(p[0]), float(p[1])) for p in c]
+            if len(c) >= 2:
+                rings.append(c) if c[0] == c[-1] else st.setdefault(c[0], []).append(c)
+    ends = {c[-1] for v in st.values() for c in v}
+    for first in [k for k in st if k not in ends] + list(st):                # chains with a loose start first, then the loops
+        while st.get(first):
+            c = list(st[first].pop())
+            while c[-1] != c[0] and st.get(c[-1]):
+                c += st[c[-1]].pop()[1:]
+            (rings if c[0] == c[-1] else chains).append(c)
+    return rings, chains
+
+
+def osm_land(grid: Grid, official, foreign, log, path: Path = COASTLINE_OSM):
+    """Singapore land inside the OSM coastline (land lies left of a way: anticlockwise ring = island, clockwise = sea enclosed by land) → (mask, report)
+    or (None, report). Whole grid. A ring is Singapore's when it overlaps the official outline, or lies within OSM_SG_REACH_M of it and nearer to it
+    than to the official Johor outlines; the rest, and the open chains (the Johor mainland, cut by the extract's edge), are left out."""
+    if not path.exists():
+        log(f"  ! {path.name} missing: land mask = official outline only (no OpenStreetMap coastline)")
+        return None, {"used": False}
+    rings, chains = coast_rings(path); out = np.zeros(official.shape, bool); cut = out.copy(); kept = left = left_cells = 0; offshore = []
+
+    def edge_points(m):
+        return np.argwhere(m & ~erode(m, 1)).astype(np.float32)
+    eo, ef = edge_points(official), edge_points(foreign)
+
+    def reach_m(ring, pts):                                                  # nearest distance from the ring's vertices to an outline
+        if not len(pts):
+            return math.inf
+        q = np.array([grid.xy(*c)[::-1] for c in ring], np.float32) - 0.5
+        return math.sqrt(min(float(((pts - v) ** 2).sum(1).min()) for v in q)) * grid.px_m
+    for ring in rings:
+        c = cells_inside(grid, {"type": "Polygon", "coordinates": [ring]})
+        if c is None or not c[2].any():
+            continue
+        i, j, m = c; a = np.array(ring)
+        if float((a[:-1, 0] * a[1:, 1] - a[1:, 0] * a[:-1, 1]).sum()) < 0:
+            cut[i, j] |= m; continue
+        n, mine, theirs = int(m.sum()), int((m & official[i, j]).sum()), int((m & foreign[i, j]).sum()); d = None
+        if not mine and not theirs:
+            d = reach_m(ring, eo)
+        if mine > theirs or (d is not None and d <= OSM_SG_REACH_M and d < reach_m(ring, ef)):
+            out[i, j] |= m; kept += 1
+            if d is not None and n >= 100:
+                offshore.append({"cells": n, "lon": round(float(a[:-1, 0].mean()), 4), "lat": round(float(a[:-1, 1].mean()), 4)})
+        else:
+            left += 1; left_cells += n
+    out &= ~cut & ~foreign
+    if chains:
+        log(f"  osm coastline: {len(chains)} open chain(s) cut by the extract's edge left out: " + ", ".join(f"({c[0][0]:.3f},{c[0][1]:.3f})→({c[-1][0]:.3f},{c[-1][1]:.3f})" for c in chains))
+    if (official & out).sum() < 0.9 * official.sum():
+        log("  ! WARNING the OSM coastline covers less than 90 % of the official outline: is a ring broken?")
+    return out, {"used": True, "file": path.relative_to(REPO).as_posix() if path.is_relative_to(REPO) else path.name, "rings_kept": kept, "rings_left_out_foreign": left, "ring_cells_left_out_foreign": left_cells,
+                 "open_chains_left_out": len(chains), "outline_cells": int(out.sum()), "new_islands_over_100_cells": offshore}
+
+
+def osm_water(grid: Grid, log, path: Path = WATER_OSM):
+    """Cells inside OSM water polygons, or None when the file is missing."""
+    if not path.exists():
+        log(f"  ! {path.name} missing: water inside the OSM coastline can not be told from land"); return None
+    m = np.zeros((grid.h, grid.w), bool)
+    for f in json.loads(path.read_text())["features"]:
+        p = f.get("properties") or {}
+        if p.get("natural") == "water" or p.get("kind") in OSM_WATER_KINDS:
+            c = cells_inside(grid, f.get("geometry"))
+            if c:
+                m[c[0], c[1]] |= c[2]
+    return m
+
+
+def land_mask_record(lw, raw, zones, grid: Grid):
+    """terrain.json "land_mask": where the land outline comes from and how many cells each source gave, in all and per reclaimed zone."""
+    rep, add, land = lw["report"], lw.get("osm_added"), lw["land"]
+    if add is None:
+        return {"sources": [rep["land_mask"]], "land_cells": rep["land_cells"]}
+
+    def cnt(s):
+        a, y = add[s], add[s] & (raw[s] < YOUNG_LAND_M)
+        return {"official_cells": int((land[s] & ~a).sum()), "osm_added_cells": int(a.sum()), "osm_added_source_below_1m": int(y.sum())}
+    every = (slice(None), slice(None))
+    return {"sources": ["SLA National Map coastline + island polygons (data/twin/utilities/water_official.json)",
+                        "OpenStreetMap natural=coastline (data/twin/nature/coastline.json), © OpenStreetMap contributors, ODbL 1.0"],
+            "note": "The land outline mixes SLA National Map polygons and the OpenStreetMap coastline (union); OpenStreetMap water is taken out of the land OpenStreetMap adds, official rivers, canals, docks, marsh and sea basins out of all of it.",
+            "land_cells": int(land.sum()), **cnt(every), "osm_water_cells_not_added": rep["osm"]["water_cells_not_added"], "osm": rep["osm"],
+            "per_reclaimed_zone": {z["name"]: cnt(z["at"]) for z in zones}, "osm_added_largest_patches": top_patches(add, grid)}
+
+
+def land_and_water(grid: Grid, water_json: Path, log):
+    """Official polygons + OSM coastline → dict: land (Singapore outlines, official ∪ OSM, minus wet), wet (water that is never flattened), water (any
+    official water), flat [(properties, cells)] for the still bodies, osm_added (land only OSM has), and a report. Falls back to the subzones when the
+    official file is missing."""
+    sub = rasterise_land(grid); wj = Path(water_json)
+    if not wj.exists():
+        log(f"  ! {wj} missing: land mask = URA subzones (planned reclamation included), no official water")
+        no = np.zeros_like(sub)
+        return {"land": sub, "wet": no, "water": no.copy(), "flat": [], "report": {"land_mask": "URA subzones (last resort)", "land_cells": int(sub.sum())}}
+    land = np.zeros((grid.h, grid.w), bool); wet = land.copy(); water = land.copy(); flat = []; foreign = n_land = 0; johor = land.copy()
+    doc = json.loads(wj.read_text())
+    for f in doc["features"]:
+        p = f.get("properties") or {}; k = p.get("kind")
+        if k in LAND_KINDS and FOREIGN_LAND.search(p.get("name") or ""):
+            foreign += 1; c = cells_inside(grid, f.get("geometry"))
+            if c:
+                johor[c[0], c[1]] |= c[2]
+            continue
+        if k not in LAND_KINDS | FLAT_KINDS | WET_KINDS | {"waterbody"}:
+            continue
+        c = cells_inside(grid, f.get("geometry"))
+        if c is None:
+            continue
+        i, j, m = c
+        if k in LAND_KINDS:
+            land[i, j] |= m; n_land += 1; continue
+        water[i, j] |= m
+        if flattened(p):
+            flat.append((p, c))
+        elif k in WET_KINDS or TIDAL_NAME.search(p.get("name") or ""):
+            wet[i, j] |= m
+    for _, (i, j, m) in flat:
+        wet[i, j] &= ~m
+    rep = {"land_mask": "official coastline + island polygons", "source": doc.get("src"), "polygons": n_land, "foreign_outlines_left_out": foreign,
+           "outline_cells": int(land.sum()), "subzones_cells": int(sub.sum()), "in_both": int((land & sub).sum()), "official_only": int((land & ~sub).sum()),
+           "subzones_only": int((sub & ~land).sum()), "wet_cells_taken_out": int((land & wet).sum())}
+    land &= ~wet; rep["official_land_cells"] = int(land.sum()); extra, rep["osm"] = osm_land(grid, land, johor, log); added = None
+    if extra is not None:
+        ow = osm_water(grid, log); added = extra & ~land & ~wet; n = int(added.sum())
+        if ow is not None:
+            added &= ~ow
+        rep["land_mask"] = "official coastline + island polygons, union OpenStreetMap coastline"; rep["osm"]["water_cells_not_added"] = n - int(added.sum()); rep["osm"]["added_cells"] = int(added.sum())
+        land |= added
+    rep["land_cells"] = int(land.sum())
+    log(f"  land mask: {rep}")
+    return {"land": land, "wet": wet, "water": water, "flat": flat, "osm_added": added, "report": rep}
+
+
+def find_unknown(raw, surface, land, covered):
+    """→ (pits, sea_on_land, negative cells left as sea). Pits: source < 0 m on land, or (Johor, Batam, river beds: no land mask)
+    not connected to the sea. Sea-on-land: land-mask cells ≤ 0.2 m in the source that no applied platform zone covers."""
+    neg = raw < 0.0; _, inland = sea_split(surface, SEA_BLOCK)
+    pits = neg & (land | inland)
+    return pits, land & (raw <= SEA_ON_LAND_M) & ~pits & ~covered, int((neg & ~pits).sum())
+
+
+def top_patches(mask, grid: Grid, n=5):
+    """The n largest 8-connected patches of a mask: cells and mean position."""
+    lab, sizes = label8(mask); out = []
+    for k in np.argsort(-sizes)[:n]:
+        ii, jj = np.nonzero(lab == k + 1)
+        out.append({"cells": int(sizes[k]), "lon": round(float(grid.W + (jj.mean() + 0.5) / grid.w * (grid.E - grid.W)), 5), "lat": round(float(grid.N - (ii.mean() + 0.5) / grid.h * (grid.N - grid.S)), 5)})
+    return out
+
+
+def label8(mask):
+    """8-connected labels (1 … n, 0 = outside) and the size per label, numpy only: union-find over the horizontal runs."""
+    lab = np.zeros(mask.shape, np.int32); parent = []; runs = []; prev = []
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]; x = parent[x]
+        return x
+    last = -2
+    for i in np.flatnonzero(mask.any(1)):
+        d = np.diff(np.concatenate(([0], mask[i].view(np.int8), [0]))); cur = []; p = 0
+        if i != last + 1:
+            prev = []
+        for a, b in zip(np.flatnonzero(d == 1).tolist(), np.flatnonzero(d == -1).tolist()):       # run = [a, b)
+            r = len(parent); parent.append(r); runs.append((i, a, b)); cur.append((a, b, r))
+            while p < len(prev) and prev[p][1] < a:
+                p += 1
+            q = p
+            while q < len(prev) and prev[q][0] <= b:
+                parent[find(prev[q][2])] = find(r); q += 1
+        prev = cur; last = i
+    root = {}; sizes = []
+    for r, (i, a, b) in enumerate(runs):
+        k = root.setdefault(find(r), len(root))
+        if k == len(sizes):
+            sizes.append(0)
+        lab[i, a:b] = k + 1; sizes[k] += b - a
+    return lab, np.array(sizes, int)
+
+
+def fill_unknown(h, raw, pits, sea_land, young, level, zone_boxes, land, neg_sea, grid, log):
+    """Fill pits and sea-on-land cells from the known land around them: the sea and inland zero cells anchor nothing, and the walk does not cross
+    them. Young cells inside a platform zone (still 0 here, the platform floor sets them next) anchor with that platform level, so new land that
+    runs on past a zone's bbox does not drop to the floor at its edge. Patches without any land neighbour get the 0.5 m floor."""
+    todo = pits | sea_land; known = ((h > 0.0) | young) & ~todo
+    v, dist = onion_fill(np.where(young, level, h), known, ONION_MAX_ITER, domain=todo)
+    got = todo & (dist > 0); valid = known | got; ii, jj = np.nonzero(got)
+    if ii.size:                                                              # relaxation as in the pass, but the mean only counts valid cells
+        r0, r1, c0, c1 = max(ii.min() - 1, 0), ii.max() + 2, max(jj.min() - 1, 0), jj.max() + 2
+        sub, ok, g = v[r0:r1, c0:c1], valid[r0:r1, c0:c1].astype(np.float32), got[r0:r1, c0:c1]
+        gi, gj = np.nonzero(g); vp = np.pad(np.where(ok > 0, sub, 0), 1).astype(np.float32); op = np.pad(ok, 1); offs = [(a, b) for a in (0, 1, 2) for b in (0, 1, 2)]
+        cnt = sum(op[gi + a, gj + b] for a, b in offs)
+        for _ in range(RELAX_ITERS):
+            vp[gi + 1, gj + 1] = sum(vp[gi + a, gj + b] for a, b in offs) / cnt
+        sub[gi, gj] = vp[gi + 1, gj + 1]
+    out = h.copy(); out[got] = np.maximum(v[got], MIN_FILL_M); out[todo & ~got] = MIN_FILL_M
+
+    def rng(m, a):
+        return [round(float(a[m].min()), 2), round(float(np.median(a[m])), 2), round(float(a[m].max()), 2)] if m.any() else None
+    rep = {"pit_cells": int(pits.sum()), "pits_in_land_mask": int((pits & land).sum()), "pit_deepest_before_m": round(float(raw[pits].min()), 2) if pits.any() else None,
+           "pit_after_min_median_max_m": rng(pits, out), "negative_cells_left_as_sea": neg_sea,
+           "sea_on_land_cells": int(sea_land.sum()), "sea_on_land_in_reclaimed_bbox": int((sea_land & zone_boxes).sum()), "sea_on_land_elsewhere": int((sea_land & ~zone_boxes).sum()),
+           "sea_on_land_after_min_median_max_m": rng(sea_land, out), "without_land_neighbour_set_to_floor": int((todo & ~got).sum()), "left_to_platform_floor": int(young.sum()),
+           "land_cells_0p2_to_0p5_m_still_0": int((land & (raw > SEA_ON_LAND_M) & (out <= 0) & ~young).sum()), "sea_on_land_largest_patches": top_patches(sea_land, grid)}
+    log(f"  pit + sea-on-land fill: {rep}")
+    return out.astype(np.float32), rep
+
+
+def reclaim_end(text):
+    """Last year a reclaimed_years text states: 9999 for 'onwards'; '1980s' = 1989; None without a year."""
+    if re.search(r"onwards|ongoing|present", text or "", re.I):
+        return 9999
+    ys = [int(y) + (9 if s else 0) for y, s in re.findall(r"\b((?:19|20)\d\d)(s?)\b", text or "")]
+    return max(ys) if ys else None
+
+
+def bbox_slices(grid: Grid, bbox):
+    """Row and column slices of the cells whose centre lies inside a lon/lat bbox."""
+    w, s, e, n = bbox
+    lon = grid.W + (np.arange(grid.w) + 0.5) / grid.w * (grid.E - grid.W); lat = grid.N - (np.arange(grid.h) + 0.5) / grid.h * (grid.N - grid.S)
+    jj = np.flatnonzero((lon >= w) & (lon <= e)); ii = np.flatnonzero((lat >= s) & (lat <= n))
+    return slice(int(ii[0]), int(ii[-1]) + 1), slice(int(jj[0]), int(jj[-1]) + 1)
+
+
+def platform_zones(truth: Path, years, grid: Grid):
+    """The truth file's reclaimed zones with slices, last year, applicability (finished after the source's first year) and platform level."""
+    out = []
+    for z in json.loads(truth.read_text())["reclaimed_zones"]:
+        end = reclaim_end(z.get("reclaimed_years")); name = z["name"]
+        if name in PLATFORM_OVERRIDE_M:
+            lvl, why = PLATFORM_OVERRIDE_M[name], "override (polder)"
+        elif z.get("min_platform_m") is not None:
+            lvl, why = float(z["min_platform_m"]), "stated for the zone"
+        else:
+            lvl, why = (PLATFORM_PRE2011_M, "rule: before 2011") if end and end < 2011 else (PLATFORM_DEFAULT_M, "rule: from 2011")
+        out.append({"name": name, "years": z.get("reclaimed_years"), "end": end, "applied": bool(years and end and end > years[0]), "level": lvl, "why": why, "at": bbox_slices(grid, z["bbox"])})
+    return out
+
+
+def platform_floor(h, raw, grid: Grid, land, infra, zones, log):
+    """Raise land that is younger than the source (source value < 1 m) to the platform level of its zone; measured land is never touched."""
+    out = h.copy(); rows = []; dy = 40075016.686 / 360.0 * (grid.N - grid.S) / grid.h; k = int(math.ceil(PLATFORM_REACH_M / min(dy, grid.px_m)))
+    offs = [(a, b) for a in range(-k, k + 1) for b in range(-k, k + 1) if math.hypot(a * dy, b * grid.px_m) <= PLATFORM_REACH_M]
+    for z in zones:
+        row = {"zone": z["name"], "reclaimed_years": z["years"], "end_year": z["end"], "applied": z["applied"], "cells_raised": 0}; rows.append(row)
+        if not z["applied"]:
+            continue
+        (si, sj), lvl = z["at"], z["level"]; i0, i1, j0, j1 = si.start, si.stop, sj.start, sj.stop
+        pad = np.pad(infra, k)[i0:i1 + 2 * k, j0:j1 + 2 * k]; near = np.zeros((i1 - i0, j1 - j0), bool)
+        for a, b in offs:
+            near |= pad[k + a:k + a + i1 - i0, k + b:k + b + j1 - j0]
+        sub, ld, src = out[si, sj], land[si, sj], raw[si, sj]
+        up = ld & (src < YOUNG_LAND_M) & (sub < lvl); real = ld & (src >= YOUNG_LAND_M); lift = lvl - sub[up]; n_ld, n_near = int(ld.sum()), int((ld & near).sum())
+        warn = n_ld > 3 * n_near
+        row.update({"platform_m": lvl, "platform_from": z["why"], "land_cells": n_ld, "land_cells_within_100m_of_osm": n_near, "planned_outline_suspected": warn,
+                    "cells_raised": int(up.sum()), "cells_skipped_source_ge_1m": int(real.sum()), "of_which_below_platform": int((real & (sub < lvl)).sum()),
+                    "mean_lift_m": round(float(lift.mean()), 2) if lift.size else 0.0, "max_lift_m": round(float(lift.max()), 2) if lift.size else 0.0})
+        sub[up] = lvl
+        log(f"  platform floor: {z['name']} (to {z['end'] if z['end'] < 9999 else 'open'}) → {lvl:g} m ({z['why']}): raised {row['cells_raised']:,} of {n_ld:,} land cells; "
+            f"{row['cells_skipped_source_ge_1m']:,} skipped (source ≥ {YOUNG_LAND_M:g} m, {row['of_which_below_platform']:,} of them below the platform)")
+        if warn:
+            log(f"  ! WARNING {z['name']}: {n_ld:,} land cells but only {n_near:,} within {PLATFORM_REACH_M:.0f} m of OSM roads / buildings: planned outline suspected (rule applied anyway)")
+    log("  platform floor skipped (finished before the source years): " + ", ".join(f"{r['zone']} ({r['end_year']})" for r in rows if not r["applied"]))
+    return out, rows
+
+
+def flatten_water(h, grid: Grid, lw, log):
+    """One level per still-water body = 10th percentile of the dry 1-cell ring, within [0, median before]. Polygons that overlap or touch
+    (the SLA and URA versions of one reservoir, or its parts) are one body."""
+    union = np.zeros(h.shape, bool)
+    for _, (i, j, m) in lw["flat"]:
+        union[i, j] |= m
+    lab, sizes = label8(union); parent = list(range(sizes.size + 1)); feats = []
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]; x = parent[x]
+        return x
+    for p, (i, j, m) in lw["flat"]:
+        ls = np.unique(lab[i, j][m])
+        if ls.size == 0:
+            continue
+        for l in ls[1:]:
+            parent[find(int(l))] = find(int(ls[0]))
+        feats.append((p, int(ls[0])))
+    comp = np.array([find(x) for x in range(len(parent))], np.int32); lab = comp[lab]; groups = {}
+    for p, l in feats:
+        groups.setdefault(find(l), []).append(p)
+    out = h.copy(); rows = []
+    order = np.argsort(lab.ravel(), kind="stable"); srt = lab.ravel()[order]
+    for l, ps in groups.items():
+        idx = order[np.searchsorted(srt, l):np.searchsorted(srt, l, side="right")]; ii, jj = np.unravel_index(idx, h.shape)
+        i0, i1, j0, j1 = max(ii.min() - 1, 0), min(ii.max() + 2, grid.h), max(jj.min() - 1, 0), min(jj.max() + 2, grid.w)
+        me = lab[i0:i1, j0:j1] == l; ring = dilate(me, 1) & ~me & ~lw["water"][i0:i1, j0:j1]; rv = h[i0:i1, j0:j1][ring]; rv = rv[rv > 0]        # 0 = sea
+        v = h[ii, jj]; med = float(np.median(v)); p10 = float(np.percentile(rv, WATER_PCT)) if rv.size else med
+        lvl = float(min(max(p10, 0.0), med)); lvl = 0.0 if lvl < SEA_CLAMP else round(math.floor((lvl - OFFSET) / SCALE + 1e-4) * SCALE + OFFSET, 2)      # rounded down: never above the median
+        out[ii, jj] = lvl
+        by = sorted(ps, key=lambda p: -float(p["area_ha"])); names = list(dict.fromkeys(p["name"] for p in by if p.get("name")))
+        good = [n for n in names if n.lower() not in ("pond", "lake", "reservoir")]
+        rows.append({"name": (good or names or ["unnamed"])[0], "also": [n for n in names if n != (good or names)[0]], "kind": by[0]["kind"], "ids": [p["id"] for p in by], "cells": int(idx.size),
+                     "median_before_m": round(med, 2), "stdev_before_m": round(float(v.std()), 2), "min_before_m": round(float(v.min()), 2), "max_before_m": round(float(v.max()), 2),
+                     "ring_cells": int(rv.size), "ring_p10_m": round(p10, 2), "level_m": lvl, "held_at_median": bool(rv.size and p10 > med),
+                     "lon": round(grid.W + (jj.mean() + 0.5) / grid.w * (grid.E - grid.W), 5), "lat": round(grid.N - (ii.mean() + 0.5) / grid.h * (grid.N - grid.S), 5)})
+    rows.sort(key=lambda r: -r["cells"])
+    must = re.compile(r"marina res|marina bay|jurong lake|pandan|bedok|macritchie|kranji", re.I)
+    log(f"  water flattening: {len(rows)} bodies from {len(lw['flat'])} polygons, {int(union.sum()):,} cells")
+    log("    name | kind | cells | median before | ring p10 | level after")
+    for n, r in enumerate(rows):
+        if n < 20 or any(must.search(x) for x in [r["name"], *r["also"]]):
+            log(f"    {r['name']}{' + ' + ', '.join(r['also']) if r['also'] else ''} | {r['kind']} | {r['cells']:,} | {r['median_before_m']} | {r['ring_p10_m']} | {r['level_m']}")
+    return out, {"bodies": len(rows), "polygons": len(lw["flat"]), "cells": int(union.sum()), "cells_raised": int((out > h + 1e-3).sum()), "cells_lowered": int((out < h - 1e-3).sum()), "per_body": rows}
 
 
 def validate(samples, bare):
@@ -614,7 +1117,7 @@ def load_existing(out: Path, log):
         log("[build_terrain] terrain.json has no 'bin' (PNG-only grid): rebuild with --force"); sys.exit(2)
     if meta.get("surface_bin") and (out / meta["surface_bin"]).exists():
         src = out / meta["surface_bin"]
-    elif meta.get("model", MODEL_SURFACE) == MODEL_BARE:
+    elif meta.get("model", MODEL_SURFACE) in (MODEL_BARE, MODEL_BARE_V2):
         log(f"[build_terrain] heights.bin is already a {MODEL_BARE} and {meta.get('surface_bin') or SURFACE_BIN} is missing: refusing to derive bare from bare — rebuild with --force")
         sys.exit(2)
     else:
@@ -630,6 +1133,31 @@ def load_existing(out: Path, log):
     return surface, meta
 
 
+def load_npy(npy: Path, meta_path: Path, years, log):
+    """A float32 (2560, 3584) surface on the twin grid + its meta.json → (surface, raw with NaN = 0, terrain.json fields)."""
+    m = json.loads(meta_path.read_text()); a = np.load(npy, allow_pickle=False)
+    g = m.get("grid") or {}
+    if a.shape != (2560, 3584) or a.dtype != np.float32:
+        log(f"[build_terrain] {npy}: {a.dtype} {a.shape}, need float32 (2560, 3584)"); sys.exit(2)
+    if g.get("row0", "north") != "north":
+        log(f"[build_terrain] {meta_path}: row0 must be north"); sys.exit(2)
+    nan = np.isnan(a); n_nan = int(nan.sum()); raw = np.where(nan, 0.0, a).astype(np.float32)
+    surface = raw.copy(); surface[surface < SEA_CLAMP] = 0.0
+    cop = str(m.get("id", "")).startswith("copdem"); files = m.get("files") or []
+    if years is None:                                                        # the meta files state the years only in their coverage note
+        y = re.search(r"\b((?:19|20)\d\d)-((?:19|20)\d\d)\b", m.get("coverage_note") or ""); years = (int(y[1]), int(y[2])) if y else None
+    meta = {"bbox": g.get("bbox") or [103.535156, 1.098565, 104.150391, 1.537901], "w": 3584, "h": 2560, "scale": SCALE, "offset": OFFSET, "bin": "heights.bin", "dtype": "uint16-le",
+            "nodata": None, "projection": "equirectangular (rows linear in latitude)", "sea_clamp_m": SEA_CLAMP, "px_m": 19.1,
+            "source": f"{m.get('name')} ({m.get('type')}, {m.get('producer')})", "source_id": m.get("id"), "source_version": m.get("version"),
+            "source_url": files[0]["url"] if files else None, "attribution": SOURCE_ATTRIBUTION.get(m.get("id")) or "Terrain: " + str(m.get("attribution_text")),
+            "licence": m.get("licence"), "licence_url": m.get("licence_url"), "licence_notice": COP_LIABILITY + "." if cop else m.get("attribution_text"),
+            "vertical_datum": m.get("vertical_datum"), "source_years": f"{years[0]}-{years[1]}" if years else None,
+            "source_files": [{k: f[k] for k in ("url", "bytes", "sha256", "note") if k in f} for f in files],
+            "resampling": m.get("resampling"), "nan_cells_set_to_0": n_nan}
+    log(f"[build_terrain] surface from {npy}: {meta['source']}; NaN → 0: {n_nan:,} cells; < 0 m: {int((raw < 0).sum()):,}; clamped to 0: {int(((raw < SEA_CLAMP) & (raw != 0)).sum()):,}")
+    return surface, raw, meta, years
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--bbox", default="103.55,1.10,104.12,1.50")
@@ -642,12 +1170,41 @@ def main():
     ap.add_argument("--bld", default=str(REPO / "data/twin/bld"), help="building tiles folder (CONTRACT §3.1)")
     ap.add_argument("--nature", default=str(REPO / "data/twin/nature"), help="folder with woods.json + parks.json")
     ap.add_argument("--probe", action="store_true", help="print mask / fill diagnostics at the six sample points")
+    ap.add_argument("--surface-npy", help="float32 (2560, 3584) surface on the twin grid, instead of the tiles")
+    ap.add_argument("--source-meta", help="meta.json of --surface-npy (source, licence, datum, files)")
+    ap.add_argument("--canopy-m", type=float, default=CANOPY_M, help="forest canopy offset in metres (default %(default)s)")
+    ap.add_argument("--no-forest", action="store_true", help="skip the forest step")
+    ap.add_argument("--footprint-dilate", type=int, metavar="N", help="plain 'footprints + N cells' clean-up instead of today's height-based building pass")
+    ap.add_argument("--pit-fill", action="store_true", help="refill land cells that are below 0 m, or sea, in the source from the land around them")
+    ap.add_argument("--platform-floor", metavar="TRUTH_JSON", help="raise land younger than the source (source value < 1 m) in the reclaimed zones to the platform level")
+    ap.add_argument("--water-flatten", metavar="WATER_JSON", nargs="?", const=str(WATER_OFFICIAL), help="one level per reservoir, lake, pond and named waterbody (default file: data/twin/utilities/water_official.json)")
+    ap.add_argument("--source-years", metavar="A-B", help="acquisition years of the surface (default: from the meta file)")
+    ap.add_argument("--roads", default=str(REPO / "data/twin/roads"), help="road tiles folder (only for the planned-outline warning of --platform-floor)")
+    ap.add_argument("--variant-name", help="name in the variant block (default: the --out folder name)")
     args = ap.parse_args()
+    if bool(args.surface_npy) != bool(args.source_meta):
+        ap.error("--surface-npy and --source-meta go together")
+    if args.surface_npy and args.from_existing:
+        ap.error("--surface-npy and --from-existing exclude each other")
+    if args.footprint_dilate is not None and args.footprint_dilate < 0:
+        ap.error("--footprint-dilate must be ≥ 0")
+    years = None
+    if args.source_years:
+        y = re.fullmatch(r"(\d{4})-(\d{4})", args.source_years)
+        if not y or y[1] > y[2]:
+            ap.error("--source-years must be A-B, e.g. 2011-2015")
+        years = (int(y[1]), int(y[2]))
+    v2 = bool(args.surface_npy or args.no_forest or args.footprint_dilate is not None or args.pit_fill or args.platform_floor or args.water_flatten or args.canopy_m != CANOPY_M)
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
     log = lambda s: print(s, flush=True)
     t0 = time.time()
+    raw = None
     if args.from_existing:
         surface, meta = load_existing(out, log)
+    elif args.surface_npy:
+        if (out / "heights.bin").exists() and not args.force:
+            log(f"[build_terrain] {out/'heights.bin'} exists: use --force to replace it"); sys.exit(2)
+        surface, raw, meta, years = load_npy(Path(args.surface_npy), Path(args.source_meta), years, log)
     else:
         if (out / "heights.bin").exists() and (out / "terrain.json").exists() and not args.force:
             m = json.loads((out / "terrain.json").read_text())
@@ -656,7 +1213,10 @@ def main():
             return
         surface, meta = build_surface(args, out, log)
     grid = Grid(meta["bbox"], meta["w"], meta["h"])
-    meta.update({"bin": "heights.bin", "dtype": "uint16-le", "scale": SCALE, "offset": OFFSET, "sea_clamp_m": SEA_CLAMP, "attribution": ATTRIBUTION})
+    meta.update({"bin": "heights.bin", "dtype": "uint16-le", "scale": SCALE, "offset": OFFSET, "sea_clamp_m": SEA_CLAMP,
+                 "attribution": meta["attribution"] if meta.get("source_id") else ATTRIBUTION})
+    if v2 or meta.get("source_id"):
+        return run_variant(args, out, surface, raw, meta, grid, years, log, t0)
     smin, smax = float(surface.min()), float(surface.max())
     if not args.bare:
         for k in ("surface_bin", "bare", "surface_height_range_m"):
@@ -692,6 +1252,77 @@ def main():
     write_json(out / "terrain.json", meta)
     log(f"[build_terrain] wrote {out/'heights.bin'} ({MODEL_BARE}) + {SURFACE_BIN} + terrain.json; bare {bmin:.1f}…{bmax:.1f} m "
         f"(surface {smin:.1f}…{smax:.1f} m); {time.time()-t0:.0f}s")
+
+
+def run_variant(args, out: Path, surface, raw, meta, grid: Grid, years, log, t0):
+    """The configurable run: optional bare pass → pit + sea-on-land fill → platform floor → water flattening → sea clamp → checks → write (nothing is written when validate() refuses)."""
+    if args.platform_floor and years is None:
+        log("[build_terrain] --platform-floor needs --source-years A-B"); sys.exit(2)
+    if args.pit_fill and raw is None:
+        log("[build_terrain] --pit-fill needs --surface-npy: a stored surface has its values below 0.5 m already clamped to 0"); sys.exit(2)
+    name = args.variant_name or out.resolve().name; canopy = None if args.no_forest else args.canopy_m
+    lw = land_and_water(grid, Path(args.water_flatten or WATER_OFFICIAL), log) if args.pit_fill or args.platform_floor or args.water_flatten else None
+    if args.water_flatten and not lw["flat"]:
+        log(f"[build_terrain] --water-flatten: no water polygons in {args.water_flatten}"); sys.exit(2)
+    land = lw["land"] if lw else None; src = surface if raw is None else raw
+    zones = platform_zones(Path(args.platform_floor), years, grid) if args.platform_floor else []
+    boxes = np.zeros(surface.shape, bool); covered = boxes.copy(); level = np.zeros(surface.shape, np.float32)   # every reclaimed bbox (for the report) · the applied ones, their level
+    for z in zones or (platform_zones(TRUTH, years, grid) if args.pit_fill and TRUTH.exists() else []):
+        boxes[z["at"]] = True
+        if zones and z["applied"]:
+            covered[z["at"]] = True; level[z["at"]] = np.maximum(level[z["at"]], z["level"])
+    pits = unknown = None; keep = {}; checks = {}
+    if lw:
+        checks["land_mask"] = lw["report"]
+        meta["land_mask"] = land_mask_record(lw, src, zones or (platform_zones(TRUTH, years, grid) if TRUTH.exists() else []), grid)
+        log("  land mask, official + OSM: " + json.dumps(meta["land_mask"], ensure_ascii=False))
+    if args.pit_fill:
+        pits, sea_land, neg_sea = find_unknown(raw, surface, land, covered)
+        young = covered & land & (surface <= 0) & ~pits; unknown = pits | sea_land | young
+    if args.bare:
+        h, info = bare_earth(surface, grid, Path(args.bld), Path(args.nature), log, probe=args.probe, canopy_m=args.canopy_m, forest=not args.no_forest,
+                             footprint_dilate=args.footprint_dilate, pits=unknown, keep=keep)
+        checks.update(info["checks"])
+    else:
+        h, info = surface.copy(), None
+    if args.pit_fill:
+        h, checks["pit_fill"] = fill_unknown(h, raw, pits, sea_land, young, level, boxes, land, neg_sea, grid, log)
+    if args.platform_floor:
+        foot = keep["foot"] if "foot" in keep else rasterise_buildings(grid, Path(args.bld), log)[0] > 0
+        h, checks["platform_floor"] = platform_floor(h, src, grid, land, foot | rasterise_roads(grid, Path(args.roads), log), zones, log)
+    if args.water_flatten:
+        h, checks["water_flatten"] = flatten_water(h, grid, lw, log)
+    h[h < SEA_CLAMP] = 0.0
+    zones = [z for z in zones if z["applied"]]
+    checks["raised_cells"] = int((h > surface + 1e-3).sum()); checks["nan_cells"] = int(np.isnan(h).sum())
+    checks["cells_raised_from_sea_outside_land_mask"] = int(((h > 0) & (surface <= 0) & ~land & ~lw["water"] & ~(pits if pits is not None else False)).sum()) if lw else 0
+    checks.update(legacy_checks(h, grid)); checks["probes"] = {k: round(grid.sample(h, *ll), 2) for k, ll in PROBES.items()}
+    samples = {k: [round(grid.sample(surface, *ll), 1), round(grid.sample(h, *ll), 1)] for k, ll in SAMPLES.items()}
+    fails = validate(samples, h); checks["limits_failed"] = fails
+    rng = [round(float(h.min()), 1), round(float(h.max()), 1)]
+    flags = {"surface_npy": Path(args.surface_npy).resolve().relative_to(REPO).as_posix() if args.surface_npy and Path(args.surface_npy).resolve().is_relative_to(REPO) else args.surface_npy and Path(args.surface_npy).name,
+             "bare": args.bare, "forest": args.bare and not args.no_forest, "canopy_m": canopy if args.bare else None, "footprint_dilate": args.footprint_dilate, "pit_fill": args.pit_fill,
+             "platform_floor": Path(args.platform_floor).name if args.platform_floor else None, "water_flatten": Path(args.water_flatten).name if args.water_flatten else None,
+             "source_years": f"{years[0]}-{years[1]}" if years else None}
+    variant = {"name": name, "base": meta.get("source_id") or meta.get("source"),
+               "steps": variant_steps(args.bare, canopy, args.footprint_dilate, args.pit_fill, (years[0], len(zones)) if args.platform_floor else None, bool(args.water_flatten)), "flags": flags}
+    secs = round(time.time() - t0, 1); refused = bool(fails) and args.bare      # a raw surface is a reference: its limits are reported, not enforced (as before)
+    log("RESULT " + json.dumps({"variant": variant, "seconds": secs, "written": not refused, "samples_before_after": samples, "checks": checks, "height_range_m": rng}, ensure_ascii=False))
+    if refused:
+        log("[build_terrain] REFUSED to write: " + "; ".join(fails)); sys.exit(2)
+    built = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    for k in ("bare", "checks", "note"):
+        meta.pop(k, None)
+    if info is not None:
+        info["samples"] = samples; info["built"] = built; meta["bare"] = info
+        note = ("BARE-EARTH ESTIMATE derived from " + str(meta["source"]) + " (kept as heights_surface.bin). An estimate, not a surveyed DTM. Steps: ")
+    else:
+        note = "SURFACE as published by " + str(meta["source"]) + ": buildings and tree canopy are still in it. Steps: "
+    meta.update({"model": MODEL_BARE_V2 if args.bare else MODEL_SURFACE, "surface_bin": SURFACE_BIN, "variant": variant, "height_range_m": rng,
+                 "surface_height_range_m": [round(float(surface.min()), 1), round(float(surface.max()), 1)], "samples": samples, "checks": checks,
+                 "note": note + "; ".join(variant["steps"]) + ".", "built": built, "seconds": secs})
+    write_bin(out / SURFACE_BIN, surface); write_bin(out / "heights.bin", h); write_json(out / "terrain.json", meta)
+    log(f"[build_terrain] wrote {out/'heights.bin'} ({meta['model']}, variant {name}); {rng[0]}…{rng[1]} m; {secs:.0f}s")
 
 
 if __name__ == "__main__":

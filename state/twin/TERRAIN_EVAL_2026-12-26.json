@@ -1,0 +1,8438 @@
+{
+ "built_utc": "2026-12-25T21:46:29Z",
+ "script": "pipeline/twin/dev/terrain_eval.py",
+ "grids": {
+  "srtm_bare": {
+   "licence_ok": "yes - AWS Terrain Tiles / SRTM, attribution (not in the candidate record)",
+   "points": {
+    "n": 91,
+    "n_nan": 0,
+    "mae": 8.95,
+    "rmse": 11.74,
+    "bias": -6.44,
+    "max_abs": 52.26,
+    "median_abs": 7.0,
+    "within_tol_pct": 19.8
+   },
+   "by_kind": {
+    "summit": {
+     "n": 12,
+     "n_nan": 0,
+     "mae": 5.41,
+     "rmse": 6.71,
+     "bias": 1.42,
+     "max_abs": 14.15,
+     "median_abs": 5.5,
+     "within_tol_pct": 25.0
+    },
+    "aerodrome": {
+     "n": 13,
+     "n_nan": 0,
+     "mae": 2.67,
+     "rmse": 3.17,
+     "bias": 0.03,
+     "max_abs": 6.98,
+     "median_abs": 2.19,
+     "within_tol_pct": 61.5
+    },
+    "spot": {
+     "n": 66,
+     "n_nan": 0,
+     "mae": 10.83,
+     "rmse": 13.41,
+     "bias": -9.14,
+     "max_abs": 52.26,
+     "median_abs": 10.11,
+     "within_tol_pct": 10.6
+    }
+   },
+   "paired_with_srtm_bare": {
+    "n": 91,
+    "mae": 8.95,
+    "srtm_bare_mae": 8.95
+   },
+   "points_common_all": {
+    "n": 65,
+    "n_nan": 0,
+    "mae": 9.29,
+    "rmse": 12.5,
+    "bias": -6.49,
+    "max_abs": 52.26,
+    "median_abs": 7.0
+   },
+   "points_common_near_complete": {
+    "n": 91,
+    "n_nan": 0,
+    "mae": 8.95,
+    "rmse": 11.74,
+    "bias": -6.44,
+    "max_abs": 52.26,
+    "median_abs": 7.0
+   },
+   "aerodrome_max600": {
+    "n": 13,
+    "n_nan": 0,
+    "mae": 20.07,
+    "rmse": 21.5,
+    "bias": 20.07,
+    "max_abs": 35.24,
+    "median_abs": 17.15
+   },
+   "sensitivity": {
+    "high_confidence_only": {
+     "n": 13,
+     "n_nan": 0,
+     "mae": 2.89,
+     "rmse": 3.55,
+     "bias": 0.97,
+     "max_abs": 6.98,
+     "median_abs": 3.21
+    },
+    "runway_thresholds_only": {
+     "n": 8,
+     "n_nan": 0,
+     "mae": 3.01,
+     "rmse": 3.52,
+     "bias": 0.71,
+     "max_abs": 6.98,
+     "median_abs": 2.7
+    },
+    "without_bukit_timah": {
+     "n": 90,
+     "n_nan": 0,
+     "mae": 9.0,
+     "rmse": 11.8,
+     "bias": -6.56,
+     "max_abs": 52.26,
+     "median_abs": 7.34
+    },
+    "singapore_only": {
+     "n": 88,
+     "n_nan": 0,
+     "mae": 8.96,
+     "rmse": 11.78,
+     "bias": -6.37,
+     "max_abs": 52.26,
+     "median_abs": 6.99
+    },
+    "spots_as_5x5_max": {
+     "n": 91,
+     "n_nan": 0,
+     "mae": 7.64,
+     "rmse": 10.4,
+     "bias": -4.13,
+     "max_abs": 50.2,
+     "median_abs": 6.2
+    },
+    "truth_under_30m": {
+     "n": 27,
+     "n_nan": 0,
+     "mae": 5.47,
+     "rmse": 7.66,
+     "bias": -3.09,
+     "max_abs": 22.0,
+     "median_abs": 3.68
+    },
+    "truth_30m_and_over": {
+     "n": 64,
+     "n_nan": 0,
+     "mae": 10.41,
+     "rmse": 13.09,
+     "bias": -7.85,
+     "max_abs": 52.26,
+     "median_abs": 9.31
+    },
+    "without_suspect_points": {
+     "n": 89,
+     "n_nan": 0,
+     "mae": 8.31,
+     "rmse": 10.24,
+     "bias": -5.75,
+     "max_abs": 30.2,
+     "median_abs": 6.98
+    }
+   },
+   "evidence_groups": {
+    "all": {
+     "n": 91,
+     "mae": 8.95,
+     "srtm_bare_mae": 8.95,
+     "gain": 0.0,
+     "gain_95pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "high_confidence": {
+     "n": 13,
+     "mae": 2.89,
+     "srtm_bare_mae": 2.89,
+     "gain": 0.0,
+     "gain_95pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "runway_ends": {
+     "n": 8,
+     "mae": 3.01,
+     "srtm_bare_mae": 3.01,
+     "gain": 0.0
+    },
+    "high_summits": {
+     "n": 5,
+     "mae": 2.71,
+     "srtm_bare_mae": 2.71,
+     "gain": 0.0
+    },
+    "non_osm": {
+     "n": 25,
+     "mae": 3.98,
+     "srtm_bare_mae": 3.98,
+     "gain": 0.0,
+     "gain_95pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "osm_spots": {
+     "n": 66,
+     "mae": 10.83,
+     "srtm_bare_mae": 10.83,
+     "gain": 0.0
+    },
+    "under_30m": {
+     "n": 27,
+     "mae": 5.47,
+     "srtm_bare_mae": 5.47,
+     "gain": 0.0
+    },
+    "under_30m_peak": {
+     "n": 27,
+     "mae": 5.03,
+     "srtm_bare_mae": 5.03,
+     "gain": 0.0
+    },
+    "from_30m": {
+     "n": 64,
+     "mae": 10.41,
+     "srtm_bare_mae": 10.41,
+     "gain": 0.0
+    }
+   },
+   "building_residue": {
+    "n": 17539,
+    "median": 0.06,
+    "p90": 1.23,
+    "mean": 0.04,
+    "n_nan": 0,
+    "common": {
+     "n": 17064,
+     "median": 0.07,
+     "p90": 1.22,
+     "mean": 0.04
+    },
+    "over_60m_tall": {
+     "n": 3522,
+     "median": 0.03,
+     "p90": 1.26,
+     "mean": -0.01
+    },
+    "measured_height_only": {
+     "n": 826,
+     "median": 0.03,
+     "p90": 1.41,
+     "mean": -0.06
+    },
+    "singapore_only": {
+     "n": 17060,
+     "median": 0.07,
+     "p90": 1.24,
+     "mean": 0.04
+    }
+   },
+   "building_wide_ring": {
+    "median": -0.37,
+    "mean": -1.01,
+    "p90": 2.72
+   },
+   "downtown_core": {
+    "median": 4.53,
+    "p90": 9.35,
+    "max": 36.2,
+    "stdev": 3.08,
+    "nodata_pct": 0.0
+   },
+   "flatness": {
+    "bbox": {
+     "zones": 21,
+     "pass_pct": 0.0,
+     "mean_stdev": 6.97,
+     "zones_in_all_grids": 21,
+     "mean_stdev_zones_in_all_grids": 6.97,
+     "runway_mean_stdev": 4.93
+    },
+    "clipped": {
+     "zones": 19,
+     "pass_pct": 0.0,
+     "mean_stdev": 5.21,
+     "zones_in_all_grids": 16,
+     "mean_stdev_zones_in_all_grids": 3.74,
+     "runway_mean_stdev": 4.1
+    }
+   },
+   "land": {
+    "px": 2174281,
+    "nodata_pct": 0.0,
+    "below_0_pct": 0.0,
+    "at_or_below_0_pct": 14.13,
+    "below_1_pct": 14.97,
+    "median_m": 12.0
+   },
+   "land_fallback_proxy": {
+    "px": 5222701,
+    "nodata_pct": 0.0,
+    "below_0_pct": 0.0,
+    "at_or_below_0_pct": 8.78,
+    "below_1_pct": 9.9,
+    "median_m": 14.1
+   },
+   "roughness": {
+    "land_mean_gradient_m_per_px": 1.109,
+    "on_cells_valid_in_all_grids": 1.145
+   }
+  },
+  "srtm_surface": {
+   "licence_ok": "yes - AWS Terrain Tiles / SRTM, attribution (not in the candidate record)",
+   "points": {
+    "n": 91,
+    "n_nan": 0,
+    "mae": 6.95,
+    "rmse": 10.14,
+    "bias": 2.75,
+    "max_abs": 49.43,
+    "median_abs": 4.47,
+    "within_tol_pct": 33.0
+   },
+   "by_kind": {
+    "summit": {
+     "n": 12,
+     "n_nan": 0,
+     "mae": 10.48,
+     "rmse": 12.89,
+     "bias": 9.93,
+     "max_abs": 22.05,
+     "median_abs": 8.95,
+     "within_tol_pct": 16.7
+    },
+    "aerodrome": {
+     "n": 13,
+     "n_nan": 0,
+     "mae": 2.98,
+     "rmse": 3.61,
+     "bias": 0.35,
+     "max_abs": 6.98,
+     "median_abs": 2.19,
+     "within_tol_pct": 53.8
+    },
+    "spot": {
+     "n": 66,
+     "n_nan": 0,
+     "mae": 7.1,
+     "rmse": 10.43,
+     "bias": 1.92,
+     "max_abs": 49.43,
+     "median_abs": 4.94,
+     "within_tol_pct": 31.8
+    }
+   },
+   "paired_with_srtm_bare": {
+    "n": 91,
+    "mae": 6.95,
+    "srtm_bare_mae": 8.95
+   },
+   "points_common_all": {
+    "n": 65,
+    "n_nan": 0,
+    "mae": 7.03,
+    "rmse": 10.42,
+    "bias": 2.56,
+    "max_abs": 49.43,
+    "median_abs": 5.31
+   },
+   "points_common_near_complete": {
+    "n": 91,
+    "n_nan": 0,
+    "mae": 6.95,
+    "rmse": 10.14,
+    "bias": 2.75,
+    "max_abs": 49.43,
+    "median_abs": 4.47
+   },
+   "aerodrome_max600": {
+    "n": 13,
+    "n_nan": 0,
+    "mae": 21.28,
+    "rmse": 22.64,
+    "bias": 21.28,
+    "max_abs": 35.24,
+    "median_abs": 18.36
+   },
+   "sensitivity": {
+    "high_confidence_only": {
+     "n": 13,
+     "n_nan": 0,
+     "mae": 4.2,
+     "rmse": 6.48,
+     "bias": 2.28,
+     "max_abs": 19.32,
+     "median_abs": 3.21
+    },
+    "runway_thresholds_only": {
+     "n": 8,
+     "n_nan": 0,
+     "mae": 3.01,
+     "rmse": 3.52,
+     "bias": 0.71,
+     "max_abs": 6.98,
+     "median_abs": 2.7
+    },
+    "without_bukit_timah": {
+     "n": 90,
+     "n_nan": 0,
+     "mae": 6.82,
+     "rmse": 9.99,
+     "bias": 2.57,
+     "max_abs": 49.43,
+     "median_abs": 4.4
+    },
+    "singapore_only": {
+     "n": 88,
+     "n_nan": 0,
+     "mae": 6.98,
+     "rmse": 10.18,
+     "bias": 3.06,
+     "max_abs": 49.43,
+     "median_abs": 4.52
+    },
+    "spots_as_5x5_max": {
+     "n": 91,
+     "n_nan": 0,
+     "mae": 8.22,
+     "rmse": 11.05,
+     "bias": 5.01,
+     "max_abs": 44.15,
+     "median_abs": 6.09
+    },
+    "truth_under_30m": {
+     "n": 27,
+     "n_nan": 0,
+     "mae": 5.6,
+     "rmse": 7.85,
+     "bias": 1.46,
+     "max_abs": 22.0,
+     "median_abs": 3.5
+    },
+    "truth_30m_and_over": {
+     "n": 64,
+     "n_nan": 0,
+     "mae": 7.53,
+     "rmse": 10.96,
+     "bias": 3.3,
+     "max_abs": 49.43,
+     "median_abs": 5.47
+    },
+    "without_suspect_points": {
+     "n": 89,
+     "n_nan": 0,
+     "mae": 6.31,
+     "rmse": 8.5,
+     "bias": 3.62,
+     "max_abs": 22.41,
+     "median_abs": 4.33
+    }
+   },
+   "mae_gain_vs_bare_95pct": [
+    0.26,
+    3.7
+   ],
+   "evidence_groups": {
+    "all": {
+     "n": 91,
+     "mae": 6.95,
+     "srtm_bare_mae": 8.95,
+     "gain": 1.99,
+     "gain_95pct": [
+      0.28,
+      3.73
+     ]
+    },
+    "high_confidence": {
+     "n": 13,
+     "mae": 4.2,
+     "srtm_bare_mae": 2.89,
+     "gain": -1.31,
+     "gain_95pct": [
+      -3.62,
+      0.0
+     ]
+    },
+    "runway_ends": {
+     "n": 8,
+     "mae": 3.01,
+     "srtm_bare_mae": 3.01,
+     "gain": 0.0
+    },
+    "high_summits": {
+     "n": 5,
+     "mae": 6.11,
+     "srtm_bare_mae": 2.71,
+     "gain": -3.4
+    },
+    "non_osm": {
+     "n": 25,
+     "mae": 6.58,
+     "srtm_bare_mae": 3.98,
+     "gain": -2.6,
+     "gain_95pct": [
+      -5.01,
+      -0.61
+     ]
+    },
+    "osm_spots": {
+     "n": 66,
+     "mae": 7.1,
+     "srtm_bare_mae": 10.83,
+     "gain": 3.73
+    },
+    "under_30m": {
+     "n": 27,
+     "mae": 5.6,
+     "srtm_bare_mae": 5.47,
+     "gain": -0.12
+    },
+    "under_30m_peak": {
+     "n": 27,
+     "mae": 7.0,
+     "srtm_bare_mae": 5.03,
+     "gain": -1.98
+    },
+    "from_30m": {
+     "n": 64,
+     "mae": 7.53,
+     "srtm_bare_mae": 10.41,
+     "gain": 2.89
+    }
+   },
+   "building_residue": {
+    "n": 17539,
+    "median": 0.43,
+    "p90": 4.97,
+    "mean": 0.75,
+    "n_nan": 0,
+    "common": {
+     "n": 17064,
+     "median": 0.45,
+     "p90": 4.98,
+     "mean": 0.76
+    },
+    "over_60m_tall": {
+     "n": 3522,
+     "median": 0.11,
+     "p90": 5.91,
+     "mean": 0.71
+    },
+    "measured_height_only": {
+     "n": 826,
+     "median": 0.03,
+     "p90": 5.96,
+     "mean": 0.59
+    },
+    "singapore_only": {
+     "n": 17060,
+     "median": 0.45,
+     "p90": 4.98,
+     "mean": 0.75
+    }
+   },
+   "building_wide_ring": {
+    "median": 2.05,
+    "mean": 2.8,
+    "p90": 12.74
+   },
+   "downtown_core": {
+    "median": 10.9,
+    "p90": 40.95,
+    "max": 111.85,
+    "stdev": 18.67,
+    "nodata_pct": 0.0
+   },
+   "flatness": {
+    "bbox": {
+     "zones": 21,
+     "pass_pct": 0.0,
+     "mean_stdev": 9.0,
+     "zones_in_all_grids": 21,
+     "mean_stdev_zones_in_all_grids": 9.0,
+     "runway_mean_stdev": 5.5
+    },
+    "clipped": {
+     "zones": 19,
+     "pass_pct": 0.0,
+     "mean_stdev": 5.46,
+     "zones_in_all_grids": 16,
+     "mean_stdev_zones_in_all_grids": 3.91,
+     "runway_mean_stdev": 4.1
+    }
+   },
+   "land": {
+    "px": 2174281,
+    "nodata_pct": 0.0,
+    "below_0_pct": 0.0,
+    "at_or_below_0_pct": 14.13,
+    "below_1_pct": 14.8,
+    "median_m": 14.0
+   },
+   "land_fallback_proxy": {
+    "px": 5222701,
+    "nodata_pct": 0.0,
+    "below_0_pct": 0.0,
+    "at_or_below_0_pct": 8.78,
+    "below_1_pct": 9.82,
+    "median_m": 15.15
+   },
+   "roughness": {
+    "land_mean_gradient_m_per_px": 1.782,
+    "on_cells_valid_in_all_grids": 1.901
+   }
+  },
+  "deltadtm_v1_1": {
+   "licence_ok": "yes - CC BY 4.0",
+   "points": {
+    "n": 70,
+    "n_nan": 21,
+    "mae": 29.38,
+    "rmse": 37.07,
+    "bias": -29.19,
+    "max_abs": 81.31,
+    "median_abs": 26.77,
+    "within_tol_pct": 17.1
+   },
+   "by_kind": {
+    "summit": {
+     "n": 8,
+     "n_nan": 4,
+     "mae": 49.92,
+     "rmse": 55.54,
+     "bias": -49.92,
+     "max_abs": 81.31,
+     "median_abs": 49.88,
+     "within_tol_pct": 0.0
+    },
+    "aerodrome": {
+     "n": 13,
+     "n_nan": 0,
+     "mae": 1.86,
+     "rmse": 2.77,
+     "bias": -1.45,
+     "max_abs": 6.13,
+     "median_abs": 0.9,
+     "within_tol_pct": 69.2
+    },
+    "spot": {
+     "n": 49,
+     "n_nan": 17,
+     "mae": 33.32,
+     "rmse": 38.18,
+     "bias": -33.16,
+     "max_abs": 76.31,
+     "median_abs": 31.85,
+     "within_tol_pct": 6.1
+    }
+   },
+   "paired_with_srtm_bare": {
+    "n": 70,
+    "mae": 29.38,
+    "srtm_bare_mae": 9.0
+   },
+   "points_common_all": {
+    "n": 65,
+    "n_nan": 0,
+    "mae": 26.38,
+    "rmse": 33.34,
+    "bias": -26.17,
+    "max_abs": 76.31,
+    "median_abs": 24.43
+   },
+   "points_common_near_complete": null,
+   "aerodrome_max600": {
+    "n": 13,
+    "n_nan": 0,
+    "mae": 4.57,
+    "rmse": 5.14,
+    "bias": 4.04,
+    "max_abs": 11.67,
+    "median_abs": 4.2
+   },
+   "sensitivity": {
+    "high_confidence_only": {
+     "n": 10,
+     "n_nan": 3,
+     "mae": 15.61,
+     "rmse": 33.84,
+     "bias": -15.27,
+     "max_abs": 81.31,
+     "median_abs": 0.39
+    },
+    "runway_thresholds_only": {
+     "n": 8,
+     "n_nan": 0,
+     "mae": 0.66,
+     "rmse": 1.14,
+     "bias": -0.24,
+     "max_abs": 3.03,
+     "median_abs": 0.29
+    },
+    "without_bukit_timah": {
+     "n": 70,
+     "n_nan": 20,
+     "mae": 29.38,
+     "rmse": 37.07,
+     "bias": -29.19,
+     "max_abs": 81.31,
+     "median_abs": 26.77
+    },
+    "singapore_only": {
+     "n": 68,
+     "n_nan": 20,
+     "mae": 29.39,
+     "rmse": 37.23,
+     "bias": -29.2,
+     "max_abs": 81.31,
+     "median_abs": 26.77
+    },
+    "spots_as_5x5_max": {
+     "n": 66,
+     "n_nan": 25,
+     "mae": 28.35,
+     "rmse": 36.04,
+     "bias": -27.99,
+     "max_abs": 81.31,
+     "median_abs": 24.93
+    },
+    "truth_under_30m": {
+     "n": 25,
+     "n_nan": 2,
+     "mae": 5.84,
+     "rmse": 8.91,
+     "bias": -5.31,
+     "max_abs": 23.7,
+     "median_abs": 3.03
+    },
+    "truth_30m_and_over": {
+     "n": 45,
+     "n_nan": 19,
+     "mae": 42.45,
+     "rmse": 45.76,
+     "bias": -42.45,
+     "max_abs": 81.31,
+     "median_abs": 40.71
+    },
+    "without_suspect_points": {
+     "n": 69,
+     "n_nan": 20,
+     "mae": 28.85,
+     "rmse": 36.49,
+     "bias": -28.66,
+     "max_abs": 81.31,
+     "median_abs": 26.52
+    }
+   },
+   "evidence_groups": {
+    "all": {
+     "n": 70,
+     "mae": 29.38,
+     "srtm_bare_mae": 9.0,
+     "gain": -20.37,
+     "gain_95pct": [
+      -25.0,
+      -15.92
+     ]
+    },
+    "high_confidence": {
+     "n": 10,
+     "mae": 15.61,
+     "srtm_bare_mae": 2.73,
+     "gain": -12.88,
+     "gain_95pct": [
+      -35.07,
+      2.7
+     ]
+    },
+    "runway_ends": {
+     "n": 8,
+     "mae": 0.66,
+     "srtm_bare_mae": 3.01,
+     "gain": 2.34
+    },
+    "high_summits": {
+     "n": 2,
+     "mae": 75.41,
+     "srtm_bare_mae": 1.62,
+     "gain": -73.78
+    },
+    "non_osm": {
+     "n": 21,
+     "mae": 20.17,
+     "srtm_bare_mae": 3.95,
+     "gain": -16.22,
+     "gain_95pct": [
+      -28.64,
+      -5.58
+     ]
+    },
+    "osm_spots": {
+     "n": 49,
+     "mae": 33.32,
+     "srtm_bare_mae": 11.17,
+     "gain": -22.16
+    },
+    "under_30m": {
+     "n": 25,
+     "mae": 5.84,
+     "srtm_bare_mae": 4.51,
+     "gain": -1.33
+    },
+    "under_30m_peak": {
+     "n": 24,
+     "mae": 5.2,
+     "srtm_bare_mae": 3.81,
+     "gain": -1.39
+    },
+    "from_30m": {
+     "n": 45,
+     "mae": 42.45,
+     "srtm_bare_mae": 11.5,
+     "gain": -30.96
+    }
+   },
+   "building_residue": {
+    "n": 17064,
+    "median": 0.04,
+    "p90": 0.74,
+    "mean": 0.01,
+    "n_nan": 475,
+    "common": {
+     "n": 17064,
+     "median": 0.04,
+     "p90": 0.74,
+     "mean": 0.01
+    },
+    "over_60m_tall": {
+     "n": 3373,
+     "median": 0.03,
+     "p90": 0.72,
+     "mean": -0.0
+    },
+    "measured_height_only": {
+     "n": 822,
+     "median": 0.06,
+     "p90": 0.63,
+     "mean": 0.05
+    },
+    "singapore_only": {
+     "n": 16717,
+     "median": 0.04,
+     "p90": 0.72,
+     "mean": 0.0
+    }
+   },
+   "building_wide_ring": {
+    "median": 0.22,
+    "mean": 0.21,
+    "p90": 2.14
+   },
+   "downtown_core": {
+    "median": 3.54,
+    "p90": 4.59,
+    "max": 5.28,
+    "stdev": 0.95,
+    "nodata_pct": 25.1
+   },
+   "flatness": {
+    "bbox": {
+     "zones": 21,
+     "pass_pct": 28.6,
+     "mean_stdev": 2.26,
+     "zones_in_all_grids": 21,
+     "mean_stdev_zones_in_all_grids": 2.26,
+     "runway_mean_stdev": 2.14
+    },
+    "clipped": {
+     "zones": 16,
+     "pass_pct": 50.0,
+     "mean_stdev": 1.59,
+     "zones_in_all_grids": 16,
+     "mean_stdev_zones_in_all_grids": 1.59,
+     "runway_mean_stdev": 1.56
+    }
+   },
+   "land": {
+    "px": 2174281,
+    "nodata_pct": 16.4,
+    "below_0_pct": 0.18,
+    "at_or_below_0_pct": 0.18,
+    "below_1_pct": 0.37,
+    "median_m": 7.52
+   },
+   "land_fallback_proxy": {
+    "px": 5222701,
+    "nodata_pct": 20.6,
+    "below_0_pct": 0.09,
+    "at_or_below_0_pct": 0.09,
+    "below_1_pct": 0.71,
+    "median_m": 8.39
+   },
+   "roughness": {
+    "land_mean_gradient_m_per_px": 0.481,
+    "on_cells_valid_in_all_grids": 0.481
+   }
+  },
+  "gedtm30_v1_2": {
+   "licence_ok": "yes - CC BY 4.0 (publisher: 'Use for testing purposes only')",
+   "points": {
+    "n": 91,
+    "n_nan": 0,
+    "mae": 5.94,
+    "rmse": 9.84,
+    "bias": -3.85,
+    "max_abs": 66.73,
+    "median_abs": 3.77,
+    "within_tol_pct": 35.2
+   },
+   "by_kind": {
+    "summit": {
+     "n": 12,
+     "n_nan": 0,
+     "mae": 4.22,
+     "rmse": 4.91,
+     "bias": -1.74,
+     "max_abs": 8.97,
+     "median_abs": 3.77,
+     "within_tol_pct": 41.7
+    },
+    "aerodrome": {
+     "n": 13,
+     "n_nan": 0,
+     "mae": 1.92,
+     "rmse": 2.75,
+     "bias": -1.81,
+     "max_abs": 5.73,
+     "median_abs": 0.9,
+     "within_tol_pct": 69.2
+    },
+    "spot": {
+     "n": 66,
+     "n_nan": 0,
+     "mae": 7.05,
+     "rmse": 11.29,
+     "bias": -4.63,
+     "max_abs": 66.73,
+     "median_abs": 4.11,
+     "within_tol_pct": 27.3
+    }
+   },
+   "paired_with_srtm_bare": {
+    "n": 91,
+    "mae": 5.94,
+    "srtm_bare_mae": 8.95
+   },
+   "points_common_all": {
+    "n": 65,
+    "n_nan": 0,
+    "mae": 6.03,
+    "rmse": 10.59,
+    "bias": -3.81,
+    "max_abs": 66.73,
+    "median_abs": 3.77
+   },
+   "points_common_near_complete": {
+    "n": 91,
+    "n_nan": 0,
+    "mae": 5.94,
+    "rmse": 9.84,
+    "bias": -3.85,
+    "max_abs": 66.73,
+    "median_abs": 3.77
+   },
+   "aerodrome_max600": {
+    "n": 13,
+    "n_nan": 0,
+    "mae": 17.98,
+    "rmse": 20.64,
+    "bias": 17.98,
+    "max_abs": 40.88,
+    "median_abs": 11.92
+   },
+   "sensitivity": {
+    "high_confidence_only": {
+     "n": 13,
+     "n_nan": 0,
+     "mae": 2.36,
+     "rmse": 3.72,
+     "bias": -2.27,
+     "max_abs": 8.97,
+     "median_abs": 0.9
+    },
+    "runway_thresholds_only": {
+     "n": 8,
+     "n_nan": 0,
+     "mae": 0.67,
+     "rmse": 0.84,
+     "bias": -0.66,
+     "max_abs": 1.62,
+     "median_abs": 0.74
+    },
+    "without_bukit_timah": {
+     "n": 90,
+     "n_nan": 0,
+     "mae": 6.0,
+     "rmse": 9.89,
+     "bias": -3.89,
+     "max_abs": 66.73,
+     "median_abs": 3.78
+    },
+    "singapore_only": {
+     "n": 88,
+     "n_nan": 0,
+     "mae": 5.68,
+     "rmse": 9.67,
+     "bias": -3.51,
+     "max_abs": 66.73,
+     "median_abs": 3.67
+    },
+    "spots_as_5x5_max": {
+     "n": 91,
+     "n_nan": 0,
+     "mae": 5.32,
+     "rmse": 9.03,
+     "bias": -2.08,
+     "max_abs": 60.81,
+     "median_abs": 3.34
+    },
+    "truth_under_30m": {
+     "n": 27,
+     "n_nan": 0,
+     "mae": 4.12,
+     "rmse": 6.37,
+     "bias": -1.81,
+     "max_abs": 22.0,
+     "median_abs": 3.01
+    },
+    "truth_30m_and_over": {
+     "n": 64,
+     "n_nan": 0,
+     "mae": 6.71,
+     "rmse": 10.98,
+     "bias": -4.7,
+     "max_abs": 66.73,
+     "median_abs": 4.08
+    },
+    "without_suspect_points": {
+     "n": 89,
+     "n_nan": 0,
+     "mae": 5.08,
+     "rmse": 6.59,
+     "bias": -2.93,
+     "max_abs": 17.49,
+     "median_abs": 3.69
+    }
+   },
+   "mae_gain_vs_bare_95pct": [
+    1.84,
+    4.14
+   ],
+   "evidence_groups": {
+    "all": {
+     "n": 91,
+     "mae": 5.94,
+     "srtm_bare_mae": 8.95,
+     "gain": 3.0,
+     "gain_95pct": [
+      1.85,
+      4.14
+     ]
+    },
+    "high_confidence": {
+     "n": 13,
+     "mae": 2.36,
+     "srtm_bare_mae": 2.89,
+     "gain": 0.53,
+     "gain_95pct": [
+      -1.6,
+      2.47
+     ]
+    },
+    "runway_ends": {
+     "n": 8,
+     "mae": 0.67,
+     "srtm_bare_mae": 3.01,
+     "gain": 2.33
+    },
+    "high_summits": {
+     "n": 5,
+     "mae": 5.06,
+     "srtm_bare_mae": 2.71,
+     "gain": -2.35
+    },
+    "non_osm": {
+     "n": 25,
+     "mae": 3.02,
+     "srtm_bare_mae": 3.98,
+     "gain": 0.96,
+     "gain_95pct": [
+      -0.61,
+      2.59
+     ]
+    },
+    "osm_spots": {
+     "n": 66,
+     "mae": 7.05,
+     "srtm_bare_mae": 10.83,
+     "gain": 3.78
+    },
+    "under_30m": {
+     "n": 27,
+     "mae": 4.12,
+     "srtm_bare_mae": 5.47,
+     "gain": 1.36
+    },
+    "under_30m_peak": {
+     "n": 27,
+     "mae": 4.71,
+     "srtm_bare_mae": 5.03,
+     "gain": 0.32
+    },
+    "from_30m": {
+     "n": 64,
+     "mae": 6.71,
+     "srtm_bare_mae": 10.41,
+     "gain": 3.7
+    }
+   },
+   "building_residue": {
+    "n": 17539,
+    "median": 0.11,
+    "p90": 3.37,
+    "mean": 0.4,
+    "n_nan": 0,
+    "common": {
+     "n": 17064,
+     "median": 0.11,
+     "p90": 3.37,
+     "mean": 0.4
+    },
+    "over_60m_tall": {
+     "n": 3522,
+     "median": 0.0,
+     "p90": 3.03,
+     "mean": 0.26
+    },
+    "measured_height_only": {
+     "n": 826,
+     "median": 0.41,
+     "p90": 4.5,
+     "mean": 0.85
+    },
+    "singapore_only": {
+     "n": 17060,
+     "median": 0.11,
+     "p90": 3.4,
+     "mean": 0.41
+    }
+   },
+   "building_wide_ring": {
+    "median": 0.9,
+    "mean": 1.34,
+    "p90": 8.64
+   },
+   "downtown_core": {
+    "median": 4.01,
+    "p90": 13.32,
+    "max": 27.48,
+    "stdev": 5.09,
+    "nodata_pct": 0.0
+   },
+   "flatness": {
+    "bbox": {
+     "zones": 21,
+     "pass_pct": 4.8,
+     "mean_stdev": 5.47,
+     "zones_in_all_grids": 21,
+     "mean_stdev_zones_in_all_grids": 5.47,
+     "runway_mean_stdev": 4.42
+    },
+    "clipped": {
+     "zones": 19,
+     "pass_pct": 68.4,
+     "mean_stdev": 1.38,
+     "zones_in_all_grids": 16,
+     "mean_stdev_zones_in_all_grids": 1.41,
+     "runway_mean_stdev": 1.89
+    }
+   },
+   "land": {
+    "px": 2174281,
+    "nodata_pct": 0.03,
+    "below_0_pct": 0.15,
+    "at_or_below_0_pct": 7.25,
+    "below_1_pct": 8.04,
+    "median_m": 9.41
+   },
+   "land_fallback_proxy": {
+    "px": 5222701,
+    "nodata_pct": 0.34,
+    "below_0_pct": 0.06,
+    "at_or_below_0_pct": 9.26,
+    "below_1_pct": 10.21,
+    "median_m": 10.09
+   },
+   "roughness": {
+    "land_mean_gradient_m_per_px": 1.282,
+    "on_cells_valid_in_all_grids": 1.359
+   }
+  },
+  "copdem_glo30": {
+   "licence_ok": "yes - Copernicus WorldDEM-30 free licence, notices required",
+   "points": {
+    "n": 91,
+    "n_nan": 0,
+    "mae": 6.7,
+    "rmse": 10.51,
+    "bias": 2.67,
+    "max_abs": 66.02,
+    "median_abs": 4.89,
+    "within_tol_pct": 35.2
+   },
+   "by_kind": {
+    "summit": {
+     "n": 12,
+     "n_nan": 0,
+     "mae": 6.84,
+     "rmse": 8.54,
+     "bias": 6.84,
+     "max_abs": 19.31,
+     "median_abs": 5.53,
+     "within_tol_pct": 25.0
+    },
+    "aerodrome": {
+     "n": 13,
+     "n_nan": 0,
+     "mae": 1.7,
+     "rmse": 2.48,
+     "bias": -1.4,
+     "max_abs": 5.7,
+     "median_abs": 0.8,
+     "within_tol_pct": 76.9
+    },
+    "spot": {
+     "n": 66,
+     "n_nan": 0,
+     "mae": 7.65,
+     "rmse": 11.73,
+     "bias": 2.72,
+     "max_abs": 66.02,
+     "median_abs": 5.54,
+     "within_tol_pct": 28.8
+    }
+   },
+   "paired_with_srtm_bare": {
+    "n": 91,
+    "mae": 6.7,
+    "srtm_bare_mae": 8.95
+   },
+   "points_common_all": {
+    "n": 65,
+    "n_nan": 0,
+    "mae": 6.6,
+    "rmse": 11.12,
+    "bias": 2.23,
+    "max_abs": 66.02,
+    "median_abs": 4.52
+   },
+   "points_common_near_complete": {
+    "n": 91,
+    "n_nan": 0,
+    "mae": 6.7,
+    "rmse": 10.51,
+    "bias": 2.67,
+    "max_abs": 66.02,
+    "median_abs": 4.89
+   },
+   "aerodrome_max600": {
+    "n": 13,
+    "n_nan": 0,
+    "mae": 22.44,
+    "rmse": 24.89,
+    "bias": 22.44,
+    "max_abs": 45.37,
+    "median_abs": 15.76
+   },
+   "sensitivity": {
+    "high_confidence_only": {
+     "n": 13,
+     "n_nan": 0,
+     "mae": 1.83,
+     "rmse": 3.61,
+     "bias": 1.32,
+     "max_abs": 12.05,
+     "median_abs": 0.7
+    },
+    "runway_thresholds_only": {
+     "n": 8,
+     "n_nan": 0,
+     "mae": 0.47,
+     "rmse": 0.59,
+     "bias": -0.37,
+     "max_abs": 1.14,
+     "median_abs": 0.36
+    },
+    "without_bukit_timah": {
+     "n": 90,
+     "n_nan": 0,
+     "mae": 6.64,
+     "rmse": 10.49,
+     "bias": 2.57,
+     "max_abs": 66.02,
+     "median_abs": 4.89
+    },
+    "singapore_only": {
+     "n": 88,
+     "n_nan": 0,
+     "mae": 6.67,
+     "rmse": 10.51,
+     "bias": 3.0,
+     "max_abs": 66.02,
+     "median_abs": 4.96
+    },
+    "spots_as_5x5_max": {
+     "n": 91,
+     "n_nan": 0,
+     "mae": 8.34,
+     "rmse": 11.75,
+     "bias": 4.93,
+     "max_abs": 62.44,
+     "median_abs": 6.69
+    },
+    "truth_under_30m": {
+     "n": 27,
+     "n_nan": 0,
+     "mae": 5.24,
+     "rmse": 7.84,
+     "bias": 0.78,
+     "max_abs": 22.0,
+     "median_abs": 3.11
+    },
+    "truth_30m_and_over": {
+     "n": 64,
+     "n_nan": 0,
+     "mae": 7.31,
+     "rmse": 11.44,
+     "bias": 3.47,
+     "max_abs": 66.02,
+     "median_abs": 5.49
+    },
+    "without_suspect_points": {
+     "n": 89,
+     "n_nan": 0,
+     "mae": 5.86,
+     "rmse": 7.64,
+     "bias": 3.72,
+     "max_abs": 19.31,
+     "median_abs": 4.89
+    }
+   },
+   "mae_gain_vs_bare_95pct": [
+    0.59,
+    3.91
+   ],
+   "evidence_groups": {
+    "all": {
+     "n": 91,
+     "mae": 6.7,
+     "srtm_bare_mae": 8.95,
+     "gain": 2.25,
+     "gain_95pct": [
+      0.59,
+      3.83
+     ]
+    },
+    "high_confidence": {
+     "n": 13,
+     "mae": 1.83,
+     "srtm_bare_mae": 2.89,
+     "gain": 1.06,
+     "gain_95pct": [
+      -0.98,
+      2.8
+     ]
+    },
+    "runway_ends": {
+     "n": 8,
+     "mae": 0.47,
+     "srtm_bare_mae": 3.01,
+     "gain": 2.53
+    },
+    "high_summits": {
+     "n": 5,
+     "mae": 4.01,
+     "srtm_bare_mae": 2.71,
+     "gain": -1.3
+    },
+    "non_osm": {
+     "n": 25,
+     "mae": 4.17,
+     "srtm_bare_mae": 3.98,
+     "gain": -0.19,
+     "gain_95pct": [
+      -1.85,
+      1.41
+     ]
+    },
+    "osm_spots": {
+     "n": 66,
+     "mae": 7.65,
+     "srtm_bare_mae": 10.83,
+     "gain": 3.18
+    },
+    "under_30m": {
+     "n": 27,
+     "mae": 5.24,
+     "srtm_bare_mae": 5.47,
+     "gain": 0.23
+    },
+    "under_30m_peak": {
+     "n": 27,
+     "mae": 6.51,
+     "srtm_bare_mae": 5.03,
+     "gain": -1.48
+    },
+    "from_30m": {
+     "n": 64,
+     "mae": 7.31,
+     "srtm_bare_mae": 10.41,
+     "gain": 3.1
+    }
+   },
+   "building_residue": {
+    "n": 17539,
+    "median": -0.02,
+    "p90": 3.8,
+    "mean": 0.28,
+    "n_nan": 0,
+    "common": {
+     "n": 17064,
+     "median": -0.04,
+     "p90": 3.79,
+     "mean": 0.27
+    },
+    "over_60m_tall": {
+     "n": 3522,
+     "median": -0.04,
+     "p90": 3.54,
+     "mean": 0.13
+    },
+    "measured_height_only": {
+     "n": 826,
+     "median": 0.24,
+     "p90": 5.15,
+     "mean": 0.75
+    },
+    "singapore_only": {
+     "n": 17060,
+     "median": -0.04,
+     "p90": 3.82,
+     "mean": 0.28
+    }
+   },
+   "building_wide_ring": {
+    "median": 0.08,
+    "mean": 0.24,
+    "p90": 8.68
+   },
+   "downtown_core": {
+    "median": 4.33,
+    "p90": 14.88,
+    "max": 28.49,
+    "stdev": 6.34,
+    "nodata_pct": 0.0
+   },
+   "flatness": {
+    "bbox": {
+     "zones": 21,
+     "pass_pct": 0.0,
+     "mean_stdev": 7.13,
+     "zones_in_all_grids": 21,
+     "mean_stdev_zones_in_all_grids": 7.13,
+     "runway_mean_stdev": 5.49
+    },
+    "clipped": {
+     "zones": 19,
+     "pass_pct": 84.2,
+     "mean_stdev": 1.06,
+     "zones_in_all_grids": 16,
+     "mean_stdev_zones_in_all_grids": 1.22,
+     "runway_mean_stdev": 1.89
+    }
+   },
+   "land": {
+    "px": 2174281,
+    "nodata_pct": 0.0,
+    "below_0_pct": 0.18,
+    "at_or_below_0_pct": 8.69,
+    "below_1_pct": 9.48,
+    "median_m": 11.64
+   },
+   "land_fallback_proxy": {
+    "px": 5222701,
+    "nodata_pct": 0.0,
+    "below_0_pct": 0.08,
+    "at_or_below_0_pct": 10.89,
+    "below_1_pct": 11.91,
+    "median_m": 13.37
+   },
+   "roughness": {
+    "land_mean_gradient_m_per_px": 1.601,
+    "on_cells_valid_in_all_grids": 1.693
+   }
+  },
+  "diluviumdem_v1": {
+   "licence_ok": "yes - CC BY 4.0",
+   "points": {
+    "n": 76,
+    "n_nan": 15,
+    "mae": 9.17,
+    "rmse": 13.07,
+    "bias": -8.62,
+    "max_abs": 65.34,
+    "median_abs": 6.8,
+    "within_tol_pct": 28.9
+   },
+   "by_kind": {
+    "summit": {
+     "n": 4,
+     "n_nan": 8,
+     "mae": 4.34,
+     "rmse": 5.52,
+     "bias": -0.12,
+     "max_abs": 8.92,
+     "median_abs": 3.86,
+     "within_tol_pct": 50.0
+    },
+    "aerodrome": {
+     "n": 13,
+     "n_nan": 0,
+     "mae": 1.69,
+     "rmse": 2.68,
+     "bias": -1.62,
+     "max_abs": 6.29,
+     "median_abs": 0.45,
+     "within_tol_pct": 69.2
+    },
+    "spot": {
+     "n": 59,
+     "n_nan": 7,
+     "mae": 11.15,
+     "rmse": 14.72,
+     "bias": -10.74,
+     "max_abs": 65.34,
+     "median_abs": 11.05,
+     "within_tol_pct": 18.6
+    }
+   },
+   "paired_with_srtm_bare": {
+    "n": 76,
+    "mae": 9.17,
+    "srtm_bare_mae": 9.37
+   },
+   "points_common_all": {
+    "n": 65,
+    "n_nan": 0,
+    "mae": 8.78,
+    "rmse": 13.13,
+    "bias": -8.17,
+    "max_abs": 65.34,
+    "median_abs": 5.53
+   },
+   "points_common_near_complete": null,
+   "aerodrome_max600": {
+    "n": 13,
+    "n_nan": 0,
+    "mae": 12.01,
+    "rmse": 14.49,
+    "bias": 11.49,
+    "max_abs": 25.44,
+    "median_abs": 9.15
+   },
+   "sensitivity": {
+    "high_confidence_only": {
+     "n": 8,
+     "n_nan": 5,
+     "mae": 0.44,
+     "rmse": 0.58,
+     "bias": -0.32,
+     "max_abs": 1.28,
+     "median_abs": 0.32
+    },
+    "runway_thresholds_only": {
+     "n": 8,
+     "n_nan": 0,
+     "mae": 0.44,
+     "rmse": 0.58,
+     "bias": -0.32,
+     "max_abs": 1.28,
+     "median_abs": 0.32
+    },
+    "without_bukit_timah": {
+     "n": 76,
+     "n_nan": 14,
+     "mae": 9.17,
+     "rmse": 13.07,
+     "bias": -8.62,
+     "max_abs": 65.34,
+     "median_abs": 6.8
+    },
+    "singapore_only": {
+     "n": 74,
+     "n_nan": 14,
+     "mae": 9.01,
+     "rmse": 13.01,
+     "bias": -8.44,
+     "max_abs": 65.34,
+     "median_abs": 6.5
+    },
+    "spots_as_5x5_max": {
+     "n": 76,
+     "n_nan": 15,
+     "mae": 7.49,
+     "rmse": 11.25,
+     "bias": -6.07,
+     "max_abs": 61.95,
+     "median_abs": 5.77
+    },
+    "truth_under_30m": {
+     "n": 27,
+     "n_nan": 0,
+     "mae": 4.27,
+     "rmse": 6.92,
+     "bias": -3.79,
+     "max_abs": 22.0,
+     "median_abs": 2.54
+    },
+    "truth_30m_and_over": {
+     "n": 49,
+     "n_nan": 15,
+     "mae": 11.87,
+     "rmse": 15.45,
+     "bias": -11.28,
+     "max_abs": 65.34,
+     "median_abs": 11.19
+    },
+    "without_suspect_points": {
+     "n": 74,
+     "n_nan": 15,
+     "mae": 8.24,
+     "rmse": 10.55,
+     "bias": -7.68,
+     "max_abs": 25.32,
+     "median_abs": 6.5
+    }
+   },
+   "evidence_groups": {
+    "all": {
+     "n": 76,
+     "mae": 9.17,
+     "srtm_bare_mae": 9.37,
+     "gain": 0.2,
+     "gain_95pct": [
+      -0.9,
+      1.32
+     ]
+    },
+    "high_confidence": {
+     "n": 8,
+     "mae": 0.44,
+     "srtm_bare_mae": 3.01,
+     "gain": 2.57,
+     "gain_95pct": [
+      1.39,
+      4.05
+     ]
+    },
+    "runway_ends": {
+     "n": 8,
+     "mae": 0.44,
+     "srtm_bare_mae": 3.01,
+     "gain": 2.57
+    },
+    "high_summits": {
+     "n": 0,
+     "mae": null,
+     "srtm_bare_mae": null,
+     "gain": null
+    },
+    "non_osm": {
+     "n": 17,
+     "mae": 2.32,
+     "srtm_bare_mae": 3.78,
+     "gain": 1.46,
+     "gain_95pct": [
+      -0.34,
+      3.51
+     ]
+    },
+    "osm_spots": {
+     "n": 59,
+     "mae": 11.15,
+     "srtm_bare_mae": 10.98,
+     "gain": -0.17
+    },
+    "under_30m": {
+     "n": 27,
+     "mae": 4.27,
+     "srtm_bare_mae": 5.47,
+     "gain": 1.2
+    },
+    "under_30m_peak": {
+     "n": 27,
+     "mae": 4.04,
+     "srtm_bare_mae": 5.03,
+     "gain": 0.99
+    },
+    "from_30m": {
+     "n": 49,
+     "mae": 11.87,
+     "srtm_bare_mae": 11.52,
+     "gain": -0.36
+    }
+   },
+   "building_residue": {
+    "n": 17538,
+    "median": -0.05,
+    "p90": 1.52,
+    "mean": -0.08,
+    "n_nan": 1,
+    "common": {
+     "n": 17064,
+     "median": -0.06,
+     "p90": 1.51,
+     "mean": -0.08
+    },
+    "over_60m_tall": {
+     "n": 3522,
+     "median": -0.04,
+     "p90": 1.46,
+     "mean": -0.11
+    },
+    "measured_height_only": {
+     "n": 826,
+     "median": 0.0,
+     "p90": 1.63,
+     "mean": -0.01
+    },
+    "singapore_only": {
+     "n": 17059,
+     "median": -0.06,
+     "p90": 1.53,
+     "mean": -0.08
+    }
+   },
+   "building_wide_ring": {
+    "median": -0.08,
+    "mean": -0.28,
+    "p90": 4.49
+   },
+   "downtown_core": {
+    "median": 4.28,
+    "p90": 9.75,
+    "max": 16.23,
+    "stdev": 3.74,
+    "nodata_pct": 0.0
+   },
+   "flatness": {
+    "bbox": {
+     "zones": 21,
+     "pass_pct": 4.8,
+     "mean_stdev": 4.5,
+     "zones_in_all_grids": 21,
+     "mean_stdev_zones_in_all_grids": 4.5,
+     "runway_mean_stdev": 3.8
+    },
+    "clipped": {
+     "zones": 19,
+     "pass_pct": 78.9,
+     "mean_stdev": 1.11,
+     "zones_in_all_grids": 16,
+     "mean_stdev_zones_in_all_grids": 1.29,
+     "runway_mean_stdev": 2.14
+    }
+   },
+   "land": {
+    "px": 2174281,
+    "nodata_pct": 0.39,
+    "below_0_pct": 0.18,
+    "at_or_below_0_pct": 8.72,
+    "below_1_pct": 10.0,
+    "median_m": 7.3
+   },
+   "land_fallback_proxy": {
+    "px": 5222701,
+    "nodata_pct": 0.69,
+    "below_0_pct": 0.23,
+    "at_or_below_0_pct": 11.11,
+    "below_1_pct": 13.09,
+    "median_m": 8.27
+   },
+   "roughness": {
+    "land_mean_gradient_m_per_px": 0.966,
+    "on_cells_valid_in_all_grids": 1.031
+   }
+  }
+ },
+ "common_points_all_grids": 65,
+ "near_complete_grids": [
+  "srtm_bare",
+  "srtm_surface",
+  "gedtm30_v1_2",
+  "copdem_glo30"
+ ],
+ "suspect_truth_points": [
+  "P. Biola",
+  "Farrer Road peak"
+ ],
+ "osm_spots": {
+  "n": 66,
+  "with_node_link": 62,
+  "node_id_14_billion_or_more": 43
+ },
+ "points": [
+  {
+   "name": "Bukit Timah Hill",
+   "kind": "summit",
+   "confidence": "high",
+   "lon": 103.77637,
+   "lat": 1.35469,
+   "height_m": 163.63,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 167.95,
+    "srtm_surface": 182.95,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": 164.17,
+    "copdem_glo30": 175.68,
+    "diluviumdem_v1": null
+   },
+   "errors": {
+    "srtm_bare": 4.32,
+    "srtm_surface": 19.32,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": 0.54,
+    "copdem_glo30": 12.05,
+    "diluviumdem_v1": null
+   },
+   "max600": {}
+  },
+  {
+   "name": "Bukit Gombak",
+   "kind": "summit",
+   "confidence": "high",
+   "lon": 103.75769,
+   "lat": 1.36553,
+   "height_m": 139,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 138.95,
+    "srtm_surface": 138.95,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": 136.14,
+    "copdem_glo30": 139.7,
+    "diluviumdem_v1": null
+   },
+   "errors": {
+    "srtm_bare": -0.05,
+    "srtm_surface": -0.05,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": -2.86,
+    "copdem_glo30": 0.7,
+    "diluviumdem_v1": null
+   },
+   "max600": {}
+  },
+  {
+   "name": "Bukit Panjang hill",
+   "kind": "summit",
+   "confidence": "high",
+   "lon": 103.75681,
+   "lat": 1.37042,
+   "height_m": 112,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 117.95,
+    "srtm_surface": 119.95,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": 106.54,
+    "copdem_glo30": 114.09,
+    "diluviumdem_v1": null
+   },
+   "errors": {
+    "srtm_bare": 5.95,
+    "srtm_surface": 7.95,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": -5.46,
+    "copdem_glo30": 2.09,
+    "diluviumdem_v1": null
+   },
+   "max600": {}
+  },
+  {
+   "name": "Mount Faber (Faber Point)",
+   "kind": "summit",
+   "confidence": "high",
+   "lon": 103.81767,
+   "lat": 1.27353,
+   "height_m": 105,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 101.75,
+    "srtm_surface": 101.75,
+    "deltadtm_v1_1": 23.69,
+    "gedtm30_v1_2": 96.03,
+    "copdem_glo30": 106.34,
+    "diluviumdem_v1": null
+   },
+   "errors": {
+    "srtm_bare": -3.25,
+    "srtm_surface": -3.25,
+    "deltadtm_v1_1": -81.31,
+    "gedtm30_v1_2": -8.97,
+    "copdem_glo30": 1.34,
+    "diluviumdem_v1": null
+   },
+   "max600": {}
+  },
+  {
+   "name": "Telok Blangah Hill",
+   "kind": "summit",
+   "confidence": "high",
+   "lon": 103.81061,
+   "lat": 1.27889,
+   "height_m": 93,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 93.0,
+    "srtm_surface": 93.0,
+    "deltadtm_v1_1": 23.5,
+    "gedtm30_v1_2": 85.52,
+    "copdem_glo30": 96.88,
+    "diluviumdem_v1": null
+   },
+   "errors": {
+    "srtm_bare": 0.0,
+    "srtm_surface": 0.0,
+    "deltadtm_v1_1": -69.5,
+    "gedtm30_v1_2": -7.48,
+    "copdem_glo30": 3.88,
+    "diluviumdem_v1": null
+   },
+   "max600": {}
+  },
+  {
+   "name": "Bukit Batok",
+   "kind": "summit",
+   "confidence": "medium",
+   "lon": 103.76539,
+   "lat": 1.35178,
+   "height_m": 99.7,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 105.9,
+    "srtm_surface": 117.9,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": 103.22,
+    "copdem_glo30": 104.75,
+    "diluviumdem_v1": null
+   },
+   "errors": {
+    "srtm_bare": 6.2,
+    "srtm_surface": 18.2,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": 3.52,
+    "copdem_glo30": 5.05,
+    "diluviumdem_v1": null
+   },
+   "max600": {}
+  },
+  {
+   "name": "Mount Serapong",
+   "kind": "summit",
+   "confidence": "medium",
+   "lon": 103.83378,
+   "lat": 1.25053,
+   "height_m": 89.81,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 80.9,
+    "srtm_surface": 95.9,
+    "deltadtm_v1_1": 11.11,
+    "gedtm30_v1_2": 85.66,
+    "copdem_glo30": 99.49,
+    "diluviumdem_v1": null
+   },
+   "errors": {
+    "srtm_bare": -8.91,
+    "srtm_surface": 6.09,
+    "deltadtm_v1_1": -78.7,
+    "gedtm30_v1_2": -4.15,
+    "copdem_glo30": 9.68,
+    "diluviumdem_v1": null
+   },
+   "max600": {}
+  },
+  {
+   "name": "Kent Ridge summit",
+   "kind": "summit",
+   "confidence": "medium",
+   "lon": 103.77669,
+   "lat": 1.29572,
+   "height_m": 78,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 71.35,
+    "srtm_surface": 83.85,
+    "deltadtm_v1_1": 18.79,
+    "gedtm30_v1_2": 75.16,
+    "copdem_glo30": 83.03,
+    "diluviumdem_v1": null
+   },
+   "errors": {
+    "srtm_bare": -6.65,
+    "srtm_surface": 5.85,
+    "deltadtm_v1_1": -59.21,
+    "gedtm30_v1_2": -2.84,
+    "copdem_glo30": 5.03,
+    "diluviumdem_v1": null
+   },
+   "max600": {}
+  },
+  {
+   "name": "Fort Canning Hill",
+   "kind": "summit",
+   "confidence": "medium",
+   "lon": 103.84694,
+   "lat": 1.29444,
+   "height_m": 48,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 62.15,
+    "srtm_surface": 62.15,
+    "deltadtm_v1_1": 7.44,
+    "gedtm30_v1_2": 49.35,
+    "copdem_glo30": 54.17,
+    "diluviumdem_v1": 48.72
+   },
+   "errors": {
+    "srtm_bare": 14.15,
+    "srtm_surface": 14.15,
+    "deltadtm_v1_1": -40.56,
+    "gedtm30_v1_2": 1.35,
+    "copdem_glo30": 6.17,
+    "diluviumdem_v1": 0.72
+   },
+   "max600": {}
+  },
+  {
+   "name": "Pearl's Hill",
+   "kind": "summit",
+   "confidence": "medium",
+   "lon": 103.83994,
+   "lat": 1.28455,
+   "height_m": 47,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 56.3,
+    "srtm_surface": 65.95,
+    "deltadtm_v1_1": 12.22,
+    "gedtm30_v1_2": 54.41,
+    "copdem_glo30": 66.31,
+    "diluviumdem_v1": 53.33
+   },
+   "errors": {
+    "srtm_bare": 9.3,
+    "srtm_surface": 18.95,
+    "deltadtm_v1_1": -34.78,
+    "gedtm30_v1_2": 7.41,
+    "copdem_glo30": 19.31,
+    "diluviumdem_v1": 6.33
+   },
+   "max600": {}
+  },
+  {
+   "name": "Bukit Brown",
+   "kind": "summit",
+   "confidence": "medium",
+   "lon": 103.82625,
+   "lat": 1.33711,
+   "height_m": 48,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 42.95,
+    "srtm_surface": 57.95,
+    "deltadtm_v1_1": 24.82,
+    "gedtm30_v1_2": 43.99,
+    "copdem_glo30": 58.81,
+    "diluviumdem_v1": 39.08
+   },
+   "errors": {
+    "srtm_bare": -5.05,
+    "srtm_surface": 9.95,
+    "deltadtm_v1_1": -23.18,
+    "gedtm30_v1_2": -4.01,
+    "copdem_glo30": 10.81,
+    "diluviumdem_v1": -8.92
+   },
+   "max600": {}
+  },
+  {
+   "name": "Mount Sinai",
+   "kind": "summit",
+   "confidence": "medium",
+   "lon": 103.77902,
+   "lat": 1.31772,
+   "height_m": 36,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 37.05,
+    "srtm_surface": 58.05,
+    "deltadtm_v1_1": 23.87,
+    "gedtm30_v1_2": 38.07,
+    "copdem_glo30": 42.02,
+    "diluviumdem_v1": 37.39
+   },
+   "errors": {
+    "srtm_bare": 1.05,
+    "srtm_surface": 22.05,
+    "deltadtm_v1_1": -12.13,
+    "gedtm30_v1_2": 2.07,
+    "copdem_glo30": 6.02,
+    "diluviumdem_v1": 1.39
+   },
+   "max600": {}
+  },
+  {
+   "name": "Bukit Puaka (Pulau Ubin)",
+   "kind": "summit",
+   "confidence": "low",
+   "lon": 103.95948,
+   "lat": 1.40815,
+   "height_m": 75,
+   "tolerance_m": 3,
+   "scored": false,
+   "values": {
+    "srtm_bare": 13.95,
+    "srtm_surface": 28.95,
+    "deltadtm_v1_1": 3.91,
+    "gedtm30_v1_2": 31.37,
+    "copdem_glo30": 39.03,
+    "diluviumdem_v1": 21.68
+   },
+   "errors": {
+    "srtm_bare": -61.05,
+    "srtm_surface": -46.05,
+    "deltadtm_v1_1": -71.09,
+    "gedtm30_v1_2": -43.63,
+    "copdem_glo30": -35.97,
+    "diluviumdem_v1": -53.32
+   },
+   "max600": {}
+  },
+  {
+   "name": "Changi WSSS ARP (control tower)",
+   "kind": "aerodrome",
+   "confidence": "medium",
+   "lon": 103.98933,
+   "lat": 1.35921,
+   "height_m": 6.66,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 9.33,
+    "srtm_surface": 13.45,
+    "deltadtm_v1_1": 7.67,
+    "gedtm30_v1_2": 7.29,
+    "copdem_glo30": 8.17,
+    "diluviumdem_v1": 6.7
+   },
+   "errors": {
+    "srtm_bare": 2.67,
+    "srtm_surface": 6.79,
+    "deltadtm_v1_1": 1.01,
+    "gedtm30_v1_2": 0.63,
+    "copdem_glo30": 1.51,
+    "diluviumdem_v1": 0.04
+   },
+   "max600": {
+    "srtm_bare": 41.9,
+    "srtm_surface": 41.9,
+    "deltadtm_v1_1": 18.33,
+    "gedtm30_v1_2": 33.45,
+    "copdem_glo30": 34.3,
+    "diluviumdem_v1": 18.56
+   }
+  },
+  {
+   "name": "Changi THR 02L",
+   "kind": "aerodrome",
+   "confidence": "high",
+   "lon": 103.97745,
+   "lat": 1.34896,
+   "height_m": 6.64,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 8.83,
+    "srtm_surface": 8.83,
+    "deltadtm_v1_1": 6.44,
+    "gedtm30_v1_2": 5.62,
+    "copdem_glo30": 6.01,
+    "diluviumdem_v1": 6.97
+   },
+   "errors": {
+    "srtm_bare": 2.19,
+    "srtm_surface": 2.19,
+    "deltadtm_v1_1": -0.2,
+    "gedtm30_v1_2": -1.02,
+    "copdem_glo30": -0.63,
+    "diluviumdem_v1": 0.33
+   },
+   "max600": {
+    "srtm_bare": 23.0,
+    "srtm_surface": 25.0,
+    "deltadtm_v1_1": 10.94,
+    "gedtm30_v1_2": 24.26,
+    "copdem_glo30": 30.04,
+    "diluviumdem_v1": 15.73
+   }
+  },
+  {
+   "name": "Changi THR 20R (displaced)",
+   "kind": "aerodrome",
+   "confidence": "high",
+   "lon": 103.98891,
+   "lat": 1.37612,
+   "height_m": 3.98,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 1.92,
+    "srtm_surface": 1.92,
+    "deltadtm_v1_1": 4.38,
+    "gedtm30_v1_2": 4.05,
+    "copdem_glo30": 3.98,
+    "diluviumdem_v1": 3.66
+   },
+   "errors": {
+    "srtm_bare": -2.06,
+    "srtm_surface": -2.06,
+    "deltadtm_v1_1": 0.4,
+    "gedtm30_v1_2": 0.07,
+    "copdem_glo30": 0.0,
+    "diluviumdem_v1": -0.32
+   },
+   "max600": {
+    "srtm_bare": 33.0,
+    "srtm_surface": 35.0,
+    "deltadtm_v1_1": 8.09,
+    "gedtm30_v1_2": 30.62,
+    "copdem_glo30": 38.05,
+    "diluviumdem_v1": 28.15
+   }
+  },
+  {
+   "name": "Changi THR 02C",
+   "kind": "aerodrome",
+   "confidence": "high",
+   "lon": 103.98496,
+   "lat": 1.32875,
+   "height_m": 4.8,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 11.78,
+    "srtm_surface": 11.78,
+    "deltadtm_v1_1": 4.96,
+    "gedtm30_v1_2": 4.71,
+    "copdem_glo30": 4.5,
+    "diluviumdem_v1": 4.82
+   },
+   "errors": {
+    "srtm_bare": 6.98,
+    "srtm_surface": 6.98,
+    "deltadtm_v1_1": 0.16,
+    "gedtm30_v1_2": -0.09,
+    "copdem_glo30": -0.3,
+    "diluviumdem_v1": 0.02
+   },
+   "max600": {
+    "srtm_bare": 21.95,
+    "srtm_surface": 21.95,
+    "deltadtm_v1_1": 6.41,
+    "gedtm30_v1_2": 45.68,
+    "copdem_glo30": 50.17,
+    "diluviumdem_v1": 30.24
+   }
+  },
+  {
+   "name": "Changi THR 20C",
+   "kind": "aerodrome",
+   "confidence": "high",
+   "lon": 103.99902,
+   "lat": 1.36205,
+   "height_m": 4.8,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 6.85,
+    "srtm_surface": 6.85,
+    "deltadtm_v1_1": 4.43,
+    "gedtm30_v1_2": 4.18,
+    "copdem_glo30": 4.0,
+    "diluviumdem_v1": 4.93
+   },
+   "errors": {
+    "srtm_bare": 2.05,
+    "srtm_surface": 2.05,
+    "deltadtm_v1_1": -0.37,
+    "gedtm30_v1_2": -0.62,
+    "copdem_glo30": -0.8,
+    "diluviumdem_v1": 0.13
+   },
+   "max600": {
+    "srtm_bare": 35.6,
+    "srtm_surface": 35.6,
+    "deltadtm_v1_1": 9.0,
+    "gedtm30_v1_2": 16.72,
+    "copdem_glo30": 20.56,
+    "diluviumdem_v1": 13.95
+   }
+  },
+  {
+   "name": "Changi THR 02R",
+   "kind": "aerodrome",
+   "confidence": "high",
+   "lon": 103.99985,
+   "lat": 1.32239,
+   "height_m": 4.77,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 1.56,
+    "srtm_surface": 1.56,
+    "deltadtm_v1_1": 5.67,
+    "gedtm30_v1_2": 3.87,
+    "copdem_glo30": 5.19,
+    "diluviumdem_v1": 3.49
+   },
+   "errors": {
+    "srtm_bare": -3.21,
+    "srtm_surface": -3.21,
+    "deltadtm_v1_1": 0.9,
+    "gedtm30_v1_2": -0.9,
+    "copdem_glo30": 0.42,
+    "diluviumdem_v1": -1.28
+   },
+   "max600": {
+    "srtm_bare": 17.7,
+    "srtm_surface": 17.7,
+    "deltadtm_v1_1": 11.22,
+    "gedtm30_v1_2": 34.51,
+    "copdem_glo30": 34.49,
+    "diluviumdem_v1": 29.58
+   }
+  },
+  {
+   "name": "Changi THR 20L",
+   "kind": "aerodrome",
+   "confidence": "high",
+   "lon": 104.0139,
+   "lat": 1.35568,
+   "height_m": 4.71,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 4.98,
+    "srtm_surface": 4.98,
+    "deltadtm_v1_1": 4.85,
+    "gedtm30_v1_2": 4.5,
+    "copdem_glo30": 4.41,
+    "diluviumdem_v1": 4.26
+   },
+   "errors": {
+    "srtm_bare": 0.27,
+    "srtm_surface": 0.27,
+    "deltadtm_v1_1": 0.14,
+    "gedtm30_v1_2": -0.21,
+    "copdem_glo30": -0.3,
+    "diluviumdem_v1": -0.45
+   },
+   "max600": {
+    "srtm_bare": 16.95,
+    "srtm_surface": 16.95,
+    "deltadtm_v1_1": 9.54,
+    "gedtm30_v1_2": 15.95,
+    "copdem_glo30": 17.18,
+    "diluviumdem_v1": 17.44
+   }
+  },
+  {
+   "name": "Seletar WSSL ARP",
+   "kind": "aerodrome",
+   "confidence": "medium",
+   "lon": 103.86764,
+   "lat": 1.41696,
+   "height_m": 14,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 12.64,
+    "srtm_surface": 12.64,
+    "deltadtm_v1_1": 7.87,
+    "gedtm30_v1_2": 9.14,
+    "copdem_glo30": 10.0,
+    "diluviumdem_v1": 9.32
+   },
+   "errors": {
+    "srtm_bare": -1.36,
+    "srtm_surface": -1.36,
+    "deltadtm_v1_1": -6.13,
+    "gedtm30_v1_2": -4.86,
+    "copdem_glo30": -4.0,
+    "diluviumdem_v1": -4.68
+   },
+   "max600": {
+    "srtm_bare": 40.95,
+    "srtm_surface": 40.95,
+    "deltadtm_v1_1": 10.56,
+    "gedtm30_v1_2": 20.91,
+    "copdem_glo30": 26.85,
+    "diluviumdem_v1": 10.58
+   }
+  },
+  {
+   "name": "Seletar THR 03",
+   "kind": "aerodrome",
+   "confidence": "high",
+   "lon": 103.86216,
+   "lat": 1.40857,
+   "height_m": 14,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 10.09,
+    "srtm_surface": 10.09,
+    "deltadtm_v1_1": 10.97,
+    "gedtm30_v1_2": 12.38,
+    "copdem_glo30": 12.86,
+    "diluviumdem_v1": 13.28
+   },
+   "errors": {
+    "srtm_bare": -3.91,
+    "srtm_surface": -3.91,
+    "deltadtm_v1_1": -3.03,
+    "gedtm30_v1_2": -1.62,
+    "copdem_glo30": -1.14,
+    "diluviumdem_v1": -0.72
+   },
+   "max600": {
+    "srtm_bare": 28.0,
+    "srtm_surface": 30.0,
+    "deltadtm_v1_1": 19.12,
+    "gedtm30_v1_2": 24.52,
+    "copdem_glo30": 27.15,
+    "diluviumdem_v1": 20.69
+   }
+  },
+  {
+   "name": "Seletar THR 21",
+   "kind": "aerodrome",
+   "confidence": "high",
+   "lon": 103.87123,
+   "lat": 1.42244,
+   "height_m": 5,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 8.39,
+    "srtm_surface": 8.39,
+    "deltadtm_v1_1": 5.11,
+    "gedtm30_v1_2": 4.14,
+    "copdem_glo30": 4.81,
+    "diluviumdem_v1": 4.75
+   },
+   "errors": {
+    "srtm_bare": 3.39,
+    "srtm_surface": 3.39,
+    "deltadtm_v1_1": 0.11,
+    "gedtm30_v1_2": -0.86,
+    "copdem_glo30": -0.19,
+    "diluviumdem_v1": -0.25
+   },
+   "max600": {
+    "srtm_bare": 27.0,
+    "srtm_surface": 27.0,
+    "deltadtm_v1_1": 8.08,
+    "gedtm30_v1_2": 14.57,
+    "copdem_glo30": 19.57,
+    "diluviumdem_v1": 9.44
+   }
+  },
+  {
+   "name": "Paya Lebar Air Base WSAP",
+   "kind": "aerodrome",
+   "confidence": "medium",
+   "lon": 103.90953,
+   "lat": 1.36042,
+   "height_m": 20,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 15.53,
+    "srtm_surface": 15.53,
+    "deltadtm_v1_1": 14.69,
+    "gedtm30_v1_2": 14.27,
+    "copdem_glo30": 14.3,
+    "diluviumdem_v1": 13.71
+   },
+   "errors": {
+    "srtm_bare": -4.47,
+    "srtm_surface": -4.47,
+    "deltadtm_v1_1": -5.31,
+    "gedtm30_v1_2": -5.73,
+    "copdem_glo30": -5.7,
+    "diluviumdem_v1": -6.29
+   },
+   "max600": {
+    "srtm_bare": 39.3,
+    "srtm_surface": 47.0,
+    "deltadtm_v1_1": 24.5,
+    "gedtm30_v1_2": 43.5,
+    "copdem_glo30": 56.56,
+    "diluviumdem_v1": 37.69
+   }
+  },
+  {
+   "name": "Tengah Air Base WSAT",
+   "kind": "aerodrome",
+   "confidence": "medium",
+   "lon": 103.70828,
+   "lat": 1.38761,
+   "height_m": 15.24,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 14.0,
+    "srtm_surface": 14.0,
+    "deltadtm_v1_1": 12.83,
+    "gedtm30_v1_2": 11.9,
+    "copdem_glo30": 12.47,
+    "diluviumdem_v1": 12.15
+   },
+   "errors": {
+    "srtm_bare": -1.24,
+    "srtm_surface": -1.24,
+    "deltadtm_v1_1": -2.41,
+    "gedtm30_v1_2": -3.34,
+    "copdem_glo30": -2.77,
+    "diluviumdem_v1": -3.09
+   },
+   "max600": {
+    "srtm_bare": 30.0,
+    "srtm_surface": 30.0,
+    "deltadtm_v1_1": 18.71,
+    "gedtm30_v1_2": 22.77,
+    "copdem_glo30": 30.17,
+    "diluviumdem_v1": 19.07
+   }
+  },
+  {
+   "name": "Sembawang Air Base WSAG",
+   "kind": "aerodrome",
+   "confidence": "medium",
+   "lon": 103.81611,
+   "lat": 1.42667,
+   "height_m": 25.82,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 24.96,
+    "srtm_surface": 24.96,
+    "deltadtm_v1_1": 21.76,
+    "gedtm30_v1_2": 20.86,
+    "copdem_glo30": 21.49,
+    "diluviumdem_v1": 21.4
+   },
+   "errors": {
+    "srtm_bare": -0.86,
+    "srtm_surface": -0.86,
+    "deltadtm_v1_1": -4.06,
+    "gedtm30_v1_2": -4.96,
+    "copdem_glo30": -4.33,
+    "diluviumdem_v1": -4.42
+   },
+   "max600": {
+    "srtm_bare": 35.95,
+    "srtm_surface": 38.0,
+    "deltadtm_v1_1": 28.51,
+    "gedtm30_v1_2": 36.65,
+    "copdem_glo30": 37.04,
+    "diluviumdem_v1": 28.66
+   }
+  },
+  {
+   "name": "OSM aerodrome Sembawang",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.81038,
+   "lat": 1.42919,
+   "height_m": 26,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 26.86,
+    "srtm_surface": 41.25,
+    "deltadtm_v1_1": 28.91,
+    "gedtm30_v1_2": 30.0,
+    "copdem_glo30": 42.06,
+    "diluviumdem_v1": 27.45
+   },
+   "errors": {
+    "srtm_bare": 0.86,
+    "srtm_surface": 15.25,
+    "deltadtm_v1_1": 2.91,
+    "gedtm30_v1_2": 4.0,
+    "copdem_glo30": 16.06,
+    "diluviumdem_v1": 1.45
+   },
+   "max600": {}
+  },
+  {
+   "name": "OSM aerodrome Changi",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.99509,
+   "lat": 1.35128,
+   "height_m": 7,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 10.97,
+    "srtm_surface": 10.97,
+    "deltadtm_v1_1": 4.33,
+    "gedtm30_v1_2": 3.89,
+    "copdem_glo30": 3.89,
+    "diluviumdem_v1": 3.72
+   },
+   "errors": {
+    "srtm_bare": 3.97,
+    "srtm_surface": 3.97,
+    "deltadtm_v1_1": -2.67,
+    "gedtm30_v1_2": -3.11,
+    "copdem_glo30": -3.11,
+    "diluviumdem_v1": -3.28
+   },
+   "max600": {}
+  },
+  {
+   "name": "OSM aerodrome Paya Lebar",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.91174,
+   "lat": 1.3594,
+   "height_m": 20,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 23.68,
+    "srtm_surface": 37.89,
+    "deltadtm_v1_1": 16.38,
+    "gedtm30_v1_2": 24.22,
+    "copdem_glo30": 37.58,
+    "diluviumdem_v1": 24.5
+   },
+   "errors": {
+    "srtm_bare": 3.68,
+    "srtm_surface": 17.89,
+    "deltadtm_v1_1": -3.62,
+    "gedtm30_v1_2": 4.22,
+    "copdem_glo30": 17.58,
+    "diluviumdem_v1": 4.5
+   },
+   "max600": {}
+  },
+  {
+   "name": "OSM aerodrome Hang Nadim (Indonesia)",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 104.11933,
+   "lat": 1.12225,
+   "height_m": 38,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 23.02,
+    "srtm_surface": 23.02,
+    "deltadtm_v1_1": 21.36,
+    "gedtm30_v1_2": 20.51,
+    "copdem_glo30": 20.76,
+    "diluviumdem_v1": 20.24
+   },
+   "errors": {
+    "srtm_bare": -14.98,
+    "srtm_surface": -14.98,
+    "deltadtm_v1_1": -16.64,
+    "gedtm30_v1_2": -17.49,
+    "copdem_glo30": -17.24,
+    "diluviumdem_v1": -17.76
+   },
+   "max600": {}
+  },
+  {
+   "name": "Peng Kang Hill",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.66685,
+   "lat": 1.33382,
+   "height_m": 59,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 42.92,
+    "srtm_surface": 57.64,
+    "deltadtm_v1_1": 12.69,
+    "gedtm30_v1_2": 51.49,
+    "copdem_glo30": 57.67,
+    "diluviumdem_v1": 41.98
+   },
+   "errors": {
+    "srtm_bare": -16.08,
+    "srtm_surface": -1.36,
+    "deltadtm_v1_1": -46.31,
+    "gedtm30_v1_2": -7.51,
+    "copdem_glo30": -1.33,
+    "diluviumdem_v1": -17.02
+   },
+   "max600": {}
+  },
+  {
+   "name": "Bukit Pengerang (Malaysia)",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 104.10075,
+   "lat": 1.37715,
+   "height_m": 185,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 174.53,
+    "srtm_surface": 181.83,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": 171.98,
+    "copdem_glo30": 180.49,
+    "diluviumdem_v1": null
+   },
+   "errors": {
+    "srtm_bare": -10.47,
+    "srtm_surface": -3.17,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": -13.02,
+    "copdem_glo30": -4.51,
+    "diluviumdem_v1": null
+   },
+   "max600": {}
+  },
+  {
+   "name": "Bukit Tajam (Malaysia)",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.68722,
+   "lat": 1.44443,
+   "height_m": 44.1,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 43.72,
+    "srtm_surface": 43.72,
+    "deltadtm_v1_1": 3.19,
+    "gedtm30_v1_2": 33.82,
+    "copdem_glo30": 45.03,
+    "diluviumdem_v1": 31.45
+   },
+   "errors": {
+    "srtm_bare": -0.38,
+    "srtm_surface": -0.38,
+    "deltadtm_v1_1": -40.91,
+    "gedtm30_v1_2": -10.28,
+    "copdem_glo30": 0.93,
+    "diluviumdem_v1": -12.65
+   },
+   "max600": {}
+  },
+  {
+   "name": "Kent Ridge Park",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.79101,
+   "lat": 1.28314,
+   "height_m": 61,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 58.35,
+    "srtm_surface": 70.77,
+    "deltadtm_v1_1": 14.59,
+    "gedtm30_v1_2": 62.9,
+    "copdem_glo30": 70.26,
+    "diluviumdem_v1": 53.14
+   },
+   "errors": {
+    "srtm_bare": -2.65,
+    "srtm_surface": 9.77,
+    "deltadtm_v1_1": -46.41,
+    "gedtm30_v1_2": 1.9,
+    "copdem_glo30": 9.26,
+    "diluviumdem_v1": -7.86
+   },
+   "max600": {}
+  },
+  {
+   "name": "Jurong Hill",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.70786,
+   "lat": 1.31744,
+   "height_m": 60,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 53.99,
+    "srtm_surface": 60.43,
+    "deltadtm_v1_1": 7.83,
+    "gedtm30_v1_2": 56.34,
+    "copdem_glo30": 66.53,
+    "diluviumdem_v1": 46.98
+   },
+   "errors": {
+    "srtm_bare": -6.01,
+    "srtm_surface": 0.43,
+    "deltadtm_v1_1": -52.17,
+    "gedtm30_v1_2": -3.66,
+    "copdem_glo30": 6.53,
+    "diluviumdem_v1": -13.02
+   },
+   "max600": {}
+  },
+  {
+   "name": "Marina Hill",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.78636,
+   "lat": 1.28879,
+   "height_m": 50,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 53.99,
+    "srtm_surface": 65.66,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": 65.45,
+    "copdem_glo30": 64.21,
+    "diluviumdem_v1": 51.03
+   },
+   "errors": {
+    "srtm_bare": 3.99,
+    "srtm_surface": 15.66,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": 15.45,
+    "copdem_glo30": 14.21,
+    "diluviumdem_v1": 1.03
+   },
+   "max600": {}
+  },
+  {
+   "name": "Bajau Hill",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.66009,
+   "lat": 1.35225,
+   "height_m": 64,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 44.43,
+    "srtm_surface": 59.43,
+    "deltadtm_v1_1": 16.74,
+    "gedtm30_v1_2": 52.99,
+    "copdem_glo30": 61.98,
+    "diluviumdem_v1": 48.87
+   },
+   "errors": {
+    "srtm_bare": -19.57,
+    "srtm_surface": -4.57,
+    "deltadtm_v1_1": -47.26,
+    "gedtm30_v1_2": -11.01,
+    "copdem_glo30": -2.02,
+    "diluviumdem_v1": -15.13
+   },
+   "max600": {}
+  },
+  {
+   "name": "OSM peak 11406975880",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.6807,
+   "lat": 1.35524,
+   "height_m": 76,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 59.97,
+    "srtm_surface": 74.97,
+    "deltadtm_v1_1": 24.42,
+    "gedtm30_v1_2": 67.83,
+    "copdem_glo30": 75.95,
+    "diluviumdem_v1": 57.14
+   },
+   "errors": {
+    "srtm_bare": -16.03,
+    "srtm_surface": -1.03,
+    "deltadtm_v1_1": -51.58,
+    "gedtm30_v1_2": -8.17,
+    "copdem_glo30": -0.05,
+    "diluviumdem_v1": -18.86
+   },
+   "max600": {}
+  },
+  {
+   "name": "P. Salu",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.70664,
+   "lat": 1.21685,
+   "height_m": 13,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 0.0,
+    "srtm_surface": 0.0,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": 0.0,
+    "copdem_glo30": 0.0,
+    "diluviumdem_v1": 0.0
+   },
+   "errors": {
+    "srtm_bare": -13.0,
+    "srtm_surface": -13.0,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": -13.0,
+    "copdem_glo30": -13.0,
+    "diluviumdem_v1": -13.0
+   },
+   "max600": {}
+  },
+  {
+   "name": "P. Biola",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.74235,
+   "lat": 1.16412,
+   "height_m": 22,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 0.0,
+    "srtm_surface": 0.0,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": 0.0,
+    "copdem_glo30": 0.0,
+    "diluviumdem_v1": 0.0
+   },
+   "errors": {
+    "srtm_bare": -22.0,
+    "srtm_surface": -22.0,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": -22.0,
+    "copdem_glo30": -22.0,
+    "diluviumdem_v1": -22.0
+   },
+   "max600": {}
+  },
+  {
+   "name": "Pulau Subar Laut",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.83441,
+   "lat": 1.2139,
+   "height_m": 22,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 11.23,
+    "srtm_surface": 22.32,
+    "deltadtm_v1_1": 3.84,
+    "gedtm30_v1_2": 16.67,
+    "copdem_glo30": 25.62,
+    "diluviumdem_v1": 8.4
+   },
+   "errors": {
+    "srtm_bare": -10.77,
+    "srtm_surface": 0.32,
+    "deltadtm_v1_1": -18.16,
+    "gedtm30_v1_2": -5.33,
+    "copdem_glo30": 3.62,
+    "diluviumdem_v1": -13.6
+   },
+   "max600": {}
+  },
+  {
+   "name": "Pulau Subar Darat",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.83263,
+   "lat": 1.21601,
+   "height_m": 25,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 9.65,
+    "srtm_surface": 24.54,
+    "deltadtm_v1_1": 3.88,
+    "gedtm30_v1_2": 12.64,
+    "copdem_glo30": 22.96,
+    "diluviumdem_v1": 9.21
+   },
+   "errors": {
+    "srtm_bare": -15.35,
+    "srtm_surface": -0.46,
+    "deltadtm_v1_1": -21.12,
+    "gedtm30_v1_2": -12.36,
+    "copdem_glo30": -2.04,
+    "diluviumdem_v1": -15.79
+   },
+   "max600": {}
+  },
+  {
+   "name": "OSM peak 11673353763",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.68164,
+   "lat": 1.41046,
+   "height_m": 76,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 73.43,
+    "srtm_surface": 73.43,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": 72.94,
+    "copdem_glo30": 76.67,
+    "diluviumdem_v1": 68.13
+   },
+   "errors": {
+    "srtm_bare": -2.57,
+    "srtm_surface": -2.57,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": -3.06,
+    "copdem_glo30": 0.67,
+    "diluviumdem_v1": -7.87
+   },
+   "max600": {}
+  },
+  {
+   "name": "Bukit Kallang",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.80944,
+   "lat": 1.36135,
+   "height_m": 100,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 90.68,
+    "srtm_surface": 105.68,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": 91.76,
+    "copdem_glo30": 106.73,
+    "diluviumdem_v1": null
+   },
+   "errors": {
+    "srtm_bare": -9.32,
+    "srtm_surface": 5.68,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": -8.24,
+    "copdem_glo30": 6.73,
+    "diluviumdem_v1": null
+   },
+   "max600": {}
+  },
+  {
+   "name": "Tanjong Tajam Hill",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.92903,
+   "lat": 1.42217,
+   "height_m": 56,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 47.54,
+    "srtm_surface": 62.54,
+    "deltadtm_v1_1": 13.71,
+    "gedtm30_v1_2": 53.35,
+    "copdem_glo30": 62.53,
+    "diluviumdem_v1": 46.44
+   },
+   "errors": {
+    "srtm_bare": -8.46,
+    "srtm_surface": 6.54,
+    "deltadtm_v1_1": -42.29,
+    "gedtm30_v1_2": -2.65,
+    "copdem_glo30": 6.53,
+    "diluviumdem_v1": -9.56
+   },
+   "max600": {}
+  },
+  {
+   "name": "Rambutan Hill",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.67469,
+   "lat": 1.33791,
+   "height_m": 56,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 43.62,
+    "srtm_surface": 58.62,
+    "deltadtm_v1_1": 28.99,
+    "gedtm30_v1_2": 50.84,
+    "copdem_glo30": 65.26,
+    "diluviumdem_v1": 39.68
+   },
+   "errors": {
+    "srtm_bare": -12.38,
+    "srtm_surface": 2.62,
+    "deltadtm_v1_1": -27.01,
+    "gedtm30_v1_2": -5.16,
+    "copdem_glo30": 9.26,
+    "diluviumdem_v1": -16.32
+   },
+   "max600": {}
+  },
+  {
+   "name": "FOFO Hill",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.66388,
+   "lat": 1.33546,
+   "height_m": 56,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 40.73,
+    "srtm_surface": 55.73,
+    "deltadtm_v1_1": 7.72,
+    "gedtm30_v1_2": 44.39,
+    "copdem_glo30": 56.79,
+    "diluviumdem_v1": 35.38
+   },
+   "errors": {
+    "srtm_bare": -15.27,
+    "srtm_surface": -0.27,
+    "deltadtm_v1_1": -48.28,
+    "gedtm30_v1_2": -11.61,
+    "copdem_glo30": 0.79,
+    "diluviumdem_v1": -20.62
+   },
+   "max600": {}
+  },
+  {
+   "name": "Elephant Hill",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.6602,
+   "lat": 1.3423,
+   "height_m": 75,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 54.43,
+    "srtm_surface": 69.42,
+    "deltadtm_v1_1": 9.71,
+    "gedtm30_v1_2": 63.03,
+    "copdem_glo30": 72.01,
+    "diluviumdem_v1": 57.99
+   },
+   "errors": {
+    "srtm_bare": -20.57,
+    "srtm_surface": -5.58,
+    "deltadtm_v1_1": -65.29,
+    "gedtm30_v1_2": -11.97,
+    "copdem_glo30": -2.99,
+    "diluviumdem_v1": -17.01
+   },
+   "max600": {}
+  },
+  {
+   "name": "Botak Hill (Tekong)",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 104.04533,
+   "lat": 1.4033,
+   "height_m": 41,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 29.85,
+    "srtm_surface": 37.06,
+    "deltadtm_v1_1": 10.23,
+    "gedtm30_v1_2": 41.7,
+    "copdem_glo30": 46.2,
+    "diluviumdem_v1": 38.78
+   },
+   "errors": {
+    "srtm_bare": -11.15,
+    "srtm_surface": -3.94,
+    "deltadtm_v1_1": -30.77,
+    "gedtm30_v1_2": 0.7,
+    "copdem_glo30": 5.2,
+    "diluviumdem_v1": -2.22
+   },
+   "max600": {}
+  },
+  {
+   "name": "OSM peak 14181070513",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.79635,
+   "lat": 1.38197,
+   "height_m": 72,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 74.76,
+    "srtm_surface": 89.76,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": 76.0,
+    "copdem_glo30": 90.09,
+    "diluviumdem_v1": null
+   },
+   "errors": {
+    "srtm_bare": 2.76,
+    "srtm_surface": 17.76,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": 4.0,
+    "copdem_glo30": 18.09,
+    "diluviumdem_v1": null
+   },
+   "max600": {}
+  },
+  {
+   "name": "Bukit Peirce",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.81284,
+   "lat": 1.35974,
+   "height_m": 87,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 73.97,
+    "srtm_surface": 88.94,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": 83.48,
+    "copdem_glo30": 94.27,
+    "diluviumdem_v1": null
+   },
+   "errors": {
+    "srtm_bare": -13.03,
+    "srtm_surface": 1.94,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": -3.52,
+    "copdem_glo30": 7.27,
+    "diluviumdem_v1": null
+   },
+   "max600": {}
+  },
+  {
+   "name": "Bukit Saleh",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.78161,
+   "lat": 1.3662,
+   "height_m": 66,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 61.19,
+    "srtm_surface": 76.19,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": 64.38,
+    "copdem_glo30": 75.85,
+    "diluviumdem_v1": 52.11
+   },
+   "errors": {
+    "srtm_bare": -4.81,
+    "srtm_surface": 10.19,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": -1.62,
+    "copdem_glo30": 9.85,
+    "diluviumdem_v1": -13.89
+   },
+   "max600": {}
+  },
+  {
+   "name": "OSM peak 14205654943",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.67617,
+   "lat": 1.40888,
+   "height_m": 84,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 73.93,
+    "srtm_surface": 73.93,
+    "deltadtm_v1_1": 7.69,
+    "gedtm30_v1_2": 68.9,
+    "copdem_glo30": 75.52,
+    "diluviumdem_v1": 64.41
+   },
+   "errors": {
+    "srtm_bare": -10.07,
+    "srtm_surface": -10.07,
+    "deltadtm_v1_1": -76.31,
+    "gedtm30_v1_2": -15.1,
+    "copdem_glo30": -8.48,
+    "diluviumdem_v1": -19.59
+   },
+   "max600": {}
+  },
+  {
+   "name": "OSM peak 14205654945",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.65634,
+   "lat": 1.35265,
+   "height_m": 77,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 46.8,
+    "srtm_surface": 61.8,
+    "deltadtm_v1_1": 12.61,
+    "gedtm30_v1_2": 61.82,
+    "copdem_glo30": 67.06,
+    "diluviumdem_v1": 54.18
+   },
+   "errors": {
+    "srtm_bare": -30.2,
+    "srtm_surface": -15.2,
+    "deltadtm_v1_1": -64.39,
+    "gedtm30_v1_2": -15.18,
+    "copdem_glo30": -9.94,
+    "diluviumdem_v1": -22.82
+   },
+   "max600": {}
+  },
+  {
+   "name": "OSM peak 14205654946",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.66193,
+   "lat": 1.3516,
+   "height_m": 63,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 42.0,
+    "srtm_surface": 57.0,
+    "deltadtm_v1_1": 14.34,
+    "gedtm30_v1_2": 52.98,
+    "copdem_glo30": 58.61,
+    "diluviumdem_v1": 48.55
+   },
+   "errors": {
+    "srtm_bare": -21.0,
+    "srtm_surface": -6.0,
+    "deltadtm_v1_1": -48.66,
+    "gedtm30_v1_2": -10.02,
+    "copdem_glo30": -4.39,
+    "diluviumdem_v1": -14.45
+   },
+   "max600": {}
+  },
+  {
+   "name": "OSM peak 14205654947",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.6512,
+   "lat": 1.35396,
+   "height_m": 61,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 40.71,
+    "srtm_surface": 55.69,
+    "deltadtm_v1_1": 8.82,
+    "gedtm30_v1_2": 49.67,
+    "copdem_glo30": 59.4,
+    "diluviumdem_v1": 35.68
+   },
+   "errors": {
+    "srtm_bare": -20.29,
+    "srtm_surface": -5.31,
+    "deltadtm_v1_1": -52.18,
+    "gedtm30_v1_2": -11.33,
+    "copdem_glo30": -1.6,
+    "diluviumdem_v1": -25.32
+   },
+   "max600": {}
+  },
+  {
+   "name": "OSM peak 14205654948",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.67242,
+   "lat": 1.34043,
+   "height_m": 66,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 52.24,
+    "srtm_surface": 67.21,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": 58.09,
+    "copdem_glo30": 64.64,
+    "diluviumdem_v1": 46.59
+   },
+   "errors": {
+    "srtm_bare": -13.76,
+    "srtm_surface": 1.21,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": -7.91,
+    "copdem_glo30": -1.36,
+    "diluviumdem_v1": -19.41
+   },
+   "max600": {}
+  },
+  {
+   "name": "OSM peak 14205654949",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.67095,
+   "lat": 1.38933,
+   "height_m": 68,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 51.88,
+    "srtm_surface": 66.88,
+    "deltadtm_v1_1": 8.75,
+    "gedtm30_v1_2": 55.72,
+    "copdem_glo30": 70.44,
+    "diluviumdem_v1": 50.24
+   },
+   "errors": {
+    "srtm_bare": -16.12,
+    "srtm_surface": -1.12,
+    "deltadtm_v1_1": -59.25,
+    "gedtm30_v1_2": -12.28,
+    "copdem_glo30": 2.44,
+    "diluviumdem_v1": -17.76
+   },
+   "max600": {}
+  },
+  {
+   "name": "OSM peak 14205667502",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.77584,
+   "lat": 1.42272,
+   "height_m": 78,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 70.31,
+    "srtm_surface": 77.84,
+    "deltadtm_v1_1": 24.94,
+    "gedtm30_v1_2": 74.31,
+    "copdem_glo30": 83.08,
+    "diluviumdem_v1": null
+   },
+   "errors": {
+    "srtm_bare": -7.69,
+    "srtm_surface": -0.16,
+    "deltadtm_v1_1": -53.06,
+    "gedtm30_v1_2": -3.69,
+    "copdem_glo30": 5.08,
+    "diluviumdem_v1": null
+   },
+   "max600": {}
+  },
+  {
+   "name": "Farrer Road peak",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.80676,
+   "lat": 1.31713,
+   "height_m": 75,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 22.74,
+    "srtm_surface": 25.57,
+    "deltadtm_v1_1": 9.39,
+    "gedtm30_v1_2": 8.27,
+    "copdem_glo30": 8.98,
+    "diluviumdem_v1": 9.66
+   },
+   "errors": {
+    "srtm_bare": -52.26,
+    "srtm_surface": -49.43,
+    "deltadtm_v1_1": -65.61,
+    "gedtm30_v1_2": -66.73,
+    "copdem_glo30": -66.02,
+    "diluviumdem_v1": -65.34
+   },
+   "max600": {}
+  },
+  {
+   "name": "Temple Hill",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.98358,
+   "lat": 1.38397,
+   "height_m": 45,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 36.18,
+    "srtm_surface": 50.37,
+    "deltadtm_v1_1": 8.08,
+    "gedtm30_v1_2": 39.86,
+    "copdem_glo30": 49.52,
+    "diluviumdem_v1": 39.76
+   },
+   "errors": {
+    "srtm_bare": -8.82,
+    "srtm_surface": 5.37,
+    "deltadtm_v1_1": -36.92,
+    "gedtm30_v1_2": -5.14,
+    "copdem_glo30": 4.52,
+    "diluviumdem_v1": -5.24
+   },
+   "max600": {}
+  },
+  {
+   "name": "Fairy Point Hill",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.97534,
+   "lat": 1.38953,
+   "height_m": 28,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 24.93,
+    "srtm_surface": 34.08,
+    "deltadtm_v1_1": 4.3,
+    "gedtm30_v1_2": 31.77,
+    "copdem_glo30": 34.13,
+    "diluviumdem_v1": 26.14
+   },
+   "errors": {
+    "srtm_bare": -3.07,
+    "srtm_surface": 6.08,
+    "deltadtm_v1_1": -23.7,
+    "gedtm30_v1_2": 3.77,
+    "copdem_glo30": 6.13,
+    "diluviumdem_v1": -1.86
+   },
+   "max600": {}
+  },
+  {
+   "name": "Mount Imbiah",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.81471,
+   "lat": 1.25693,
+   "height_m": 62,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 47.12,
+    "srtm_surface": 62.01,
+    "deltadtm_v1_1": 8.85,
+    "gedtm30_v1_2": 58.93,
+    "copdem_glo30": 66.71,
+    "diluviumdem_v1": 49.29
+   },
+   "errors": {
+    "srtm_bare": -14.88,
+    "srtm_surface": 0.01,
+    "deltadtm_v1_1": -53.15,
+    "gedtm30_v1_2": -3.07,
+    "copdem_glo30": 4.71,
+    "diluviumdem_v1": -12.71
+   },
+   "max600": {}
+  },
+  {
+   "name": "OSM peak 14209845337",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.78275,
+   "lat": 1.42275,
+   "height_m": 83,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 70.08,
+    "srtm_surface": 84.85,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": 78.27,
+    "copdem_glo30": 85.33,
+    "diluviumdem_v1": null
+   },
+   "errors": {
+    "srtm_bare": -12.92,
+    "srtm_surface": 1.85,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": -4.73,
+    "copdem_glo30": 2.33,
+    "diluviumdem_v1": null
+   },
+   "max600": {}
+  },
+  {
+   "name": "OSM peak 14209845338",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.84274,
+   "lat": 1.37394,
+   "height_m": 46,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 52.87,
+    "srtm_surface": 52.87,
+    "deltadtm_v1_1": 21.57,
+    "gedtm30_v1_2": 42.64,
+    "copdem_glo30": 57.54,
+    "diluviumdem_v1": 39.43
+   },
+   "errors": {
+    "srtm_bare": 6.87,
+    "srtm_surface": 6.87,
+    "deltadtm_v1_1": -24.43,
+    "gedtm30_v1_2": -3.36,
+    "copdem_glo30": 11.54,
+    "diluviumdem_v1": -6.57
+   },
+   "max600": {}
+  },
+  {
+   "name": "Morison Hill",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.83906,
+   "lat": 1.29254,
+   "height_m": 15,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 7.18,
+    "srtm_surface": 11.72,
+    "deltadtm_v1_1": 5.29,
+    "gedtm30_v1_2": 17.22,
+    "copdem_glo30": 16.64,
+    "diluviumdem_v1": 12.46
+   },
+   "errors": {
+    "srtm_bare": -7.82,
+    "srtm_surface": -3.28,
+    "deltadtm_v1_1": -9.71,
+    "gedtm30_v1_2": 2.22,
+    "copdem_glo30": 1.64,
+    "diluviumdem_v1": -2.54
+   },
+   "max600": {}
+  },
+  {
+   "name": "Bukit Chandu",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.79406,
+   "lat": 1.27965,
+   "height_m": 48,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 38.02,
+    "srtm_surface": 51.3,
+    "deltadtm_v1_1": 9.6,
+    "gedtm30_v1_2": 51.47,
+    "copdem_glo30": 55.54,
+    "diluviumdem_v1": 41.58
+   },
+   "errors": {
+    "srtm_bare": -9.98,
+    "srtm_surface": 3.3,
+    "deltadtm_v1_1": -38.4,
+    "gedtm30_v1_2": 3.47,
+    "copdem_glo30": 7.54,
+    "diluviumdem_v1": -6.42
+   },
+   "max600": {}
+  },
+  {
+   "name": "Cairn Hill",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.83835,
+   "lat": 1.30764,
+   "height_m": 31,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 19.08,
+    "srtm_surface": 40.87,
+    "deltadtm_v1_1": 8.08,
+    "gedtm30_v1_2": 34.17,
+    "copdem_glo30": 36.78,
+    "diluviumdem_v1": 28.8
+   },
+   "errors": {
+    "srtm_bare": -11.92,
+    "srtm_surface": 9.87,
+    "deltadtm_v1_1": -22.92,
+    "gedtm30_v1_2": 3.17,
+    "copdem_glo30": 5.78,
+    "diluviumdem_v1": -2.2
+   },
+   "max600": {}
+  },
+  {
+   "name": "Tanglin Hill",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.81538,
+   "lat": 1.30192,
+   "height_m": 29,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 35.19,
+    "srtm_surface": 35.19,
+    "deltadtm_v1_1": 13.99,
+    "gedtm30_v1_2": 30.86,
+    "copdem_glo30": 33.89,
+    "diluviumdem_v1": 27.16
+   },
+   "errors": {
+    "srtm_bare": 6.19,
+    "srtm_surface": 6.19,
+    "deltadtm_v1_1": -15.01,
+    "gedtm30_v1_2": 1.86,
+    "copdem_glo30": 4.89,
+    "diluviumdem_v1": -1.84
+   },
+   "max600": {}
+  },
+  {
+   "name": "Mount Echo",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.82011,
+   "lat": 1.29555,
+   "height_m": 16,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 15.86,
+    "srtm_surface": 19.5,
+    "deltadtm_v1_1": 10.15,
+    "gedtm30_v1_2": 18.27,
+    "copdem_glo30": 19.11,
+    "diluviumdem_v1": 16.04
+   },
+   "errors": {
+    "srtm_bare": -0.14,
+    "srtm_surface": 3.5,
+    "deltadtm_v1_1": -5.85,
+    "gedtm30_v1_2": 2.27,
+    "copdem_glo30": 3.11,
+    "diluviumdem_v1": 0.04
+   },
+   "max600": {}
+  },
+  {
+   "name": "Mount Victoria",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.82798,
+   "lat": 1.31512,
+   "height_m": 29,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 13.02,
+    "srtm_surface": 39.05,
+    "deltadtm_v1_1": 20.51,
+    "gedtm30_v1_2": 32.01,
+    "copdem_glo30": 34.3,
+    "diluviumdem_v1": 23.79
+   },
+   "errors": {
+    "srtm_bare": -15.98,
+    "srtm_surface": 10.05,
+    "deltadtm_v1_1": -8.49,
+    "gedtm30_v1_2": 3.01,
+    "copdem_glo30": 5.3,
+    "diluviumdem_v1": -5.21
+   },
+   "max600": {}
+  },
+  {
+   "name": "Mount Pleasant",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.8338,
+   "lat": 1.33201,
+   "height_m": 36,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 41.69,
+    "srtm_surface": 45.5,
+    "deltadtm_v1_1": 8.95,
+    "gedtm30_v1_2": 35.05,
+    "copdem_glo30": 40.09,
+    "diluviumdem_v1": 34.57
+   },
+   "errors": {
+    "srtm_bare": 5.69,
+    "srtm_surface": 9.5,
+    "deltadtm_v1_1": -27.05,
+    "gedtm30_v1_2": -0.95,
+    "copdem_glo30": 4.09,
+    "diluviumdem_v1": -1.43
+   },
+   "max600": {}
+  },
+  {
+   "name": "Military Hill",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.77752,
+   "lat": 1.32426,
+   "height_m": 58,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 48.73,
+    "srtm_surface": 63.73,
+    "deltadtm_v1_1": 26.15,
+    "gedtm30_v1_2": 48.84,
+    "copdem_glo30": 57.09,
+    "diluviumdem_v1": 46.81
+   },
+   "errors": {
+    "srtm_bare": -9.27,
+    "srtm_surface": 5.73,
+    "deltadtm_v1_1": -31.85,
+    "gedtm30_v1_2": -9.16,
+    "copdem_glo30": -0.91,
+    "diluviumdem_v1": -11.19
+   },
+   "max600": {}
+  },
+  {
+   "name": "Bungalow Hill",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.78,
+   "lat": 1.32261,
+   "height_m": 49,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 56.0,
+    "srtm_surface": 71.41,
+    "deltadtm_v1_1": 24.22,
+    "gedtm30_v1_2": 51.54,
+    "copdem_glo30": 63.26,
+    "diluviumdem_v1": 53.93
+   },
+   "errors": {
+    "srtm_bare": 7.0,
+    "srtm_surface": 22.41,
+    "deltadtm_v1_1": -24.78,
+    "gedtm30_v1_2": 2.54,
+    "copdem_glo30": 14.26,
+    "diluviumdem_v1": 4.93
+   },
+   "max600": {}
+  },
+  {
+   "name": "Bukit Stinga",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.77415,
+   "lat": 1.3079,
+   "height_m": 29,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 24.48,
+    "srtm_surface": 30.96,
+    "deltadtm_v1_1": 19.47,
+    "gedtm30_v1_2": 29.11,
+    "copdem_glo30": 37.01,
+    "diluviumdem_v1": 23.47
+   },
+   "errors": {
+    "srtm_bare": -4.52,
+    "srtm_surface": 1.96,
+    "deltadtm_v1_1": -9.53,
+    "gedtm30_v1_2": 0.11,
+    "copdem_glo30": 8.01,
+    "diluviumdem_v1": -5.53
+   },
+   "max600": {}
+  },
+  {
+   "name": "Rifle Hill",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.78871,
+   "lat": 1.32478,
+   "height_m": 33,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 26.68,
+    "srtm_surface": 41.68,
+    "deltadtm_v1_1": 13.74,
+    "gedtm30_v1_2": 39.18,
+    "copdem_glo30": 51.57,
+    "diluviumdem_v1": 28.94
+   },
+   "errors": {
+    "srtm_bare": -6.32,
+    "srtm_surface": 8.68,
+    "deltadtm_v1_1": -19.26,
+    "gedtm30_v1_2": 6.18,
+    "copdem_glo30": 18.57,
+    "diluviumdem_v1": -4.06
+   },
+   "max600": {}
+  },
+  {
+   "name": "OSM peak 14269715630",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.82302,
+   "lat": 1.3305,
+   "height_m": 43,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 39.24,
+    "srtm_surface": 54.24,
+    "deltadtm_v1_1": 16.48,
+    "gedtm30_v1_2": 41.39,
+    "copdem_glo30": 50.62,
+    "diluviumdem_v1": 30.53
+   },
+   "errors": {
+    "srtm_bare": -3.76,
+    "srtm_surface": 11.24,
+    "deltadtm_v1_1": -26.52,
+    "gedtm30_v1_2": -1.61,
+    "copdem_glo30": 7.62,
+    "diluviumdem_v1": -12.47
+   },
+   "max600": {}
+  },
+  {
+   "name": "OSM peak 14290582064",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.78164,
+   "lat": 1.42536,
+   "height_m": 73,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 56.55,
+    "srtm_surface": 71.45,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": 71.39,
+    "copdem_glo30": 74.89,
+    "diluviumdem_v1": 60.09
+   },
+   "errors": {
+    "srtm_bare": -16.45,
+    "srtm_surface": -1.55,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": -1.61,
+    "copdem_glo30": 1.89,
+    "diluviumdem_v1": -12.91
+   },
+   "max600": {}
+  },
+  {
+   "name": "OSM peak 14290582065",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.78806,
+   "lat": 1.42056,
+   "height_m": 61,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 49.93,
+    "srtm_surface": 64.84,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": 57.22,
+    "copdem_glo30": 65.29,
+    "diluviumdem_v1": 53.97
+   },
+   "errors": {
+    "srtm_bare": -11.07,
+    "srtm_surface": 3.84,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": -3.78,
+    "copdem_glo30": 4.29,
+    "diluviumdem_v1": -7.03
+   },
+   "max600": {}
+  },
+  {
+   "name": "OSM peak 14290582066",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.77738,
+   "lat": 1.42406,
+   "height_m": 62,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 58.84,
+    "srtm_surface": 73.84,
+    "deltadtm_v1_1": 27.41,
+    "gedtm30_v1_2": 62.2,
+    "copdem_glo30": 72.4,
+    "diluviumdem_v1": 54.28
+   },
+   "errors": {
+    "srtm_bare": -3.16,
+    "srtm_surface": 11.84,
+    "deltadtm_v1_1": -34.59,
+    "gedtm30_v1_2": 0.2,
+    "copdem_glo30": 10.4,
+    "diluviumdem_v1": -7.72
+   },
+   "max600": {}
+  },
+  {
+   "name": "OSM peak 14290582067",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.75834,
+   "lat": 1.34032,
+   "height_m": 47,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 33.85,
+    "srtm_surface": 48.88,
+    "deltadtm_v1_1": 12.97,
+    "gedtm30_v1_2": 45.41,
+    "copdem_glo30": 47.49,
+    "diluviumdem_v1": 35.49
+   },
+   "errors": {
+    "srtm_bare": -13.15,
+    "srtm_surface": 1.88,
+    "deltadtm_v1_1": -34.03,
+    "gedtm30_v1_2": -1.59,
+    "copdem_glo30": 0.49,
+    "diluviumdem_v1": -11.51
+   },
+   "max600": {}
+  },
+  {
+   "name": "OSM peak 14290582068",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.77882,
+   "lat": 1.37651,
+   "height_m": 42,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 35.13,
+    "srtm_surface": 45.81,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": 39.59,
+    "copdem_glo30": 53.44,
+    "diluviumdem_v1": 33.34
+   },
+   "errors": {
+    "srtm_bare": -6.87,
+    "srtm_surface": 3.81,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": -2.41,
+    "copdem_glo30": 11.44,
+    "diluviumdem_v1": -8.66
+   },
+   "max600": {}
+  },
+  {
+   "name": "OSM peak 14295378488",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.78703,
+   "lat": 1.42328,
+   "height_m": 72,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 61.4,
+    "srtm_surface": 76.33,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": 70.02,
+    "copdem_glo30": 78.8,
+    "diluviumdem_v1": null
+   },
+   "errors": {
+    "srtm_bare": -10.6,
+    "srtm_surface": 4.33,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": -1.98,
+    "copdem_glo30": 6.8,
+    "diluviumdem_v1": null
+   },
+   "max600": {}
+  },
+  {
+   "name": "OSM peak 14295378489",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.78726,
+   "lat": 1.41672,
+   "height_m": 62,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 51.85,
+    "srtm_surface": 65.56,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": 58.93,
+    "copdem_glo30": 67.99,
+    "diluviumdem_v1": 52.7
+   },
+   "errors": {
+    "srtm_bare": -10.15,
+    "srtm_surface": 3.56,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": -3.07,
+    "copdem_glo30": 5.99,
+    "diluviumdem_v1": -9.3
+   },
+   "max600": {}
+  },
+  {
+   "name": "OSM peak 14295403537",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.68623,
+   "lat": 1.34549,
+   "height_m": 54,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 50.24,
+    "srtm_surface": 56.71,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": 53.77,
+    "copdem_glo30": 58.89,
+    "diluviumdem_v1": 42.95
+   },
+   "errors": {
+    "srtm_bare": -3.76,
+    "srtm_surface": 2.71,
+    "deltadtm_v1_1": null,
+    "gedtm30_v1_2": -0.23,
+    "copdem_glo30": 4.89,
+    "diluviumdem_v1": -11.05
+   },
+   "max600": {}
+  },
+  {
+   "name": "Gunner Kop",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.77266,
+   "lat": 1.29541,
+   "height_m": 44,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 46.96,
+    "srtm_surface": 59.58,
+    "deltadtm_v1_1": 15.81,
+    "gedtm30_v1_2": 50.73,
+    "copdem_glo30": 54.98,
+    "diluviumdem_v1": 43.26
+   },
+   "errors": {
+    "srtm_bare": 2.96,
+    "srtm_surface": 15.58,
+    "deltadtm_v1_1": -28.19,
+    "gedtm30_v1_2": 6.73,
+    "copdem_glo30": 10.98,
+    "diluviumdem_v1": -0.74
+   },
+   "max600": {}
+  },
+  {
+   "name": "Bare Hill",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.78353,
+   "lat": 1.28994,
+   "height_m": 62,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 49.98,
+    "srtm_surface": 61.1,
+    "deltadtm_v1_1": 21.86,
+    "gedtm30_v1_2": 57.6,
+    "copdem_glo30": 68.99,
+    "diluviumdem_v1": 47.46
+   },
+   "errors": {
+    "srtm_bare": -12.02,
+    "srtm_surface": -0.9,
+    "deltadtm_v1_1": -40.14,
+    "gedtm30_v1_2": -4.4,
+    "copdem_glo30": 6.99,
+    "diluviumdem_v1": -14.54
+   },
+   "max600": {}
+  },
+  {
+   "name": "South Ridges",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.78059,
+   "lat": 1.2874,
+   "height_m": 39,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 19.69,
+    "srtm_surface": 34.84,
+    "deltadtm_v1_1": 14.72,
+    "gedtm30_v1_2": 36.93,
+    "copdem_glo30": 41.85,
+    "diluviumdem_v1": 24.2
+   },
+   "errors": {
+    "srtm_bare": -19.31,
+    "srtm_surface": -4.16,
+    "deltadtm_v1_1": -24.28,
+    "gedtm30_v1_2": -2.07,
+    "copdem_glo30": 2.85,
+    "diluviumdem_v1": -14.8
+   },
+   "max600": {}
+  },
+  {
+   "name": "Russell's Hill",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.7975,
+   "lat": 1.27665,
+   "height_m": 18,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 12.18,
+    "srtm_surface": 26.45,
+    "deltadtm_v1_1": 19.01,
+    "gedtm30_v1_2": 27.04,
+    "copdem_glo30": 30.99,
+    "diluviumdem_v1": 15.25
+   },
+   "errors": {
+    "srtm_bare": -5.82,
+    "srtm_surface": 8.45,
+    "deltadtm_v1_1": 1.01,
+    "gedtm30_v1_2": 9.04,
+    "copdem_glo30": 12.99,
+    "diluviumdem_v1": -2.75
+   },
+   "max600": {}
+  },
+  {
+   "name": "Grave Hill",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.83895,
+   "lat": 1.33612,
+   "height_m": 30,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 41.6,
+    "srtm_surface": 41.63,
+    "deltadtm_v1_1": 7.34,
+    "gedtm30_v1_2": 35.03,
+    "copdem_glo30": 41.61,
+    "diluviumdem_v1": 25.12
+   },
+   "errors": {
+    "srtm_bare": 11.6,
+    "srtm_surface": 11.63,
+    "deltadtm_v1_1": -22.66,
+    "gedtm30_v1_2": 5.03,
+    "copdem_glo30": 11.61,
+    "diluviumdem_v1": -4.88
+   },
+   "max600": {}
+  },
+  {
+   "name": "Mount Siloso",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.80849,
+   "lat": 1.25842,
+   "height_m": 45,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 31.94,
+    "srtm_surface": 44.75,
+    "deltadtm_v1_1": 4.29,
+    "gedtm30_v1_2": 33.16,
+    "copdem_glo30": 43.14,
+    "diluviumdem_v1": 39.52
+   },
+   "errors": {
+    "srtm_bare": -13.06,
+    "srtm_surface": -0.25,
+    "deltadtm_v1_1": -40.71,
+    "gedtm30_v1_2": -11.84,
+    "copdem_glo30": -1.86,
+    "diluviumdem_v1": -5.48
+   },
+   "max600": {}
+  },
+  {
+   "name": "Bukit Batok Hillside Park",
+   "kind": "spot",
+   "confidence": "medium",
+   "lon": 103.7448,
+   "lat": 1.359,
+   "height_m": 67,
+   "tolerance_m": 3,
+   "scored": true,
+   "values": {
+    "srtm_bare": 58.96,
+    "srtm_surface": 75.1,
+    "deltadtm_v1_1": 20.28,
+    "gedtm30_v1_2": 59.57,
+    "copdem_glo30": 67.43,
+    "diluviumdem_v1": 54.01
+   },
+   "errors": {
+    "srtm_bare": -8.04,
+    "srtm_surface": 8.1,
+    "deltadtm_v1_1": -46.72,
+    "gedtm30_v1_2": -7.43,
+    "copdem_glo30": 0.43,
+    "diluviumdem_v1": -12.99
+   },
+   "max600": {}
+  }
+ ],
+ "building_test": {
+  "footprints_over_400m2_and_20m": 17539,
+  "with_usable_ring": 17539,
+  "wide_ring_cells": 122949
+ },
+ "flat_zones": [
+  {
+   "name": "Changi runway 02L/20R",
+   "kind": "runway",
+   "limit_m": 1.5,
+   "expected_height_m": 5.3,
+   "bbox": {
+    "srtm_bare": {
+     "stdev": 6.95,
+     "median": 8.95,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 7.8,
+     "median": 9.1,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 2.51,
+     "median": 5.12,
+     "nan_pct": 0.0
+    },
+    "gedtm30_v1_2": {
+     "stdev": 6.08,
+     "median": 5.09,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 7.57,
+     "median": 5.27,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 4.33,
+     "median": 5.25,
+     "nan_pct": 0.0
+    }
+   },
+   "clipped": {
+    "srtm_bare": {
+     "stdev": 3.71,
+     "median": 7.05,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 3.71,
+     "median": 7.05,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 0.73,
+     "median": 4.51,
+     "nan_pct": 0.0
+    },
+    "gedtm30_v1_2": {
+     "stdev": 0.66,
+     "median": 4.09,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 0.72,
+     "median": 4.09,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 0.88,
+     "median": 5.12,
+     "nan_pct": 0.0
+    }
+   }
+  },
+  {
+   "name": "Changi runway 02C/20C",
+   "kind": "runway",
+   "limit_m": 1.5,
+   "expected_height_m": 4.8,
+   "bbox": {
+    "srtm_bare": {
+     "stdev": 5.15,
+     "median": 7.0,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 5.81,
+     "median": 7.0,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 1.62,
+     "median": 4.75,
+     "nan_pct": 1.5
+    },
+    "gedtm30_v1_2": {
+     "stdev": 5.05,
+     "median": 4.99,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 5.88,
+     "median": 4.7,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 3.49,
+     "median": 5.09,
+     "nan_pct": 0.0
+    }
+   },
+   "clipped": {
+    "srtm_bare": {
+     "stdev": 3.1,
+     "median": 7.95,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 3.1,
+     "median": 7.95,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 0.22,
+     "median": 4.49,
+     "nan_pct": 0.0
+    },
+    "gedtm30_v1_2": {
+     "stdev": 0.32,
+     "median": 3.99,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 0.22,
+     "median": 4.05,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 0.31,
+     "median": 4.67,
+     "nan_pct": 0.0
+    }
+   }
+  },
+  {
+   "name": "Changi runway 02R/20L",
+   "kind": "runway",
+   "limit_m": 1.5,
+   "expected_height_m": 4.74,
+   "bbox": {
+    "srtm_bare": {
+     "stdev": 3.06,
+     "median": 0.0,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 3.06,
+     "median": 0.0,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 0.65,
+     "median": 4.91,
+     "nan_pct": 0.3
+    },
+    "gedtm30_v1_2": {
+     "stdev": 3.05,
+     "median": 5.41,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 3.47,
+     "median": 6.42,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 2.94,
+     "median": 5.22,
+     "nan_pct": 0.0
+    }
+   },
+   "clipped": {
+    "srtm_bare": {
+     "stdev": 3.35,
+     "median": 5.05,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 3.35,
+     "median": 5.05,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 0.38,
+     "median": 4.89,
+     "nan_pct": 0.0
+    },
+    "gedtm30_v1_2": {
+     "stdev": 1.02,
+     "median": 4.12,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 1.05,
+     "median": 4.46,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 0.97,
+     "median": 4.52,
+     "nan_pct": 0.0
+    }
+   }
+  },
+  {
+   "name": "Changi East runway 03/21",
+   "kind": "runway",
+   "limit_m": 1.5,
+   "expected_height_m": null,
+   "bbox": {
+    "srtm_bare": {
+     "stdev": 2.66,
+     "median": 0.0,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 2.91,
+     "median": 0.0,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 0.59,
+     "median": 4.74,
+     "nan_pct": 15.5
+    },
+    "gedtm30_v1_2": {
+     "stdev": 2.9,
+     "median": 3.3,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 3.85,
+     "median": 4.56,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 1.96,
+     "median": 4.15,
+     "nan_pct": 0.0
+    }
+   },
+   "clipped": {
+    "srtm_bare": {
+     "stdev": 3.2,
+     "median": 0.0,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 3.2,
+     "median": 0.0,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 0.53,
+     "median": 4.9,
+     "nan_pct": 2.8
+    },
+    "gedtm30_v1_2": {
+     "stdev": 2.34,
+     "median": 3.18,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 3.25,
+     "median": 4.48,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 1.4,
+     "median": 4.38,
+     "nan_pct": 0.0
+    }
+   }
+  },
+  {
+   "name": "Seletar runway 03/21",
+   "kind": "runway",
+   "limit_m": 3,
+   "expected_height_m": 10,
+   "bbox": {
+    "srtm_bare": {
+     "stdev": 5.09,
+     "median": 12.95,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 5.19,
+     "median": 13.0,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 1.73,
+     "median": 7.8,
+     "nan_pct": 1.6
+    },
+    "gedtm30_v1_2": {
+     "stdev": 2.84,
+     "median": 7.85,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 3.36,
+     "median": 8.6,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 2.92,
+     "median": 7.34,
+     "nan_pct": 0.0
+    }
+   },
+   "clipped": {
+    "srtm_bare": {
+     "stdev": 4.3,
+     "median": 12.9,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 4.3,
+     "median": 12.9,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 1.78,
+     "median": 8.83,
+     "nan_pct": 0.0
+    },
+    "gedtm30_v1_2": {
+     "stdev": 2.42,
+     "median": 8.9,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 2.24,
+     "median": 10.01,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 2.44,
+     "median": 9.28,
+     "nan_pct": 0.0
+    }
+   }
+  },
+  {
+   "name": "Paya Lebar runway 02/20",
+   "kind": "runway",
+   "limit_m": 1.5,
+   "expected_height_m": null,
+   "bbox": {
+    "srtm_bare": {
+     "stdev": 8.49,
+     "median": 18.95,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 10.32,
+     "median": 19.0,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 4.76,
+     "median": 15.81,
+     "nan_pct": 0.6
+    },
+    "gedtm30_v1_2": {
+     "stdev": 9.18,
+     "median": 15.11,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 12.28,
+     "median": 15.96,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 8.27,
+     "median": 14.03,
+     "nan_pct": 0.0
+    }
+   },
+   "clipped": {
+    "srtm_bare": {
+     "stdev": 4.16,
+     "median": 18.85,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 4.16,
+     "median": 18.85,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 3.23,
+     "median": 14.74,
+     "nan_pct": 0.0
+    },
+    "gedtm30_v1_2": {
+     "stdev": 3.11,
+     "median": 14.43,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 3.24,
+     "median": 14.35,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 3.62,
+     "median": 13.89,
+     "nan_pct": 0.0
+    }
+   }
+  },
+  {
+   "name": "Tengah runway 18/36 (east)",
+   "kind": "runway",
+   "limit_m": 1.5,
+   "expected_height_m": null,
+   "bbox": {
+    "srtm_bare": {
+     "stdev": 3.2,
+     "median": 16.05,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 3.2,
+     "median": 16.05,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 1.62,
+     "median": 13.93,
+     "nan_pct": 0.0
+    },
+    "gedtm30_v1_2": {
+     "stdev": 1.87,
+     "median": 13.03,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 2.21,
+     "median": 13.58,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 2.21,
+     "median": 13.05,
+     "nan_pct": 0.0
+    }
+   },
+   "clipped": {
+    "srtm_bare": {
+     "stdev": 3.19,
+     "median": 16.95,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 3.19,
+     "median": 16.95,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 1.27,
+     "median": 14.34,
+     "nan_pct": 0.0
+    },
+    "gedtm30_v1_2": {
+     "stdev": 1.59,
+     "median": 13.46,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 1.37,
+     "median": 13.99,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 1.66,
+     "median": 14.02,
+     "nan_pct": 0.0
+    }
+   }
+  },
+  {
+   "name": "Tengah runway 18/36 (west)",
+   "kind": "runway",
+   "limit_m": 1.5,
+   "expected_height_m": null,
+   "bbox": {
+    "srtm_bare": {
+     "stdev": 2.75,
+     "median": 20.0,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 3.28,
+     "median": 20.0,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 1.9,
+     "median": 17.19,
+     "nan_pct": 0.0
+    },
+    "gedtm30_v1_2": {
+     "stdev": 2.7,
+     "median": 17.73,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 2.64,
+     "median": 18.65,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 2.39,
+     "median": 16.87,
+     "nan_pct": 0.0
+    }
+   },
+   "clipped": {
+    "srtm_bare": {
+     "stdev": 3.68,
+     "median": 20.0,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 3.68,
+     "median": 20.0,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 1.34,
+     "median": 17.08,
+     "nan_pct": 0.0
+    },
+    "gedtm30_v1_2": {
+     "stdev": 1.0,
+     "median": 17.78,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 0.31,
+     "median": 18.68,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 1.9,
+     "median": 17.44,
+     "nan_pct": 0.0
+    }
+   }
+  },
+  {
+   "name": "Sembawang runway 04/22",
+   "kind": "runway",
+   "limit_m": 3,
+   "expected_height_m": null,
+   "bbox": {
+    "srtm_bare": {
+     "stdev": 6.98,
+     "median": 26.0,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 7.92,
+     "median": 28.1,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 3.88,
+     "median": 23.82,
+     "nan_pct": 6.4
+    },
+    "gedtm30_v1_2": {
+     "stdev": 6.12,
+     "median": 24.1,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 8.12,
+     "median": 26.49,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 5.7,
+     "median": 23.77,
+     "nan_pct": 0.0
+    }
+   },
+   "clipped": {
+    "srtm_bare": {
+     "stdev": 8.23,
+     "median": 23.0,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 8.23,
+     "median": 23.0,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 4.53,
+     "median": 22.92,
+     "nan_pct": 3.3
+    },
+    "gedtm30_v1_2": {
+     "stdev": 4.59,
+     "median": 22.43,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 4.61,
+     "median": 22.97,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 6.09,
+     "median": 19.36,
+     "nan_pct": 0.0
+    }
+   }
+  },
+  {
+   "name": "MacRitchie Reservoir",
+   "kind": "reservoir",
+   "limit_m": 1,
+   "expected_height_m": null,
+   "bbox": {
+    "srtm_bare": {
+     "stdev": 9.48,
+     "median": 27.7,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 12.42,
+     "median": 32.1,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 4.19,
+     "median": 18.88,
+     "nan_pct": 23.3
+    },
+    "gedtm30_v1_2": {
+     "stdev": 9.62,
+     "median": 21.0,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 14.17,
+     "median": 29.46,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 9.17,
+     "median": 19.92,
+     "nan_pct": 0.0
+    }
+   },
+   "clipped": {
+    "srtm_bare": {
+     "stdev": 3.79,
+     "median": 20.15,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 5.53,
+     "median": 21.0,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 1.55,
+     "median": 16.03,
+     "nan_pct": 98.5
+    },
+    "gedtm30_v1_2": {
+     "stdev": 1.26,
+     "median": 14.0,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 0.6,
+     "median": 13.0,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 0.24,
+     "median": 13.0,
+     "nan_pct": 0.0
+    }
+   }
+  },
+  {
+   "name": "Upper Peirce Reservoir",
+   "kind": "reservoir",
+   "limit_m": 1,
+   "expected_height_m": null,
+   "bbox": {
+    "srtm_bare": {
+     "stdev": 7.67,
+     "median": 45.6,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 10.78,
+     "median": 51.05,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 2.09,
+     "median": 27.24,
+     "nan_pct": 90.5
+    },
+    "gedtm30_v1_2": {
+     "stdev": 8.83,
+     "median": 38.65,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 12.04,
+     "median": 47.61,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 6.3,
+     "median": 39.0,
+     "nan_pct": 2.3
+    }
+   },
+   "clipped": {
+    "srtm_bare": {
+     "stdev": 3.52,
+     "median": 42.45,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 4.79,
+     "median": 42.95,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": null,
+     "median": null,
+     "nan_pct": 100.0
+    },
+    "gedtm30_v1_2": {
+     "stdev": 0.93,
+     "median": 38.0,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 0.28,
+     "median": 39.0,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 0.23,
+     "median": 39.0,
+     "nan_pct": 0.0
+    }
+   }
+  },
+  {
+   "name": "Lower Peirce Reservoir",
+   "kind": "reservoir",
+   "limit_m": 1,
+   "expected_height_m": null,
+   "bbox": {
+    "srtm_bare": {
+     "stdev": 9.09,
+     "median": 33.2,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 10.92,
+     "median": 35.05,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 3.38,
+     "median": 23.88,
+     "nan_pct": 31.0
+    },
+    "gedtm30_v1_2": {
+     "stdev": 8.94,
+     "median": 23.26,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 12.21,
+     "median": 30.73,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 7.1,
+     "median": 23.35,
+     "nan_pct": 0.0
+    }
+   },
+   "clipped": {
+    "srtm_bare": {
+     "stdev": 4.26,
+     "median": 22.0,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 4.95,
+     "median": 22.67,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": null,
+     "median": null,
+     "nan_pct": 99.4
+    },
+    "gedtm30_v1_2": {
+     "stdev": 2.53,
+     "median": 15.47,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 0.26,
+     "median": 18.0,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 0.15,
+     "median": 18.0,
+     "nan_pct": 0.0
+    }
+   }
+  },
+  {
+   "name": "Upper Seletar Reservoir",
+   "kind": "reservoir",
+   "limit_m": 1,
+   "expected_height_m": null,
+   "bbox": {
+    "srtm_bare": {
+     "stdev": 9.2,
+     "median": 36.9,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 12.12,
+     "median": 41.1,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 4.12,
+     "median": 27.73,
+     "nan_pct": 56.5
+    },
+    "gedtm30_v1_2": {
+     "stdev": 10.13,
+     "median": 29.57,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 13.33,
+     "median": 38.39,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 8.53,
+     "median": 28.44,
+     "nan_pct": 0.8
+    }
+   },
+   "clipped": {
+    "srtm_bare": {
+     "stdev": 2.64,
+     "median": 30.45,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 3.24,
+     "median": 30.6,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 3.14,
+     "median": 26.81,
+     "nan_pct": 98.9
+    },
+    "gedtm30_v1_2": {
+     "stdev": 0.98,
+     "median": 27.39,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 0.39,
+     "median": 25.5,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 0.19,
+     "median": 25.5,
+     "nan_pct": 0.0
+    }
+   }
+  },
+  {
+   "name": "Lower Seletar Reservoir",
+   "kind": "reservoir",
+   "limit_m": 1,
+   "expected_height_m": null,
+   "bbox": {
+    "srtm_bare": {
+     "stdev": 7.62,
+     "median": 12.95,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 9.09,
+     "median": 13.05,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 2.29,
+     "median": 9.17,
+     "nan_pct": 27.0
+    },
+    "gedtm30_v1_2": {
+     "stdev": 6.49,
+     "median": 8.38,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 8.7,
+     "median": 10.58,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 5.57,
+     "median": 7.26,
+     "nan_pct": 0.0
+    }
+   },
+   "clipped": {
+    "srtm_bare": {
+     "stdev": 1.96,
+     "median": 0.0,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 1.96,
+     "median": 0.0,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 2.04,
+     "median": 4.32,
+     "nan_pct": 99.6
+    },
+    "gedtm30_v1_2": {
+     "stdev": 0.66,
+     "median": 0.73,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 0.23,
+     "median": 0.0,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 0.11,
+     "median": 0.0,
+     "nan_pct": 0.0
+    }
+   }
+  },
+  {
+   "name": "Bedok Reservoir",
+   "kind": "reservoir",
+   "limit_m": 1,
+   "expected_height_m": null,
+   "bbox": {
+    "srtm_bare": {
+     "stdev": 28.76,
+     "median": 20.05,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 28.4,
+     "median": 22.05,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 2.6,
+     "median": 12.69,
+     "nan_pct": 59.8
+    },
+    "gedtm30_v1_2": {
+     "stdev": 3.52,
+     "median": 10.4,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 5.43,
+     "median": 9.5,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 2.92,
+     "median": 9.5,
+     "nan_pct": 0.0
+    }
+   },
+   "clipped": {
+    "srtm_bare": {
+     "stdev": 31.42,
+     "median": 41.8,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 31.42,
+     "median": 41.8,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": null,
+     "median": null,
+     "nan_pct": 99.8
+    },
+    "gedtm30_v1_2": {
+     "stdev": 0.28,
+     "median": 10.4,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 0.15,
+     "median": 9.5,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 0.05,
+     "median": 9.5,
+     "nan_pct": 0.0
+    }
+   }
+  },
+  {
+   "name": "Marina Reservoir",
+   "kind": "reservoir",
+   "limit_m": 1,
+   "expected_height_m": null,
+   "bbox": {
+    "srtm_bare": {
+     "stdev": 5.77,
+     "median": 7.05,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 9.56,
+     "median": 9.9,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 1.1,
+     "median": 3.71,
+     "nan_pct": 23.2
+    },
+    "gedtm30_v1_2": {
+     "stdev": 4.36,
+     "median": 4.77,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 5.59,
+     "median": 5.77,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 2.95,
+     "median": 4.05,
+     "nan_pct": 0.0
+    }
+   },
+   "clipped": {
+    "srtm_bare": {
+     "stdev": 4.15,
+     "median": 1.0,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 4.52,
+     "median": 1.05,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 1.18,
+     "median": 1.42,
+     "nan_pct": 98.5
+    },
+    "gedtm30_v1_2": {
+     "stdev": 0.68,
+     "median": 1.2,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 0.21,
+     "median": 0.0,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 0.27,
+     "median": 0.0,
+     "nan_pct": 0.0
+    }
+   }
+  },
+  {
+   "name": "Pandan Reservoir",
+   "kind": "reservoir",
+   "limit_m": 1,
+   "expected_height_m": null,
+   "bbox": {
+    "srtm_bare": {
+     "stdev": 3.38,
+     "median": 0.65,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 5.03,
+     "median": 0.65,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 0.94,
+     "median": 4.46,
+     "nan_pct": 62.9
+    },
+    "gedtm30_v1_2": {
+     "stdev": 2.71,
+     "median": 1.7,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 3.52,
+     "median": 0.0,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 2.08,
+     "median": 0.0,
+     "nan_pct": 0.0
+    }
+   },
+   "clipped": {
+    "srtm_bare": {
+     "stdev": 1.05,
+     "median": 0.0,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 1.07,
+     "median": 0.0,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 0.77,
+     "median": 2.46,
+     "nan_pct": 99.4
+    },
+    "gedtm30_v1_2": {
+     "stdev": 0.8,
+     "median": 1.0,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 0.42,
+     "median": 0.0,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 0.14,
+     "median": 0.0,
+     "nan_pct": 0.0
+    }
+   }
+  },
+  {
+   "name": "Kranji Reservoir",
+   "kind": "reservoir",
+   "limit_m": 1,
+   "expected_height_m": null,
+   "bbox": {
+    "srtm_bare": {
+     "stdev": 7.38,
+     "median": 12.0,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 8.3,
+     "median": 13.05,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 4.18,
+     "median": 9.99,
+     "nan_pct": 15.7
+    },
+    "gedtm30_v1_2": {
+     "stdev": 7.43,
+     "median": 9.45,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 9.02,
+     "median": 11.84,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 6.29,
+     "median": 7.89,
+     "nan_pct": 0.0
+    }
+   },
+   "clipped": {
+    "srtm_bare": {
+     "stdev": 2.78,
+     "median": 1.25,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 2.78,
+     "median": 1.25,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 1.67,
+     "median": 3.63,
+     "nan_pct": 98.8
+    },
+    "gedtm30_v1_2": {
+     "stdev": 0.47,
+     "median": 1.1,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 0.31,
+     "median": 1.0,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 0.19,
+     "median": 1.0,
+     "nan_pct": 0.0
+    }
+   }
+  },
+  {
+   "name": "Jurong Lake",
+   "kind": "reservoir",
+   "limit_m": 1,
+   "expected_height_m": null,
+   "bbox": {
+    "srtm_bare": {
+     "stdev": 5.32,
+     "median": 10.9,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 7.52,
+     "median": 11.85,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 1.35,
+     "median": 5.64,
+     "nan_pct": 22.2
+    },
+    "gedtm30_v1_2": {
+     "stdev": 4.09,
+     "median": 4.95,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 4.97,
+     "median": 6.48,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 2.82,
+     "median": 4.07,
+     "nan_pct": 0.0
+    }
+   },
+   "clipped": {
+    "srtm_bare": {
+     "stdev": 6.56,
+     "median": 3.4,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 6.57,
+     "median": 3.45,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 1.07,
+     "median": 3.65,
+     "nan_pct": 98.1
+    },
+    "gedtm30_v1_2": {
+     "stdev": 0.63,
+     "median": 1.1,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 0.37,
+     "median": 1.0,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 0.24,
+     "median": 1.0,
+     "nan_pct": 0.0
+    }
+   }
+  },
+  {
+   "name": "East Coast Park",
+   "kind": "park",
+   "limit_m": 1.5,
+   "expected_height_m": null,
+   "bbox": {
+    "srtm_bare": {
+     "stdev": 5.3,
+     "median": 6.05,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 6.78,
+     "median": 7.05,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 1.04,
+     "median": 3.4,
+     "nan_pct": 44.5
+    },
+    "gedtm30_v1_2": {
+     "stdev": 3.94,
+     "median": 3.91,
+     "nan_pct": 8.1
+    },
+    "copdem_glo30": {
+     "stdev": 5.13,
+     "median": 3.81,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 2.86,
+     "median": 2.31,
+     "nan_pct": 0.0
+    }
+   },
+   "clipped": null
+  },
+  {
+   "name": "Downtown Core (Raffles Place to Marina Bay)",
+   "kind": "cbd",
+   "limit_m": 3,
+   "expected_height_m": null,
+   "bbox": {
+    "srtm_bare": {
+     "stdev": 3.08,
+     "median": 4.53,
+     "nan_pct": 0.0
+    },
+    "srtm_surface": {
+     "stdev": 18.67,
+     "median": 10.9,
+     "nan_pct": 0.0
+    },
+    "deltadtm_v1_1": {
+     "stdev": 0.95,
+     "median": 3.54,
+     "nan_pct": 25.1
+    },
+    "gedtm30_v1_2": {
+     "stdev": 5.09,
+     "median": 4.01,
+     "nan_pct": 0.0
+    },
+    "copdem_glo30": {
+     "stdev": 6.34,
+     "median": 4.33,
+     "nan_pct": 0.0
+    },
+    "diluviumdem_v1": {
+     "stdev": 3.74,
+     "median": 4.28,
+     "nan_pct": 0.0
+    }
+   },
+   "clipped": null
+  }
+ ],
+ "land_proxies": {
+  "headline": "data/geo/subzones.geojson (332 URA subzones, Singapore only; the folders data/twin/subzones and data/twin/areas do not exist)",
+  "headline_px": 2174281,
+  "fallback": "srtm_surface > 0.5 m plus every reclaimed-zone box (includes Johor and Batam, and open sea inside the boxes)",
+  "fallback_px": 5222701
+ },
+ "roughness_common_px": 1763905,
+ "reclaimed_zones": [
+  {
+   "name": "East Coast (Great Reclamation)",
+   "land_px": 49923,
+   "grids": {
+    "srtm_bare": {
+     "px": 49923,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 0.19,
+     "below_1_pct": 0.22,
+     "median_m": 9.1
+    },
+    "srtm_surface": {
+     "px": 49923,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 0.19,
+     "below_1_pct": 0.22,
+     "median_m": 11.0
+    },
+    "deltadtm_v1_1": {
+     "px": 49923,
+     "nodata_pct": 2.09,
+     "below_0_pct": 0.63,
+     "at_or_below_0_pct": 0.63,
+     "below_1_pct": 1.15,
+     "median_m": 3.41
+    },
+    "gedtm30_v1_2": {
+     "px": 49923,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.52,
+     "at_or_below_0_pct": 0.6,
+     "below_1_pct": 1.34,
+     "median_m": 5.96
+    },
+    "copdem_glo30": {
+     "px": 49923,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.65,
+     "at_or_below_0_pct": 1.46,
+     "below_1_pct": 2.42,
+     "median_m": 7.48
+    },
+    "diluviumdem_v1": {
+     "px": 49923,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.55,
+     "at_or_below_0_pct": 1.36,
+     "below_1_pct": 3.17,
+     "median_m": 4.39
+    }
+   },
+   "grids_whole_box": {
+    "srtm_bare": {
+     "px": 84972,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 36.73,
+     "below_1_pct": 37.39,
+     "median_m": 6.5
+    },
+    "srtm_surface": {
+     "px": 84972,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 36.73,
+     "below_1_pct": 37.39,
+     "median_m": 7.95
+    },
+    "deltadtm_v1_1": {
+     "px": 84972,
+     "nodata_pct": 42.41,
+     "below_0_pct": 0.65,
+     "at_or_below_0_pct": 0.65,
+     "below_1_pct": 1.18,
+     "median_m": 3.41
+    },
+    "gedtm30_v1_2": {
+     "px": 84972,
+     "nodata_pct": 6.95,
+     "below_0_pct": 0.34,
+     "at_or_below_0_pct": 36.41,
+     "below_1_pct": 37.54,
+     "median_m": 4.17
+    },
+    "copdem_glo30": {
+     "px": 84972,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.4,
+     "at_or_below_0_pct": 41.9,
+     "below_1_pct": 42.6,
+     "median_m": 4.42
+    },
+    "diluviumdem_v1": {
+     "px": 84972,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.33,
+     "at_or_below_0_pct": 41.83,
+     "below_1_pct": 43.04,
+     "median_m": 2.64
+    }
+   }
+  },
+  {
+   "name": "Marina South and Gardens by the Bay",
+   "land_px": 12716,
+   "grids": {
+    "srtm_bare": {
+     "px": 12716,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 19.64,
+     "below_1_pct": 22.84,
+     "median_m": 4.82
+    },
+    "srtm_surface": {
+     "px": 12716,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 19.64,
+     "below_1_pct": 22.09,
+     "median_m": 6.95
+    },
+    "deltadtm_v1_1": {
+     "px": 12716,
+     "nodata_pct": 29.71,
+     "below_0_pct": 0.01,
+     "at_or_below_0_pct": 0.01,
+     "below_1_pct": 0.28,
+     "median_m": 4.26
+    },
+    "gedtm30_v1_2": {
+     "px": 12716,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 10.22,
+     "below_1_pct": 13.2,
+     "median_m": 3.69
+    },
+    "copdem_glo30": {
+     "px": 12716,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.02,
+     "at_or_below_0_pct": 26.29,
+     "below_1_pct": 29.47,
+     "median_m": 3.97
+    },
+    "diluviumdem_v1": {
+     "px": 12716,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.12,
+     "at_or_below_0_pct": 26.39,
+     "below_1_pct": 29.7,
+     "median_m": 3.17
+    }
+   },
+   "grids_whole_box": {
+    "srtm_bare": {
+     "px": 17667,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 40.86,
+     "below_1_pct": 43.69,
+     "median_m": 1.75
+    },
+    "srtm_surface": {
+     "px": 17667,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 40.86,
+     "below_1_pct": 43.15,
+     "median_m": 2.9
+    },
+    "deltadtm_v1_1": {
+     "px": 17667,
+     "nodata_pct": 49.38,
+     "below_0_pct": 0.01,
+     "at_or_below_0_pct": 0.01,
+     "below_1_pct": 0.28,
+     "median_m": 4.26
+    },
+    "gedtm30_v1_2": {
+     "px": 17667,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 34.79,
+     "below_1_pct": 37.44,
+     "median_m": 2.06
+    },
+    "copdem_glo30": {
+     "px": 17667,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.01,
+     "at_or_below_0_pct": 46.53,
+     "below_1_pct": 49.2,
+     "median_m": 1.39
+    },
+    "diluviumdem_v1": {
+     "px": 17667,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.08,
+     "at_or_below_0_pct": 46.61,
+     "below_1_pct": 49.37,
+     "median_m": 1.26
+    }
+   }
+  },
+  {
+   "name": "Marina East",
+   "land_px": 12446,
+   "grids": {
+    "srtm_bare": {
+     "px": 12446,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 5.76,
+     "below_1_pct": 6.84,
+     "median_m": 8.05
+    },
+    "srtm_surface": {
+     "px": 12446,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 5.76,
+     "below_1_pct": 6.82,
+     "median_m": 8.9
+    },
+    "deltadtm_v1_1": {
+     "px": 12446,
+     "nodata_pct": 11.14,
+     "below_0_pct": 0.59,
+     "at_or_below_0_pct": 0.59,
+     "below_1_pct": 0.94,
+     "median_m": 4.25
+    },
+    "gedtm30_v1_2": {
+     "px": 12446,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.47,
+     "at_or_below_0_pct": 2.21,
+     "below_1_pct": 4.38,
+     "median_m": 4.63
+    },
+    "copdem_glo30": {
+     "px": 12446,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.67,
+     "at_or_below_0_pct": 9.05,
+     "below_1_pct": 10.91,
+     "median_m": 6.19
+    },
+    "diluviumdem_v1": {
+     "px": 12446,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.07,
+     "at_or_below_0_pct": 8.45,
+     "below_1_pct": 10.85,
+     "median_m": 4.23
+    }
+   },
+   "grids_whole_box": {
+    "srtm_bare": {
+     "px": 16380,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 22.97,
+     "below_1_pct": 24.71,
+     "median_m": 7.0
+    },
+    "srtm_surface": {
+     "px": 16380,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 22.97,
+     "below_1_pct": 24.7,
+     "median_m": 7.05
+    },
+    "deltadtm_v1_1": {
+     "px": 16380,
+     "nodata_pct": 31.9,
+     "below_0_pct": 0.58,
+     "at_or_below_0_pct": 0.58,
+     "below_1_pct": 0.94,
+     "median_m": 4.24
+    },
+    "gedtm30_v1_2": {
+     "px": 16380,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.35,
+     "at_or_below_0_pct": 23.96,
+     "below_1_pct": 26.48,
+     "median_m": 3.92
+    },
+    "copdem_glo30": {
+     "px": 16380,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.51,
+     "at_or_below_0_pct": 29.75,
+     "below_1_pct": 31.65,
+     "median_m": 5.02
+    },
+    "diluviumdem_v1": {
+     "px": 16380,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.05,
+     "at_or_below_0_pct": 29.3,
+     "below_1_pct": 31.67,
+     "median_m": 3.59
+    }
+   }
+  },
+  {
+   "name": "Punggol foreshore",
+   "land_px": 20760,
+   "grids": {
+    "srtm_bare": {
+     "px": 20760,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 12.14,
+     "below_1_pct": 15.47,
+     "median_m": 7.05
+    },
+    "srtm_surface": {
+     "px": 20760,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 12.14,
+     "below_1_pct": 14.55,
+     "median_m": 8.1
+    },
+    "deltadtm_v1_1": {
+     "px": 20760,
+     "nodata_pct": 10.71,
+     "below_0_pct": 0.01,
+     "at_or_below_0_pct": 0.01,
+     "below_1_pct": 0.06,
+     "median_m": 7.16
+    },
+    "gedtm30_v1_2": {
+     "px": 20760,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.12,
+     "at_or_below_0_pct": 4.21,
+     "below_1_pct": 6.4,
+     "median_m": 7.99
+    },
+    "copdem_glo30": {
+     "px": 20760,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.01,
+     "at_or_below_0_pct": 7.73,
+     "below_1_pct": 9.55,
+     "median_m": 9.26
+    },
+    "diluviumdem_v1": {
+     "px": 20760,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.27,
+     "at_or_below_0_pct": 7.99,
+     "below_1_pct": 10.65,
+     "median_m": 6.08
+    }
+   },
+   "grids_whole_box": {
+    "srtm_bare": {
+     "px": 30057,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 31.69,
+     "below_1_pct": 35.87,
+     "median_m": 3.9
+    },
+    "srtm_surface": {
+     "px": 30057,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 31.69,
+     "below_1_pct": 34.9,
+     "median_m": 5.0
+    },
+    "deltadtm_v1_1": {
+     "px": 30057,
+     "nodata_pct": 38.12,
+     "below_0_pct": 0.01,
+     "at_or_below_0_pct": 0.01,
+     "below_1_pct": 0.08,
+     "median_m": 7.15
+    },
+    "gedtm30_v1_2": {
+     "px": 30057,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.1,
+     "at_or_below_0_pct": 31.74,
+     "below_1_pct": 34.55,
+     "median_m": 5.01
+    },
+    "copdem_glo30": {
+     "px": 30057,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.03,
+     "at_or_below_0_pct": 35.44,
+     "below_1_pct": 37.19,
+     "median_m": 6.16
+    },
+    "diluviumdem_v1": {
+     "px": 30057,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.23,
+     "at_or_below_0_pct": 35.64,
+     "below_1_pct": 38.03,
+     "median_m": 3.81
+    }
+   }
+  },
+  {
+   "name": "Pulau Tekong south and east",
+   "land_px": 67499,
+   "grids": {
+    "srtm_bare": {
+     "px": 67499,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 27.43,
+     "below_1_pct": 29.61,
+     "median_m": 7.25
+    },
+    "srtm_surface": {
+     "px": 67499,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 27.43,
+     "below_1_pct": 28.68,
+     "median_m": 9.15
+    },
+    "deltadtm_v1_1": {
+     "px": 67499,
+     "nodata_pct": 19.98,
+     "below_0_pct": 0.03,
+     "at_or_below_0_pct": 0.03,
+     "below_1_pct": 0.21,
+     "median_m": 4.99
+    },
+    "gedtm30_v1_2": {
+     "px": 67499,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 13.31,
+     "below_1_pct": 14.45,
+     "median_m": 7.5
+    },
+    "copdem_glo30": {
+     "px": 67499,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 15.95,
+     "below_1_pct": 16.96,
+     "median_m": 13.74
+    },
+    "diluviumdem_v1": {
+     "px": 67499,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.03,
+     "at_or_below_0_pct": 15.98,
+     "below_1_pct": 17.3,
+     "median_m": 8.01
+    }
+   },
+   "grids_whole_box": {
+    "srtm_bare": {
+     "px": 76475,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 35.53,
+     "below_1_pct": 37.53,
+     "median_m": 5.05
+    },
+    "srtm_surface": {
+     "px": 76475,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 35.53,
+     "below_1_pct": 36.7,
+     "median_m": 6.85
+    },
+    "deltadtm_v1_1": {
+     "px": 76475,
+     "nodata_pct": 29.21,
+     "below_0_pct": 0.03,
+     "at_or_below_0_pct": 0.03,
+     "below_1_pct": 0.21,
+     "median_m": 4.98
+    },
+    "gedtm30_v1_2": {
+     "px": 76475,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 22.57,
+     "below_1_pct": 24.09,
+     "median_m": 6.09
+    },
+    "copdem_glo30": {
+     "px": 76475,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 25.27,
+     "below_1_pct": 26.48,
+     "median_m": 11.47
+    },
+    "diluviumdem_v1": {
+     "px": 76475,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.03,
+     "at_or_below_0_pct": 25.29,
+     "below_1_pct": 26.8,
+     "median_m": 6.36
+    }
+   }
+  },
+  {
+   "name": "Pulau Tekong north-west polder",
+   "land_px": 13887,
+   "grids": {
+    "srtm_bare": {
+     "px": 13887,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 76.96,
+     "below_1_pct": 78.94,
+     "median_m": 0.0
+    },
+    "srtm_surface": {
+     "px": 13887,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 76.96,
+     "below_1_pct": 78.78,
+     "median_m": 0.0
+    },
+    "deltadtm_v1_1": {
+     "px": 13887,
+     "nodata_pct": 58.3,
+     "below_0_pct": 0.62,
+     "at_or_below_0_pct": 0.62,
+     "below_1_pct": 1.52,
+     "median_m": 2.44
+    },
+    "gedtm30_v1_2": {
+     "px": 13887,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.14,
+     "at_or_below_0_pct": 52.86,
+     "below_1_pct": 56.43,
+     "median_m": 0.0
+    },
+    "copdem_glo30": {
+     "px": 13887,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.32,
+     "at_or_below_0_pct": 54.86,
+     "below_1_pct": 57.84,
+     "median_m": 0.0
+    },
+    "diluviumdem_v1": {
+     "px": 13887,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.07,
+     "at_or_below_0_pct": 54.61,
+     "below_1_pct": 58.34,
+     "median_m": 0.0
+    }
+   },
+   "grids_whole_box": {
+    "srtm_bare": {
+     "px": 40775,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 82.38,
+     "below_1_pct": 83.44,
+     "median_m": 0.0
+    },
+    "srtm_surface": {
+     "px": 40775,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 82.38,
+     "below_1_pct": 83.39,
+     "median_m": 0.0
+    },
+    "deltadtm_v1_1": {
+     "px": 40775,
+     "nodata_pct": 79.12,
+     "below_0_pct": 0.42,
+     "at_or_below_0_pct": 0.42,
+     "below_1_pct": 1.03,
+     "median_m": 2.51
+    },
+    "gedtm30_v1_2": {
+     "px": 40775,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.05,
+     "at_or_below_0_pct": 75.77,
+     "below_1_pct": 77.84,
+     "median_m": 0.0
+    },
+    "copdem_glo30": {
+     "px": 40775,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.11,
+     "at_or_below_0_pct": 77.23,
+     "below_1_pct": 78.61,
+     "median_m": 0.0
+    },
+    "diluviumdem_v1": {
+     "px": 40775,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.05,
+     "at_or_below_0_pct": 77.17,
+     "below_1_pct": 79.47,
+     "median_m": 0.0
+    }
+   }
+  },
+  {
+   "name": "Tuas (JTC, earlier phases)",
+   "land_px": 67065,
+   "grids": {
+    "srtm_bare": {
+     "px": 67065,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 50.1,
+     "below_1_pct": 51.37,
+     "median_m": 0.0
+    },
+    "srtm_surface": {
+     "px": 67065,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 50.1,
+     "below_1_pct": 51.3,
+     "median_m": 0.0
+    },
+    "deltadtm_v1_1": {
+     "px": 67065,
+     "nodata_pct": 19.38,
+     "below_0_pct": 0.19,
+     "at_or_below_0_pct": 0.19,
+     "below_1_pct": 0.27,
+     "median_m": 5.16
+    },
+    "gedtm30_v1_2": {
+     "px": 67065,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.18,
+     "at_or_below_0_pct": 16.74,
+     "below_1_pct": 18.24,
+     "median_m": 4.46
+    },
+    "copdem_glo30": {
+     "px": 67065,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.17,
+     "at_or_below_0_pct": 17.89,
+     "below_1_pct": 19.01,
+     "median_m": 5.33
+    },
+    "diluviumdem_v1": {
+     "px": 67065,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.13,
+     "at_or_below_0_pct": 17.86,
+     "below_1_pct": 19.38,
+     "median_m": 4.45
+    }
+   },
+   "grids_whole_box": {
+    "srtm_bare": {
+     "px": 95064,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 63.0,
+     "below_1_pct": 64.3,
+     "median_m": 0.0
+    },
+    "srtm_surface": {
+     "px": 95064,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 63.0,
+     "below_1_pct": 64.24,
+     "median_m": 0.0
+    },
+    "deltadtm_v1_1": {
+     "px": 95064,
+     "nodata_pct": 42.96,
+     "below_0_pct": 0.19,
+     "at_or_below_0_pct": 0.19,
+     "below_1_pct": 0.27,
+     "median_m": 5.16
+    },
+    "gedtm30_v1_2": {
+     "px": 95064,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.13,
+     "at_or_below_0_pct": 40.39,
+     "below_1_pct": 41.85,
+     "median_m": 3.3
+    },
+    "copdem_glo30": {
+     "px": 95064,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.12,
+     "at_or_below_0_pct": 41.53,
+     "below_1_pct": 42.6,
+     "median_m": 4.48
+    },
+    "diluviumdem_v1": {
+     "px": 95064,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.09,
+     "at_or_below_0_pct": 41.51,
+     "below_1_pct": 42.87,
+     "median_m": 3.37
+    }
+   }
+  },
+  {
+   "name": "Tuas Port Phase 1",
+   "land_px": 14675,
+   "grids": {
+    "srtm_bare": {
+     "px": 14675,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 100.0,
+     "below_1_pct": 100.0,
+     "median_m": 0.0
+    },
+    "srtm_surface": {
+     "px": 14675,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 100.0,
+     "below_1_pct": 100.0,
+     "median_m": 0.0
+    },
+    "deltadtm_v1_1": {
+     "px": 14675,
+     "nodata_pct": 99.74,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 0.0,
+     "below_1_pct": 0.0,
+     "median_m": 2.37
+    },
+    "gedtm30_v1_2": {
+     "px": 14675,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 99.67,
+     "below_1_pct": 99.72,
+     "median_m": 0.0
+    },
+    "copdem_glo30": {
+     "px": 14675,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 99.67,
+     "below_1_pct": 99.7,
+     "median_m": 0.0
+    },
+    "diluviumdem_v1": {
+     "px": 14675,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 99.67,
+     "below_1_pct": 99.73,
+     "median_m": 0.0
+    }
+   },
+   "grids_whole_box": {
+    "srtm_bare": {
+     "px": 30450,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 100.0,
+     "below_1_pct": 100.0,
+     "median_m": 0.0
+    },
+    "srtm_surface": {
+     "px": 30450,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 100.0,
+     "below_1_pct": 100.0,
+     "median_m": 0.0
+    },
+    "deltadtm_v1_1": {
+     "px": 30450,
+     "nodata_pct": 99.45,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 0.0,
+     "below_1_pct": 0.0,
+     "median_m": 2.21
+    },
+    "gedtm30_v1_2": {
+     "px": 30450,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 99.34,
+     "below_1_pct": 99.42,
+     "median_m": 0.0
+    },
+    "copdem_glo30": {
+     "px": 30450,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 99.34,
+     "below_1_pct": 99.42,
+     "median_m": 0.0
+    },
+    "diluviumdem_v1": {
+     "px": 30450,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 99.34,
+     "below_1_pct": 99.43,
+     "median_m": 0.0
+    }
+   }
+  },
+  {
+   "name": "Tuas Port Phase 2",
+   "land_px": 16573,
+   "grids": {
+    "srtm_bare": {
+     "px": 16573,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 100.0,
+     "below_1_pct": 100.0,
+     "median_m": 0.0
+    },
+    "srtm_surface": {
+     "px": 16573,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 100.0,
+     "below_1_pct": 100.0,
+     "median_m": 0.0
+    },
+    "deltadtm_v1_1": {
+     "px": 16573,
+     "nodata_pct": 62.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 0.0,
+     "below_1_pct": 0.29,
+     "median_m": 4.84
+    },
+    "gedtm30_v1_2": {
+     "px": 16573,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 56.46,
+     "below_1_pct": 59.1,
+     "median_m": 0.0
+    },
+    "copdem_glo30": {
+     "px": 16573,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 57.67,
+     "below_1_pct": 60.2,
+     "median_m": 0.0
+    },
+    "diluviumdem_v1": {
+     "px": 16573,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 57.67,
+     "below_1_pct": 60.31,
+     "median_m": 0.0
+    }
+   },
+   "grids_whole_box": {
+    "srtm_bare": {
+     "px": 29580,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 100.0,
+     "below_1_pct": 100.0,
+     "median_m": 0.0
+    },
+    "srtm_surface": {
+     "px": 29580,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 100.0,
+     "below_1_pct": 100.0,
+     "median_m": 0.0
+    },
+    "deltadtm_v1_1": {
+     "px": 29580,
+     "nodata_pct": 75.27,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 0.0,
+     "below_1_pct": 0.25,
+     "median_m": 4.63
+    },
+    "gedtm30_v1_2": {
+     "px": 29580,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 69.26,
+     "below_1_pct": 71.64,
+     "median_m": 0.0
+    },
+    "copdem_glo30": {
+     "px": 29580,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 70.46,
+     "below_1_pct": 72.54,
+     "median_m": 0.0
+    },
+    "diluviumdem_v1": {
+     "px": 29580,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 70.46,
+     "below_1_pct": 72.61,
+     "median_m": 0.0
+    }
+   }
+  },
+  {
+   "name": "Jurong Island",
+   "land_px": 94045,
+   "grids": {
+    "srtm_bare": {
+     "px": 94045,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 52.94,
+     "below_1_pct": 55.05,
+     "median_m": 0.0
+    },
+    "srtm_surface": {
+     "px": 94045,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 52.94,
+     "below_1_pct": 54.85,
+     "median_m": 0.0
+    },
+    "deltadtm_v1_1": {
+     "px": 94045,
+     "nodata_pct": 13.32,
+     "below_0_pct": 0.16,
+     "at_or_below_0_pct": 0.16,
+     "below_1_pct": 0.33,
+     "median_m": 4.46
+    },
+    "gedtm30_v1_2": {
+     "px": 94045,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.06,
+     "at_or_below_0_pct": 8.67,
+     "below_1_pct": 10.34,
+     "median_m": 3.79
+    },
+    "copdem_glo30": {
+     "px": 94045,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.16,
+     "at_or_below_0_pct": 11.45,
+     "below_1_pct": 12.95,
+     "median_m": 4.65
+    },
+    "diluviumdem_v1": {
+     "px": 94045,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.29,
+     "at_or_below_0_pct": 11.58,
+     "below_1_pct": 14.65,
+     "median_m": 3.57
+    }
+   },
+   "grids_whole_box": {
+    "srtm_bare": {
+     "px": 216793,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 75.83,
+     "below_1_pct": 77.46,
+     "median_m": 0.0
+    },
+    "srtm_surface": {
+     "px": 216793,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 75.83,
+     "below_1_pct": 77.37,
+     "median_m": 0.0
+    },
+    "deltadtm_v1_1": {
+     "px": 216793,
+     "nodata_pct": 62.19,
+     "below_0_pct": 0.2,
+     "at_or_below_0_pct": 0.2,
+     "below_1_pct": 0.39,
+     "median_m": 4.45
+    },
+    "gedtm30_v1_2": {
+     "px": 216793,
+     "nodata_pct": 5.46,
+     "below_0_pct": 0.04,
+     "at_or_below_0_pct": 56.9,
+     "below_1_pct": 58.39,
+     "median_m": 0.0
+    },
+    "copdem_glo30": {
+     "px": 216793,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.09,
+     "at_or_below_0_pct": 60.95,
+     "below_1_pct": 62.02,
+     "median_m": 0.0
+    },
+    "diluviumdem_v1": {
+     "px": 216793,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.14,
+     "at_or_below_0_pct": 61.0,
+     "below_1_pct": 62.78,
+     "median_m": 0.0
+    }
+   }
+  },
+  {
+   "name": "Changi East (runway 3 and T5 land)",
+   "land_px": 49972,
+   "grids": {
+    "srtm_bare": {
+     "px": 49972,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 43.48,
+     "below_1_pct": 46.92,
+     "median_m": 1.5
+    },
+    "srtm_surface": {
+     "px": 49972,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 43.48,
+     "below_1_pct": 46.57,
+     "median_m": 1.6
+    },
+    "deltadtm_v1_1": {
+     "px": 49972,
+     "nodata_pct": 2.11,
+     "below_0_pct": 0.02,
+     "at_or_below_0_pct": 0.02,
+     "below_1_pct": 0.05,
+     "median_m": 4.97
+    },
+    "gedtm30_v1_2": {
+     "px": 49972,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.01,
+     "at_or_below_0_pct": 0.78,
+     "below_1_pct": 1.33,
+     "median_m": 5.29
+    },
+    "copdem_glo30": {
+     "px": 49972,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.03,
+     "at_or_below_0_pct": 0.91,
+     "below_1_pct": 1.56,
+     "median_m": 5.87
+    },
+    "diluviumdem_v1": {
+     "px": 49972,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 0.88,
+     "below_1_pct": 1.75,
+     "median_m": 4.84
+    }
+   },
+   "grids_whole_box": {
+    "srtm_bare": {
+     "px": 74793,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 57.26,
+     "below_1_pct": 60.33,
+     "median_m": 0.0
+    },
+    "srtm_surface": {
+     "px": 74793,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 57.26,
+     "below_1_pct": 60.07,
+     "median_m": 0.0
+    },
+    "deltadtm_v1_1": {
+     "px": 74793,
+     "nodata_pct": 33.99,
+     "below_0_pct": 0.03,
+     "at_or_below_0_pct": 0.03,
+     "below_1_pct": 0.12,
+     "median_m": 4.97
+    },
+    "gedtm30_v1_2": {
+     "px": 74793,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.02,
+     "at_or_below_0_pct": 32.17,
+     "below_1_pct": 33.26,
+     "median_m": 3.64
+    },
+    "copdem_glo30": {
+     "px": 74793,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.06,
+     "at_or_below_0_pct": 32.62,
+     "below_1_pct": 33.6,
+     "median_m": 4.41
+    },
+    "diluviumdem_v1": {
+     "px": 74793,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.02,
+     "at_or_below_0_pct": 32.59,
+     "below_1_pct": 33.78,
+     "median_m": 4.08
+    }
+   }
+  },
+  {
+   "name": "Changi Airport (first reclamation)",
+   "land_px": 38252,
+   "grids": {
+    "srtm_bare": {
+     "px": 38252,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 16.85,
+     "below_1_pct": 18.23,
+     "median_m": 7.0
+    },
+    "srtm_surface": {
+     "px": 38252,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 16.85,
+     "below_1_pct": 18.21,
+     "median_m": 7.0
+    },
+    "deltadtm_v1_1": {
+     "px": 38252,
+     "nodata_pct": 0.76,
+     "below_0_pct": 0.01,
+     "at_or_below_0_pct": 0.01,
+     "below_1_pct": 0.01,
+     "median_m": 4.84
+    },
+    "gedtm30_v1_2": {
+     "px": 38252,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.01,
+     "at_or_below_0_pct": 0.01,
+     "below_1_pct": 0.02,
+     "median_m": 5.13
+    },
+    "copdem_glo30": {
+     "px": 38252,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 0.0,
+     "below_1_pct": 0.01,
+     "median_m": 5.41
+    },
+    "diluviumdem_v1": {
+     "px": 38252,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.05,
+     "at_or_below_0_pct": 0.05,
+     "below_1_pct": 0.12,
+     "median_m": 5.17
+    }
+   },
+   "grids_whole_box": {
+    "srtm_bare": {
+     "px": 38252,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 16.85,
+     "below_1_pct": 18.23,
+     "median_m": 7.0
+    },
+    "srtm_surface": {
+     "px": 38252,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 16.85,
+     "below_1_pct": 18.21,
+     "median_m": 7.0
+    },
+    "deltadtm_v1_1": {
+     "px": 38252,
+     "nodata_pct": 0.76,
+     "below_0_pct": 0.01,
+     "at_or_below_0_pct": 0.01,
+     "below_1_pct": 0.01,
+     "median_m": 4.84
+    },
+    "gedtm30_v1_2": {
+     "px": 38252,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.01,
+     "at_or_below_0_pct": 0.01,
+     "below_1_pct": 0.02,
+     "median_m": 5.13
+    },
+    "copdem_glo30": {
+     "px": 38252,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 0.0,
+     "below_1_pct": 0.01,
+     "median_m": 5.41
+    },
+    "diluviumdem_v1": {
+     "px": 38252,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.05,
+     "at_or_below_0_pct": 0.05,
+     "below_1_pct": 0.12,
+     "median_m": 5.17
+    }
+   }
+  },
+  {
+   "name": "Pasir Panjang Terminal",
+   "land_px": 22967,
+   "grids": {
+    "srtm_bare": {
+     "px": 22967,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 32.31,
+     "below_1_pct": 33.82,
+     "median_m": 7.0
+    },
+    "srtm_surface": {
+     "px": 22967,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 32.31,
+     "below_1_pct": 33.81,
+     "median_m": 7.0
+    },
+    "deltadtm_v1_1": {
+     "px": 22967,
+     "nodata_pct": 2.21,
+     "below_0_pct": 2.8,
+     "at_or_below_0_pct": 2.8,
+     "below_1_pct": 5.25,
+     "median_m": 4.34
+    },
+    "gedtm30_v1_2": {
+     "px": 22967,
+     "nodata_pct": 0.0,
+     "below_0_pct": 2.79,
+     "at_or_below_0_pct": 3.32,
+     "below_1_pct": 6.32,
+     "median_m": 5.06
+    },
+    "copdem_glo30": {
+     "px": 22967,
+     "nodata_pct": 0.0,
+     "below_0_pct": 3.64,
+     "at_or_below_0_pct": 4.13,
+     "below_1_pct": 8.22,
+     "median_m": 5.57
+    },
+    "diluviumdem_v1": {
+     "px": 22967,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.82,
+     "at_or_below_0_pct": 1.31,
+     "below_1_pct": 5.42,
+     "median_m": 3.77
+    }
+   },
+   "grids_whole_box": {
+    "srtm_bare": {
+     "px": 40542,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 57.4,
+     "below_1_pct": 58.93,
+     "median_m": 0.0
+    },
+    "srtm_surface": {
+     "px": 40542,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.0,
+     "at_or_below_0_pct": 57.4,
+     "below_1_pct": 58.92,
+     "median_m": 0.0
+    },
+    "deltadtm_v1_1": {
+     "px": 40542,
+     "nodata_pct": 44.27,
+     "below_0_pct": 2.79,
+     "at_or_below_0_pct": 2.79,
+     "below_1_pct": 5.32,
+     "median_m": 4.34
+    },
+    "gedtm30_v1_2": {
+     "px": 40542,
+     "nodata_pct": 0.0,
+     "below_0_pct": 1.62,
+     "at_or_below_0_pct": 43.53,
+     "below_1_pct": 46.48,
+     "median_m": 2.37
+    },
+    "copdem_glo30": {
+     "px": 40542,
+     "nodata_pct": 0.0,
+     "below_0_pct": 2.11,
+     "at_or_below_0_pct": 44.56,
+     "below_1_pct": 47.85,
+     "median_m": 1.69
+    },
+    "diluviumdem_v1": {
+     "px": 40542,
+     "nodata_pct": 0.0,
+     "below_0_pct": 0.52,
+     "at_or_below_0_pct": 42.97,
+     "below_1_pct": 46.19,
+     "median_m": 1.83
+    }
+   }
+  }
+ ],
+ "cleanup_tests": [
+  {
+   "grid": "gedtm30_v1_2",
+   "variant": "sea fill only",
+   "evidence_groups": {
+    "all": {
+     "n": 91,
+     "mae": 5.94,
+     "srtm_bare_mae": 8.95,
+     "gain": 3.0,
+     "gain_95pct": [
+      1.81,
+      4.12
+     ]
+    },
+    "high_confidence": {
+     "n": 13,
+     "mae": 2.36,
+     "srtm_bare_mae": 2.89,
+     "gain": 0.53,
+     "gain_95pct": [
+      -1.55,
+      2.44
+     ]
+    },
+    "runway_ends": {
+     "n": 8,
+     "mae": 0.67,
+     "srtm_bare_mae": 3.01,
+     "gain": 2.33
+    },
+    "high_summits": {
+     "n": 5,
+     "mae": 5.06,
+     "srtm_bare_mae": 2.71,
+     "gain": -2.35
+    },
+    "non_osm": {
+     "n": 25,
+     "mae": 3.02,
+     "srtm_bare_mae": 3.98,
+     "gain": 0.96,
+     "gain_95pct": [
+      -0.57,
+      2.59
+     ]
+    },
+    "osm_spots": {
+     "n": 66,
+     "mae": 7.05,
+     "srtm_bare_mae": 10.83,
+     "gain": 3.78
+    },
+    "under_30m": {
+     "n": 27,
+     "mae": 4.12,
+     "srtm_bare_mae": 5.47,
+     "gain": 1.36
+    },
+    "under_30m_peak": {
+     "n": 27,
+     "mae": 4.72,
+     "srtm_bare_mae": 5.03,
+     "gain": 0.31
+    },
+    "from_30m": {
+     "n": 64,
+     "mae": 6.71,
+     "srtm_bare_mae": 10.41,
+     "gain": 3.7
+    }
+   },
+   "residue": {
+    "n": 17539,
+    "median": 0.1,
+    "p90": 3.37,
+    "mean": 0.41,
+    "n_nan": 0,
+    "common": {
+     "n": 17539,
+     "median": 0.1,
+     "p90": 3.37,
+     "mean": 0.41
+    },
+    "over_60m_tall": {
+     "n": 3522,
+     "median": 0.0,
+     "p90": 3.03,
+     "mean": 0.27
+    },
+    "measured_height_only": {
+     "n": 826,
+     "median": 0.41,
+     "p90": 4.5,
+     "mean": 0.86
+    },
+    "singapore_only": {
+     "n": 17060,
+     "median": 0.11,
+     "p90": 3.39,
+     "mean": 0.41
+    }
+   },
+   "wide_ring_p90": 8.64,
+   "land": {
+    "px": 2174281,
+    "nodata_pct": 0.0,
+    "below_0_pct": 0.0,
+    "at_or_below_0_pct": 7.69,
+    "below_1_pct": 8.07,
+    "median_m": 9.4
+   },
+   "clipped_stdev": 1.41,
+   "decision": {
+    "mae_gain": {
+     "all": 3.0,
+     "high_confidence": 0.53,
+     "non_osm": 0.96
+    },
+    "residue_p90_gain": -2.14,
+    "residue_median_gain_not_in_rule": -0.04,
+    "below1_loss_pts": -6.9,
+    "nodata_land_pct": 0.0,
+    "stdev_loss": -2.33,
+    "mae_gain_only_when_osm_spots_pooled": true,
+    "clear_gains": [],
+    "losses": [
+     "residue p90"
+    ],
+    "licence_ok": true,
+    "eligible": false
+   }
+  },
+  {
+   "grid": "gedtm30_v1_2",
+   "variant": "full pass",
+   "evidence_groups": {
+    "all": {
+     "n": 91,
+     "mae": 13.38,
+     "srtm_bare_mae": 8.95,
+     "gain": -4.43,
+     "gain_95pct": [
+      -5.52,
+      -3.29
+     ]
+    },
+    "high_confidence": {
+     "n": 13,
+     "mae": 3.97,
+     "srtm_bare_mae": 2.89,
+     "gain": -1.07,
+     "gain_95pct": [
+      -3.71,
+      1.56
+     ]
+    },
+    "runway_ends": {
+     "n": 8,
+     "mae": 0.67,
+     "srtm_bare_mae": 3.01,
+     "gain": 2.33
+    },
+    "high_summits": {
+     "n": 5,
+     "mae": 9.24,
+     "srtm_bare_mae": 2.71,
+     "gain": -6.52
+    },
+    "non_osm": {
+     "n": 25,
+     "mae": 5.77,
+     "srtm_bare_mae": 3.98,
+     "gain": -1.79,
+     "gain_95pct": [
+      -4.12,
+      0.64
+     ]
+    },
+    "osm_spots": {
+     "n": 66,
+     "mae": 16.26,
+     "srtm_bare_mae": 10.83,
+     "gain": -5.43
+    },
+    "under_30m": {
+     "n": 27,
+     "mae": 6.58,
+     "srtm_bare_mae": 5.47,
+     "gain": -1.1
+    },
+    "under_30m_peak": {
+     "n": 27,
+     "mae": 6.06,
+     "srtm_bare_mae": 5.03,
+     "gain": -1.03
+    },
+    "from_30m": {
+     "n": 64,
+     "mae": 16.25,
+     "srtm_bare_mae": 10.41,
+     "gain": -5.84
+    }
+   },
+   "residue": {
+    "n": 17539,
+    "median": 0.01,
+    "p90": 0.86,
+    "mean": -0.06,
+    "n_nan": 0,
+    "common": {
+     "n": 17539,
+     "median": 0.01,
+     "p90": 0.86,
+     "mean": -0.06
+    },
+    "over_60m_tall": {
+     "n": 3522,
+     "median": 0.0,
+     "p90": 0.77,
+     "mean": -0.05
+    },
+    "measured_height_only": {
+     "n": 826,
+     "median": 0.03,
+     "p90": 0.9,
+     "mean": 0.04
+    },
+    "singapore_only": {
+     "n": 17060,
+     "median": 0.02,
+     "p90": 0.86,
+     "mean": -0.05
+    }
+   },
+   "wide_ring_p90": 1.79,
+   "land": {
+    "px": 2174281,
+    "nodata_pct": 0.0,
+    "below_0_pct": 0.0,
+    "at_or_below_0_pct": 7.69,
+    "below_1_pct": 8.23,
+    "median_m": 7.78
+   },
+   "clipped_stdev": 1.43,
+   "decision": {
+    "mae_gain": {
+     "all": -4.43,
+     "high_confidence": -1.07,
+     "non_osm": -1.79
+    },
+    "residue_p90_gain": 0.37,
+    "residue_median_gain_not_in_rule": 0.05,
+    "below1_loss_pts": -6.74,
+    "nodata_land_pct": 0.0,
+    "stdev_loss": -2.31,
+    "mae_gain_only_when_osm_spots_pooled": false,
+    "clear_gains": [],
+    "losses": [
+     "mae"
+    ],
+    "licence_ok": true,
+    "eligible": false
+   }
+  },
+  {
+   "grid": "gedtm30_v1_2",
+   "variant": "full pass, no forest step",
+   "evidence_groups": {
+    "all": {
+     "n": 91,
+     "mae": 7.53,
+     "srtm_bare_mae": 8.95,
+     "gain": 1.42,
+     "gain_95pct": [
+      0.27,
+      2.62
+     ]
+    },
+    "high_confidence": {
+     "n": 13,
+     "mae": 2.39,
+     "srtm_bare_mae": 2.89,
+     "gain": 0.5,
+     "gain_95pct": [
+      -1.68,
+      2.45
+     ]
+    },
+    "runway_ends": {
+     "n": 8,
+     "mae": 0.67,
+     "srtm_bare_mae": 3.01,
+     "gain": 2.33
+    },
+    "high_summits": {
+     "n": 5,
+     "mae": 5.14,
+     "srtm_bare_mae": 2.71,
+     "gain": -2.42
+    },
+    "non_osm": {
+     "n": 25,
+     "mae": 3.56,
+     "srtm_bare_mae": 3.98,
+     "gain": 0.42,
+     "gain_95pct": [
+      -1.43,
+      2.32
+     ]
+    },
+    "osm_spots": {
+     "n": 66,
+     "mae": 9.03,
+     "srtm_bare_mae": 10.83,
+     "gain": 1.8
+    },
+    "under_30m": {
+     "n": 27,
+     "mae": 5.77,
+     "srtm_bare_mae": 5.47,
+     "gain": -0.29
+    },
+    "under_30m_peak": {
+     "n": 27,
+     "mae": 5.25,
+     "srtm_bare_mae": 5.03,
+     "gain": -0.22
+    },
+    "from_30m": {
+     "n": 64,
+     "mae": 8.27,
+     "srtm_bare_mae": 10.41,
+     "gain": 2.14
+    }
+   },
+   "residue": {
+    "n": 17539,
+    "median": 0.02,
+    "p90": 0.89,
+    "mean": -0.05,
+    "n_nan": 0,
+    "common": {
+     "n": 17539,
+     "median": 0.02,
+     "p90": 0.89,
+     "mean": -0.05
+    },
+    "over_60m_tall": {
+     "n": 3522,
+     "median": 0.0,
+     "p90": 0.8,
+     "mean": -0.05
+    },
+    "measured_height_only": {
+     "n": 826,
+     "median": 0.04,
+     "p90": 1.0,
+     "mean": 0.06
+    },
+    "singapore_only": {
+     "n": 17060,
+     "median": 0.02,
+     "p90": 0.89,
+     "mean": -0.05
+    }
+   },
+   "wide_ring_p90": 1.76,
+   "land": {
+    "px": 2174281,
+    "nodata_pct": 0.0,
+    "below_0_pct": 0.0,
+    "at_or_below_0_pct": 7.69,
+    "below_1_pct": 8.18,
+    "median_m": 8.22
+   },
+   "clipped_stdev": 1.41,
+   "decision": {
+    "mae_gain": {
+     "all": 1.42,
+     "high_confidence": 0.5,
+     "non_osm": 0.42
+    },
+    "residue_p90_gain": 0.34,
+    "residue_median_gain_not_in_rule": 0.04,
+    "below1_loss_pts": -6.79,
+    "nodata_land_pct": 0.0,
+    "stdev_loss": -2.33,
+    "mae_gain_only_when_osm_spots_pooled": false,
+    "clear_gains": [],
+    "losses": [],
+    "licence_ok": true,
+    "eligible": false
+   }
+  },
+  {
+   "grid": "gedtm30_v1_2",
+   "variant": "footprints + 1 cell only",
+   "evidence_groups": {
+    "all": {
+     "n": 91,
+     "mae": 7.04,
+     "srtm_bare_mae": 8.95,
+     "gain": 1.91,
+     "gain_95pct": [
+      0.8,
+      3.03
+     ]
+    },
+    "high_confidence": {
+     "n": 13,
+     "mae": 2.39,
+     "srtm_bare_mae": 2.89,
+     "gain": 0.5,
+     "gain_95pct": [
+      -1.7,
+      2.45
+     ]
+    },
+    "runway_ends": {
+     "n": 8,
+     "mae": 0.67,
+     "srtm_bare_mae": 3.01,
+     "gain": 2.33
+    },
+    "high_summits": {
+     "n": 5,
+     "mae": 5.14,
+     "srtm_bare_mae": 2.71,
+     "gain": -2.42
+    },
+    "non_osm": {
+     "n": 25,
+     "mae": 3.37,
+     "srtm_bare_mae": 3.98,
+     "gain": 0.61,
+     "gain_95pct": [
+      -1.06,
+      2.38
+     ]
+    },
+    "osm_spots": {
+     "n": 66,
+     "mae": 8.43,
+     "srtm_bare_mae": 10.83,
+     "gain": 2.4
+    },
+    "under_30m": {
+     "n": 27,
+     "mae": 4.91,
+     "srtm_bare_mae": 5.47,
+     "gain": 0.56
+    },
+    "under_30m_peak": {
+     "n": 27,
+     "mae": 4.32,
+     "srtm_bare_mae": 5.03,
+     "gain": 0.71
+    },
+    "from_30m": {
+     "n": 64,
+     "mae": 7.94,
+     "srtm_bare_mae": 10.41,
+     "gain": 2.47
+    }
+   },
+   "residue": {
+    "n": 17539,
+    "median": 0.04,
+    "p90": 0.71,
+    "mean": -0.19,
+    "n_nan": 0,
+    "common": {
+     "n": 17539,
+     "median": 0.04,
+     "p90": 0.71,
+     "mean": -0.19
+    },
+    "over_60m_tall": {
+     "n": 3522,
+     "median": 0.02,
+     "p90": 0.65,
+     "mean": -0.21
+    },
+    "measured_height_only": {
+     "n": 826,
+     "median": 0.04,
+     "p90": 0.86,
+     "mean": -0.09
+    },
+    "singapore_only": {
+     "n": 17060,
+     "median": 0.04,
+     "p90": 0.71,
+     "mean": -0.18
+    }
+   },
+   "wide_ring_p90": 3.13,
+   "land": {
+    "px": 2174281,
+    "nodata_pct": 0.0,
+    "below_0_pct": 0.0,
+    "at_or_below_0_pct": 7.69,
+    "below_1_pct": 8.15,
+    "median_m": 8.59
+   },
+   "clipped_stdev": 1.41,
+   "decision": {
+    "mae_gain": {
+     "all": 1.91,
+     "high_confidence": 0.5,
+     "non_osm": 0.61
+    },
+    "residue_p90_gain": 0.52,
+    "residue_median_gain_not_in_rule": 0.02,
+    "below1_loss_pts": -6.82,
+    "nodata_land_pct": 0.0,
+    "stdev_loss": -2.33,
+    "mae_gain_only_when_osm_spots_pooled": true,
+    "clear_gains": [],
+    "losses": [],
+    "licence_ok": true,
+    "eligible": false
+   }
+  },
+  {
+   "grid": "copdem_glo30",
+   "variant": "sea fill only",
+   "evidence_groups": {
+    "all": {
+     "n": 91,
+     "mae": 6.7,
+     "srtm_bare_mae": 8.95,
+     "gain": 2.25,
+     "gain_95pct": [
+      0.64,
+      3.88
+     ]
+    },
+    "high_confidence": {
+     "n": 13,
+     "mae": 1.83,
+     "srtm_bare_mae": 2.89,
+     "gain": 1.06,
+     "gain_95pct": [
+      -1.0,
+      2.81
+     ]
+    },
+    "runway_ends": {
+     "n": 8,
+     "mae": 0.47,
+     "srtm_bare_mae": 3.01,
+     "gain": 2.53
+    },
+    "high_summits": {
+     "n": 5,
+     "mae": 4.01,
+     "srtm_bare_mae": 2.71,
+     "gain": -1.3
+    },
+    "non_osm": {
+     "n": 25,
+     "mae": 4.17,
+     "srtm_bare_mae": 3.98,
+     "gain": -0.19,
+     "gain_95pct": [
+      -1.84,
+      1.37
+     ]
+    },
+    "osm_spots": {
+     "n": 66,
+     "mae": 7.65,
+     "srtm_bare_mae": 10.83,
+     "gain": 3.18
+    },
+    "under_30m": {
+     "n": 27,
+     "mae": 5.24,
+     "srtm_bare_mae": 5.47,
+     "gain": 0.23
+    },
+    "under_30m_peak": {
+     "n": 27,
+     "mae": 6.51,
+     "srtm_bare_mae": 5.03,
+     "gain": -1.48
+    },
+    "from_30m": {
+     "n": 64,
+     "mae": 7.31,
+     "srtm_bare_mae": 10.41,
+     "gain": 3.1
+    }
+   },
+   "residue": {
+    "n": 17539,
+    "median": -0.02,
+    "p90": 3.8,
+    "mean": 0.28,
+    "n_nan": 0,
+    "common": {
+     "n": 17539,
+     "median": -0.02,
+     "p90": 3.8,
+     "mean": 0.28
+    },
+    "over_60m_tall": {
+     "n": 3522,
+     "median": -0.04,
+     "p90": 3.53,
+     "mean": 0.14
+    },
+    "measured_height_only": {
+     "n": 826,
+     "median": 0.24,
+     "p90": 5.15,
+     "mean": 0.76
+    },
+    "singapore_only": {
+     "n": 17060,
+     "median": -0.04,
+     "p90": 3.81,
+     "mean": 0.28
+    }
+   },
+   "wide_ring_p90": 8.68,
+   "land": {
+    "px": 2174281,
+    "nodata_pct": 0.0,
+    "below_0_pct": 0.0,
+    "at_or_below_0_pct": 9.11,
+    "below_1_pct": 9.48,
+    "median_m": 11.64
+   },
+   "clipped_stdev": 1.22,
+   "decision": {
+    "mae_gain": {
+     "all": 2.25,
+     "high_confidence": 1.06,
+     "non_osm": -0.19
+    },
+    "residue_p90_gain": -2.57,
+    "residue_median_gain_not_in_rule": 0.04,
+    "below1_loss_pts": -5.49,
+    "nodata_land_pct": 0.0,
+    "stdev_loss": -2.52,
+    "mae_gain_only_when_osm_spots_pooled": true,
+    "clear_gains": [],
+    "losses": [
+     "residue p90"
+    ],
+    "licence_ok": true,
+    "eligible": false
+   }
+  },
+  {
+   "grid": "copdem_glo30",
+   "variant": "full pass",
+   "evidence_groups": {
+    "all": {
+     "n": 91,
+     "mae": 8.22,
+     "srtm_bare_mae": 8.95,
+     "gain": 0.73,
+     "gain_95pct": [
+      0.03,
+      1.41
+     ]
+    },
+    "high_confidence": {
+     "n": 13,
+     "mae": 1.29,
+     "srtm_bare_mae": 2.89,
+     "gain": 1.6,
+     "gain_95pct": [
+      0.29,
+      2.91
+     ]
+    },
+    "runway_ends": {
+     "n": 8,
+     "mae": 0.47,
+     "srtm_bare_mae": 3.01,
+     "gain": 2.53
+    },
+    "high_summits": {
+     "n": 5,
+     "mae": 2.61,
+     "srtm_bare_mae": 2.71,
+     "gain": 0.11
+    },
+    "non_osm": {
+     "n": 25,
+     "mae": 3.04,
+     "srtm_bare_mae": 3.98,
+     "gain": 0.95,
+     "gain_95pct": [
+      -0.21,
+      2.12
+     ]
+    },
+    "osm_spots": {
+     "n": 66,
+     "mae": 10.18,
+     "srtm_bare_mae": 10.83,
+     "gain": 0.65
+    },
+    "under_30m": {
+     "n": 27,
+     "mae": 4.95,
+     "srtm_bare_mae": 5.47,
+     "gain": 0.52
+    },
+    "under_30m_peak": {
+     "n": 27,
+     "mae": 4.88,
+     "srtm_bare_mae": 5.03,
+     "gain": 0.14
+    },
+    "from_30m": {
+     "n": 64,
+     "mae": 9.59,
+     "srtm_bare_mae": 10.41,
+     "gain": 0.82
+    }
+   },
+   "residue": {
+    "n": 17539,
+    "median": 0.0,
+    "p90": 1.06,
+    "mean": -0.13,
+    "n_nan": 0,
+    "common": {
+     "n": 17539,
+     "median": 0.0,
+     "p90": 1.06,
+     "mean": -0.13
+    },
+    "over_60m_tall": {
+     "n": 3522,
+     "median": 0.0,
+     "p90": 0.97,
+     "mean": -0.12
+    },
+    "measured_height_only": {
+     "n": 826,
+     "median": 0.05,
+     "p90": 1.22,
+     "mean": 0.06
+    },
+    "singapore_only": {
+     "n": 17060,
+     "median": 0.01,
+     "p90": 1.06,
+     "mean": -0.12
+    }
+   },
+   "wide_ring_p90": 1.86,
+   "land": {
+    "px": 2174281,
+    "nodata_pct": 0.0,
+    "below_0_pct": 0.0,
+    "at_or_below_0_pct": 9.11,
+    "below_1_pct": 9.74,
+    "median_m": 9.59
+   },
+   "clipped_stdev": 1.23,
+   "decision": {
+    "mae_gain": {
+     "all": 0.73,
+     "high_confidence": 1.6,
+     "non_osm": 0.95
+    },
+    "residue_p90_gain": 0.17,
+    "residue_median_gain_not_in_rule": 0.06,
+    "below1_loss_pts": -5.23,
+    "nodata_land_pct": 0.0,
+    "stdev_loss": -2.51,
+    "mae_gain_only_when_osm_spots_pooled": false,
+    "clear_gains": [],
+    "losses": [],
+    "licence_ok": true,
+    "eligible": false
+   }
+  },
+  {
+   "grid": "copdem_glo30",
+   "variant": "full pass, no forest step",
+   "evidence_groups": {
+    "all": {
+     "n": 91,
+     "mae": 6.62,
+     "srtm_bare_mae": 8.95,
+     "gain": 2.33,
+     "gain_95pct": [
+      0.8,
+      3.87
+     ]
+    },
+    "high_confidence": {
+     "n": 13,
+     "mae": 1.83,
+     "srtm_bare_mae": 2.89,
+     "gain": 1.06,
+     "gain_95pct": [
+      -0.97,
+      2.77
+     ]
+    },
+    "runway_ends": {
+     "n": 8,
+     "mae": 0.47,
+     "srtm_bare_mae": 3.01,
+     "gain": 2.53
+    },
+    "high_summits": {
+     "n": 5,
+     "mae": 4.01,
+     "srtm_bare_mae": 2.71,
+     "gain": -1.3
+    },
+    "non_osm": {
+     "n": 25,
+     "mae": 3.44,
+     "srtm_bare_mae": 3.98,
+     "gain": 0.54,
+     "gain_95pct": [
+      -0.91,
+      1.95
+     ]
+    },
+    "osm_spots": {
+     "n": 66,
+     "mae": 7.82,
+     "srtm_bare_mae": 10.83,
+     "gain": 3.0
+    },
+    "under_30m": {
+     "n": 27,
+     "mae": 5.19,
+     "srtm_bare_mae": 5.47,
+     "gain": 0.29
+    },
+    "under_30m_peak": {
+     "n": 27,
+     "mae": 5.45,
+     "srtm_bare_mae": 5.03,
+     "gain": -0.42
+    },
+    "from_30m": {
+     "n": 64,
+     "mae": 7.22,
+     "srtm_bare_mae": 10.41,
+     "gain": 3.19
+    }
+   },
+   "residue": {
+    "n": 17539,
+    "median": 0.01,
+    "p90": 1.14,
+    "mean": -0.11,
+    "n_nan": 0,
+    "common": {
+     "n": 17539,
+     "median": 0.01,
+     "p90": 1.14,
+     "mean": -0.11
+    },
+    "over_60m_tall": {
+     "n": 3522,
+     "median": 0.0,
+     "p90": 1.05,
+     "mean": -0.1
+    },
+    "measured_height_only": {
+     "n": 826,
+     "median": 0.07,
+     "p90": 1.48,
+     "mean": 0.12
+    },
+    "singapore_only": {
+     "n": 17060,
+     "median": 0.01,
+     "p90": 1.14,
+     "mean": -0.11
+    }
+   },
+   "wide_ring_p90": 1.84,
+   "land": {
+    "px": 2174281,
+    "nodata_pct": 0.0,
+    "below_0_pct": 0.0,
+    "at_or_below_0_pct": 9.11,
+    "below_1_pct": 9.65,
+    "median_m": 10.18
+   },
+   "clipped_stdev": 1.22,
+   "decision": {
+    "mae_gain": {
+     "all": 2.33,
+     "high_confidence": 1.06,
+     "non_osm": 0.54
+    },
+    "residue_p90_gain": 0.09,
+    "residue_median_gain_not_in_rule": 0.05,
+    "below1_loss_pts": -5.32,
+    "nodata_land_pct": 0.0,
+    "stdev_loss": -2.52,
+    "mae_gain_only_when_osm_spots_pooled": true,
+    "clear_gains": [],
+    "losses": [],
+    "licence_ok": true,
+    "eligible": false
+   }
+  },
+  {
+   "grid": "copdem_glo30",
+   "variant": "footprints + 1 cell only",
+   "evidence_groups": {
+    "all": {
+     "n": 91,
+     "mae": 6.48,
+     "srtm_bare_mae": 8.95,
+     "gain": 2.47,
+     "gain_95pct": [
+      0.98,
+      4.0
+     ]
+    },
+    "high_confidence": {
+     "n": 13,
+     "mae": 1.83,
+     "srtm_bare_mae": 2.89,
+     "gain": 1.06,
+     "gain_95pct": [
+      -0.96,
+      2.77
+     ]
+    },
+    "runway_ends": {
+     "n": 8,
+     "mae": 0.47,
+     "srtm_bare_mae": 3.01,
+     "gain": 2.53
+    },
+    "high_summits": {
+     "n": 5,
+     "mae": 4.01,
+     "srtm_bare_mae": 2.71,
+     "gain": -1.3
+    },
+    "non_osm": {
+     "n": 25,
+     "mae": 3.52,
+     "srtm_bare_mae": 3.98,
+     "gain": 0.46,
+     "gain_95pct": [
+      -0.93,
+      1.86
+     ]
+    },
+    "osm_spots": {
+     "n": 66,
+     "mae": 7.6,
+     "srtm_bare_mae": 10.83,
+     "gain": 3.23
+    },
+    "under_30m": {
+     "n": 27,
+     "mae": 4.8,
+     "srtm_bare_mae": 5.47,
+     "gain": 0.67
+    },
+    "under_30m_peak": {
+     "n": 27,
+     "mae": 4.86,
+     "srtm_bare_mae": 5.03,
+     "gain": 0.17
+    },
+    "from_30m": {
+     "n": 64,
+     "mae": 7.18,
+     "srtm_bare_mae": 10.41,
+     "gain": 3.23
+    }
+   },
+   "residue": {
+    "n": 17539,
+    "median": 0.01,
+    "p90": 0.83,
+    "mean": -0.31,
+    "n_nan": 0,
+    "common": {
+     "n": 17539,
+     "median": 0.01,
+     "p90": 0.83,
+     "mean": -0.31
+    },
+    "over_60m_tall": {
+     "n": 3522,
+     "median": 0.0,
+     "p90": 0.83,
+     "mean": -0.35
+    },
+    "measured_height_only": {
+     "n": 826,
+     "median": 0.05,
+     "p90": 0.96,
+     "mean": -0.17
+    },
+    "singapore_only": {
+     "n": 17060,
+     "median": 0.01,
+     "p90": 0.84,
+     "mean": -0.3
+    }
+   },
+   "wide_ring_p90": 3.03,
+   "land": {
+    "px": 2174281,
+    "nodata_pct": 0.0,
+    "below_0_pct": 0.0,
+    "at_or_below_0_pct": 9.11,
+    "below_1_pct": 9.65,
+    "median_m": 10.68
+   },
+   "clipped_stdev": 1.22,
+   "decision": {
+    "mae_gain": {
+     "all": 2.47,
+     "high_confidence": 1.06,
+     "non_osm": 0.46
+    },
+    "residue_p90_gain": 0.4,
+    "residue_median_gain_not_in_rule": 0.05,
+    "below1_loss_pts": -5.32,
+    "nodata_land_pct": 0.0,
+    "stdev_loss": -2.52,
+    "mae_gain_only_when_osm_spots_pooled": true,
+    "clear_gains": [],
+    "losses": [],
+    "licence_ok": true,
+    "eligible": false
+   }
+  }
+ ],
+ "rule": {
+  "gain_mae_m": 1.5,
+  "gain_residue_m": 3.0,
+  "mae_gain_needed_in": [
+   "all",
+   "high_confidence",
+   "non_osm"
+  ],
+  "residue_statistic": "90th percentile",
+  "loss_tolerances": {
+   "mae": 0.5,
+   "residue": 1.0,
+   "below1_pts": 2.0,
+   "stdev": 0.5,
+   "nodata_land_pct": 1.0
+  },
+  "decisions": {
+   "deltadtm_v1_1": {
+    "mae_gain": {
+     "all": -20.37,
+     "high_confidence": -12.88,
+     "non_osm": -16.22
+    },
+    "residue_p90_gain": 0.49,
+    "residue_median_gain_not_in_rule": 0.02,
+    "below1_loss_pts": -14.6,
+    "nodata_land_pct": 16.4,
+    "stdev_loss": -2.15,
+    "mae_gain_only_when_osm_spots_pooled": false,
+    "clear_gains": [],
+    "losses": [
+     "mae",
+     "holes over land"
+    ],
+    "licence_ok": true,
+    "eligible": false
+   },
+   "gedtm30_v1_2": {
+    "mae_gain": {
+     "all": 3.0,
+     "high_confidence": 0.53,
+     "non_osm": 0.96
+    },
+    "residue_p90_gain": -2.14,
+    "residue_median_gain_not_in_rule": -0.05,
+    "below1_loss_pts": -6.93,
+    "nodata_land_pct": 0.03,
+    "stdev_loss": -2.33,
+    "mae_gain_only_when_osm_spots_pooled": true,
+    "clear_gains": [],
+    "losses": [
+     "residue p90"
+    ],
+    "licence_ok": true,
+    "eligible": false
+   },
+   "copdem_glo30": {
+    "mae_gain": {
+     "all": 2.25,
+     "high_confidence": 1.06,
+     "non_osm": -0.19
+    },
+    "residue_p90_gain": -2.57,
+    "residue_median_gain_not_in_rule": 0.04,
+    "below1_loss_pts": -5.49,
+    "nodata_land_pct": 0.0,
+    "stdev_loss": -2.52,
+    "mae_gain_only_when_osm_spots_pooled": true,
+    "clear_gains": [],
+    "losses": [
+     "residue p90"
+    ],
+    "licence_ok": true,
+    "eligible": false
+   },
+   "diluviumdem_v1": {
+    "mae_gain": {
+     "all": 0.2,
+     "high_confidence": 2.57,
+     "non_osm": 1.46
+    },
+    "residue_p90_gain": -0.29,
+    "residue_median_gain_not_in_rule": 0.01,
+    "below1_loss_pts": -4.97,
+    "nodata_land_pct": 0.39,
+    "stdev_loss": -2.45,
+    "mae_gain_only_when_osm_spots_pooled": false,
+    "clear_gains": [],
+    "losses": [],
+    "licence_ok": true,
+    "eligible": false
+   }
+  }
+ },
+ "recommendation": "srtm_bare",
+ "rule_result": "not established: no candidate shows a clear gain in every evidence group without losing elsewhere",
+ "images": [
+  "data/twin/captures/terrain_eval/hillshade_srtm_bare.png",
+  "data/twin/captures/terrain_eval/hillshade_srtm_surface.png",
+  "data/twin/captures/terrain_eval/hillshade_deltadtm_v1_1.png",
+  "data/twin/captures/terrain_eval/hillshade_gedtm30_v1_2.png",
+  "data/twin/captures/terrain_eval/hillshade_copdem_glo30.png",
+  "data/twin/captures/terrain_eval/hillshade_diluviumdem_v1.png",
+  "data/twin/captures/terrain_eval/diff_deltadtm_v1_1_minus_srtm_bare.png",
+  "data/twin/captures/terrain_eval/diff_gedtm30_v1_2_minus_srtm_bare.png",
+  "data/twin/captures/terrain_eval/diff_copdem_glo30_minus_srtm_bare.png",
+  "data/twin/captures/terrain_eval/diff_diluviumdem_v1_minus_srtm_bare.png"
+ ],
+ "scoreboard": [
+  {
+   "grid": "srtm_bare",
+   "n_points": 91,
+   "mae_m": 8.95,
+   "rmse_m": 11.74,
+   "bias_m": -6.44,
+   "max_abs_err_m": 52.26,
+   "summit_mae_m": 5.41,
+   "aerodrome_mae_m": 2.67,
+   "building_residue_m": 1.23,
+   "flat_zone_stdev_m": 6.97,
+   "land_below_0_pct": 0.0,
+   "land_below_1_pct": 14.97,
+   "nodata_land_pct": 0.0,
+   "roughness": 1.109,
+   "licence_ok": "yes - AWS Terrain Tiles / SRTM, attribution (not in the candidate record)",
+   "notes": "0 points skipped (no data); MAE gain over srtm_bare on shared points: all 0.0, high-confidence 0.0 (n 13), non-OSM 0.0 (n 25), under 30 m 0.0 (n 27); building_residue_m is the 90th percentile (median 0.06, wide-ring p90 2.72); flat-zone stdev clipped to OSM shapes 5.21; within tolerance 19.8 %"
+  },
+  {
+   "grid": "srtm_surface",
+   "n_points": 91,
+   "mae_m": 6.95,
+   "rmse_m": 10.14,
+   "bias_m": 2.75,
+   "max_abs_err_m": 49.43,
+   "summit_mae_m": 10.48,
+   "aerodrome_mae_m": 2.98,
+   "building_residue_m": 4.97,
+   "flat_zone_stdev_m": 9.0,
+   "land_below_0_pct": 0.0,
+   "land_below_1_pct": 14.8,
+   "nodata_land_pct": 0.0,
+   "roughness": 1.782,
+   "licence_ok": "yes - AWS Terrain Tiles / SRTM, attribution (not in the candidate record)",
+   "notes": "0 points skipped (no data); MAE gain over srtm_bare on shared points: all 1.99, high-confidence -1.31 (n 13), non-OSM -2.6 (n 25), under 30 m -0.12 (n 27); building_residue_m is the 90th percentile (median 0.43, wide-ring p90 12.74); flat-zone stdev clipped to OSM shapes 5.46; within tolerance 33.0 %"
+  },
+  {
+   "grid": "deltadtm_v1_1",
+   "n_points": 70,
+   "mae_m": 29.38,
+   "rmse_m": 37.07,
+   "bias_m": -29.19,
+   "max_abs_err_m": 81.31,
+   "summit_mae_m": 49.92,
+   "aerodrome_mae_m": 1.86,
+   "building_residue_m": 0.74,
+   "flat_zone_stdev_m": 2.26,
+   "land_below_0_pct": 0.18,
+   "land_below_1_pct": 0.37,
+   "nodata_land_pct": 16.4,
+   "roughness": 0.481,
+   "licence_ok": "yes - CC BY 4.0",
+   "notes": "21 points skipped (no data); MAE gain over srtm_bare on shared points: all -20.37, high-confidence -12.88 (n 10), non-OSM -16.22 (n 21), under 30 m -1.33 (n 25); building_residue_m is the 90th percentile (median 0.04, wide-ring p90 2.14); flat-zone stdev clipped to OSM shapes 1.59; within tolerance 17.1 %"
+  },
+  {
+   "grid": "gedtm30_v1_2",
+   "n_points": 91,
+   "mae_m": 5.94,
+   "rmse_m": 9.84,
+   "bias_m": -3.85,
+   "max_abs_err_m": 66.73,
+   "summit_mae_m": 4.22,
+   "aerodrome_mae_m": 1.92,
+   "building_residue_m": 3.37,
+   "flat_zone_stdev_m": 5.47,
+   "land_below_0_pct": 0.15,
+   "land_below_1_pct": 8.04,
+   "nodata_land_pct": 0.03,
+   "roughness": 1.282,
+   "licence_ok": "yes - CC BY 4.0 (publisher: 'Use for testing purposes only')",
+   "notes": "0 points skipped (no data); MAE gain over srtm_bare on shared points: all 3.0, high-confidence 0.53 (n 13), non-OSM 0.96 (n 25), under 30 m 1.36 (n 27); building_residue_m is the 90th percentile (median 0.11, wide-ring p90 8.64); flat-zone stdev clipped to OSM shapes 1.38; within tolerance 35.2 %"
+  },
+  {
+   "grid": "copdem_glo30",
+   "n_points": 91,
+   "mae_m": 6.7,
+   "rmse_m": 10.51,
+   "bias_m": 2.67,
+   "max_abs_err_m": 66.02,
+   "summit_mae_m": 6.84,
+   "aerodrome_mae_m": 1.7,
+   "building_residue_m": 3.8,
+   "flat_zone_stdev_m": 7.13,
+   "land_below_0_pct": 0.18,
+   "land_below_1_pct": 9.48,
+   "nodata_land_pct": 0.0,
+   "roughness": 1.601,
+   "licence_ok": "yes - Copernicus WorldDEM-30 free licence, notices required",
+   "notes": "0 points skipped (no data); MAE gain over srtm_bare on shared points: all 2.25, high-confidence 1.06 (n 13), non-OSM -0.19 (n 25), under 30 m 0.23 (n 27); building_residue_m is the 90th percentile (median -0.02, wide-ring p90 8.68); flat-zone stdev clipped to OSM shapes 1.06; within tolerance 35.2 %"
+  },
+  {
+   "grid": "diluviumdem_v1",
+   "n_points": 76,
+   "mae_m": 9.17,
+   "rmse_m": 13.07,
+   "bias_m": -8.62,
+   "max_abs_err_m": 65.34,
+   "summit_mae_m": 4.34,
+   "aerodrome_mae_m": 1.69,
+   "building_residue_m": 1.52,
+   "flat_zone_stdev_m": 4.5,
+   "land_below_0_pct": 0.18,
+   "land_below_1_pct": 10.0,
+   "nodata_land_pct": 0.39,
+   "roughness": 0.966,
+   "licence_ok": "yes - CC BY 4.0",
+   "notes": "15 points skipped (no data); MAE gain over srtm_bare on shared points: all 0.2, high-confidence 2.57 (n 8), non-OSM 1.46 (n 17), under 30 m 1.2 (n 27); building_residue_m is the 90th percentile (median -0.05, wide-ring p90 4.49); flat-zone stdev clipped to OSM shapes 1.11; within tolerance 28.9 %"
+  }
+ ],
+ "seconds": 78.6
+}

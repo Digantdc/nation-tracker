@@ -3,8 +3,8 @@
    status, quality profiles, the hash deep-link API and the coverage board.
    Modules live in one file each (see config.js); every module hook runs inside try/catch with a per-module error counter,
    so a failing module can never take the page down. */
-import cfg, { DEV } from "./config.js?v=5";
-import { throttle, debounce, esc, clamp, deg, rad, offsetM, bearing, fmtNum, pointInRing } from "./util.js?v=5";
+import cfg, { DEV } from "./config.js?v=6";
+import { throttle, debounce, esc, clamp, deg, rad, offsetM, bearing, fmtNum, pointInRing } from "./util.js?v=6";
 
 const C = window.Cesium;
 const $ = s => document.querySelector(s);
@@ -207,7 +207,7 @@ let terrainAttribution = null, terrainGen = 0, terrainReadyOff = null, terrainRe
 /* ---------------- terrain (TERRAIN CONTRACT, 2026-12-25) ----------------
    T.terrain = { ok, meta, heightAt(lon,lat), source, attribution, px_m, built, range, kind, model, bare, surfaceBin, bareInfo, gen, meshReady }
    · model = terrain.json `model`. "bare-earth estimate" = build_terrain.py's bare pass (buildings + forest masked and filled from the open
-     ground around them; the raw SRTM-type grid is kept beside it as `surface_bin`). A grid without the word is the SURFACE model: tower
+     ground around them; the raw source surface (Copernicus GLO-30 since 2026-12-27, SRTM-type before) is kept beside it as `surface_bin`). A grid without the word is the SURFACE model: tower
      clusters and canopy read 10–90 m above the street (Raffles Place 89 m). bare === true exactly when the served grid is the bare-earth
      estimate; then T.geo.bareHeight === T.geo.groundHeight (the rendered ground IS the bare estimate). Without a bare grid T.geo.bareHeight
      is NOT defined — underground.js reads its absence as "open the surface DEM yourself". No module may assume either model: read T.terrain.bare.
@@ -257,7 +257,8 @@ async function makeTerrain() {
                   model, bare, surfaceBin: meta.surface_bin || null, bareInfo: bare ? (meta.bare || {}) : null, gen: ++terrainGen, meshReady: false };
     if (bare) T.geo.bareHeight = T.geo.groundHeight; else delete T.geo.bareHeight;       // bareHeight exists only while the served grid is the bare estimate
     /* the credit sentence is the source's own; the strip also says what this project did to it (honesty: the grid is derived, not the USGS product) */
-    terrainAttribution = meta.attribution ? meta.attribution + (bare ? " Bare-earth estimate derived from it by this project (building and forest masks filled from the open ground around them)." : "") : null;
+    const licNote = meta.licence_notice && !String(meta.attribution || "").includes(meta.licence_notice) ? (/[.!?]\s*$/.test(meta.attribution || "") ? " " : ". ") + meta.licence_notice : "";   // Copernicus: the liability sentence must accompany the notice
+    terrainAttribution = meta.attribution ? meta.attribution + licNote + (bare ? " Bare-earth estimate derived from it by this project (building and forest masks filled from the open ground around them)." : "") : null;
     log(`terrain: custom heightmap (${meta.bin ? "uint16 bin" : "png"}, ${W}×${H}, ${meta.source || ""}) · model: ${model}${bare ? " · T.geo.bareHeight = groundHeight" : ""}${reload ? ` · reload #${terrainGen}` : ""}`);
     return provider;                                                            // the "terrain" event is the caller's: boot / reloadTerrain emit it once the globe holds this provider (F1)
   } catch (e) { log("terrain: flat ellipsoid (" + (e.message || e) + ")"); T.terrainInfo = { ok: false, reason: String(e.message || e) }; return null; }
@@ -1180,7 +1181,7 @@ function renderCoverage(cov) {
   }).join("");
   const osm = man.osm, off = man.official, live = man.live, ter = man.terrain || cov.terrain;
   /* the grid's model word (an estimate either way → approx) and build_terrain.py's check points: surface reading → bare-earth estimate, metres */
-  const terModel = ter?.model ? ` <span class="tw-b approx" title="${esc(/bare/i.test(ter.model) ? "bare-earth ESTIMATE derived from the SRTM-type surface grid: buildings and forest masked and filled from the open ground around them — not a surveyed DTM" : "SRTM-type SURFACE model: tower clusters and tree canopy read above the real ground")}">${esc(ter.model)}</span>` : "";
+  const terModel = ter?.model ? ` <span class="tw-b approx" title="${esc(/bare/i.test(ter.model) ? "bare-earth ESTIMATE derived from the " + (ter.source || "source") + " surface grid: buildings and forest masked and filled from the open ground around them, water bodies levelled, land younger than the source floored at its platform — not a surveyed DTM" : (ter.source || "Surface") + " SURFACE model: tower clusters and tree canopy read above the real ground")}">${esc(ter.model)}</span>` : "";
   const terSamples = ter?.bare?.samples || ter?.samples || null;
   const terChips = terSamples ? `<div class="chips">${Object.entries(terSamples).filter(([, v]) => Array.isArray(v) && v.length >= 2).map(([k, v]) =>
     `<span class="chip" title="surface grid ${fmtNum(v[0], 1)} m → bare-earth estimate ${fmtNum(v[1], 1)} m"><b>${esc(fmtNum(v[1], 1))} m</b> ${esc(k.replace(/_/g, " "))} <span class="dim">(was ${esc(fmtNum(v[0], 1))})</span></span>`).join("")}</div>` : "";

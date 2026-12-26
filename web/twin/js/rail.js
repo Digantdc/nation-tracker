@@ -15,9 +15,9 @@
    an APPROX badge whose title counts the default-depth stations and segments and names the ground model. Underground (x-ray) mode: the
    "Underground structures (3D)" layer owns every tunnel and station box there, so this module's tubes, deep lines, station boxes and OSM
    deep lines hide whenever that layer is on (J-02) — surface traces, viaducts, at-grade track and surface stations stay. */
-import cfg from "./config.js?v=5";
-import { esc, fmtNum, distM, bearing, offsetM, ringCentroid, bboxOf, title } from "./util.js?v=5";
-import * as K from "./icons.js?v=5";
+import cfg from "./config.js?v=6";
+import { esc, fmtNum, distM, bearing, offsetM, ringCentroid, bboxOf, title } from "./util.js?v=6";
+import * as K from "./icons.js?v=6";
 
 const C = window.Cesium;
 const DEPTH_DEFAULT = -20, VIADUCT_DEFAULT = 12, STN_H = 8, TUBE_R = 3, LABEL_FAR = 22000, TUBE_NEAR = 3000;

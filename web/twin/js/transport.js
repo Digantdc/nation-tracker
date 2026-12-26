@@ -18,9 +18,9 @@
    reads T.terrain.heightAt, the grid T.geo.groundHeight itself stands on; T.geo.groundHeight's rendered-mesh correction (a globe pick,
    ~0.4 ms) is applied to the ≤ LABEL_MAX labelled markers as their label appears, to card rows and to camera targets — below 2.5 km
    the globe is rendered from the same grid at ≤ 19 m spacing, so grid and mesh agree to well under a metre there. */
-import cfg from "./config.js?v=5";
-import { esc, title, fmtNum, distM, bearing, offsetM } from "./util.js?v=5";
-import * as K from "./icons.js?v=5";
+import cfg from "./config.js?v=6";
+import { esc, title, fmtNum, distM, bearing, offsetM } from "./util.js?v=6";
+import * as K from "./icons.js?v=6";
 
 const C = window.Cesium;
 const CELL = cfg.grid?.cell || 0.02, STREET_H = cfg.lod?.streetH ?? 2500, ISLAND_H = cfg.lod?.islandH ?? 12000;

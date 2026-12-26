@@ -15,9 +15,9 @@
    draped on whatever terrain the globe renders. The module never assumes the grid is a surface or a bare-earth model — T.terrain.bare /
    meta.model only NAME it on cards and stats — and re-seats every pooled billboard when the grid changes (the core's "terrain" /
    "terrain:ready" event, or a changed terrainStamp() seen by tick() once a second). */
-import cfg from "./config.js?v=5";
-import { esc, fmtNum, title, bearing, offsetM } from "./util.js?v=5";
-import { bladeSign, exitBoard, trafficSignFace, signBack, signalHead, pedSignalHead, lampPost, spriteCacheSize } from "./sign_canvas.js?v=5";
+import cfg from "./config.js?v=6";
+import { esc, fmtNum, title, bearing, offsetM } from "./util.js?v=6";
+import { bladeSign, exitBoard, trafficSignFace, signBack, signalHead, pedSignalHead, lampPost, spriteCacheSize } from "./sign_canvas.js?v=6";
 
 const C = window.Cesium;
 let T, scene, labelsOn = true, lastCam = null, night = false, officialTimer = null, offSim = null, offMod = null, offTer = null, offTer2 = null;

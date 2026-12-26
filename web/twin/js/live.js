@@ -19,8 +19,8 @@
    station / PSI region / incident), so a grid swap (core "terrain" event, or T.terrain seen changed in onCamera) re-seats everything from
    the readings in memory, and a settled globe (tileLoadProgressEvent → 0, debounced) moves only the marks whose rendered ground changed
    by > RESEAT_M (plus the taxis in view, capped). Speed-band links (up to 30k) read the grid T.terrain.heightAt like roads.js does. */
-import cfg from "./config.js?v=5";
-import { esc, fmtNum, offsetM, distM } from "./util.js?v=5";
+import cfg from "./config.js?v=6";
+import { esc, fmtNum, offsetM, distM } from "./util.js?v=6";
 
 const C = window.Cesium;
 const V1 = "https://api.data.gov.sg/v1/";

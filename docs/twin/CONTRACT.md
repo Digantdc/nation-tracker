@@ -114,6 +114,9 @@ missing/stale, the page may fall back to a direct browser fetch of the same keyl
 
 ### 3.10 Terrain (stretch) `terrain/heights.png` 16-bit grey PNG covering `terrain/terrain.json` `{"bbox":[w,s,e,n],"w":px,
 "h":px,"scale":0.1,"offset":0,"source":"Copernicus GLO-30"}` (h_m = px*scale+offset). Buildings' `z` sampled from it.
+**Served since 2026-12-27:** `heights.bin` (uint16 LE, scale 0.05, offset -50) with `model: "bare-earth estimate v2"`, made from Copernicus GLO-30.
+New terrain.json fields: `licence`, `licence_notice` (liability sentence, must be shown with `attribution`), `source_id`, `source_years`, `source_files`,
+`vertical_datum`, `variant` {name, base, steps, flags}, top-level `samples`. Gone: `tiles`, `zoom`, `registry`. Detail: TERRAIN_SOURCES.md section 8.
 
 ## 4. Client module contract (ES modules, one file per module, all under web/twin/js/)
 `main.js` boots Cesium, then `for (const path of config.modules) import(path).then(m => TWIN.register(m.default)).catch(log)`.

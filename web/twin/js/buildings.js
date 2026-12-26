@@ -11,8 +11,8 @@
      API is licensed under the CC-BY-SA 3.0 and GFDL licenses" → one interactive request per card: OK, attributed in the strip.
    · MediaWiki action API (geosearch, wbgetentities), origin=* CORS, "Set an informative User-Agent string" → Api-User-Agent header set.
    · Wikidata: "All that data is licensed CC0" (wikidata.org/wiki/Wikidata:Data_access) → OK. */
-import cfg from "./config.js?v=5";
-import { esc, fmtNum, title, ringCentroid, distM, offsetM, bearing, deg, pointInRing, LRU } from "./util.js?v=5";
+import cfg from "./config.js?v=6";
+import { esc, fmtNum, title, ringCentroid, distM, offsetM, bearing, deg, pointInRing, LRU } from "./util.js?v=6";
 
 const C = window.Cesium;
 const WP_SUMMARY = "https://en.wikipedia.org/api/rest_v1/page/summary/";

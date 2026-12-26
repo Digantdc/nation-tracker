@@ -19,7 +19,7 @@
    train moved more than ~¼ px at its distance; the tiers are recomputed when onCamera sees a view change, when underground mode or
    the ridden train changes, and at least once a second (trains move while the camera rests). Pick → card with next station + ETA,
    Ride (camera in the front car). */
-import { esc, rad, clamp, distM, bearing, offsetM, ringCentroid } from "./util.js?v=5";
+import { esc, rad, clamp, distM, bearing, offsetM, ringCentroid } from "./util.js?v=6";
 
 const C = window.Cesium;
 const VMAX = { MRT: 70 / 3.6, LRT: 55 / 3.6, monorail: 45 / 3.6 }, ACCEL = 1.0, DWELL = 30;

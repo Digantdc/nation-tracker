@@ -22,8 +22,8 @@
    re-seated when it reports ready — and the probe card says which ground was used. The SVG figures keep depths below local ground,
    ground drawn flat. Nothing here assumes which model the grid is.
    CONTRACT §4 module API + Additions (controls, stats, attribution). No per-frame work (no tick); markers drawn at every band. */
-import cfg from "./config.js?v=5";
-import { esc, fmtNum, distM, offsetM, clamp, pointInRing } from "./util.js?v=5";
+import cfg from "./config.js?v=6";
+import { esc, fmtNum, distM, offsetM, clamp, pointInRing } from "./util.js?v=6";
 
 const C = window.Cesium;
 const ID = "underground_tools";

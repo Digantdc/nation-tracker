@@ -24,8 +24,8 @@
    are split so a road follows a slope instead of cutting through it; a bridge keeps its OSM vertices (a deck is straight between its
    piers) and never sags below the chord between its ends. When T.terrain appears or changes after tiles were built, checkTerrain()
    drops every built tier once and the camera pass rebuilds the wanted ones (stats().terrain_rebuilds). */
-import cfg from "./config.js?v=5";
-import { esc, distM, title } from "./util.js?v=5";
+import cfg from "./config.js?v=6";
+import { esc, distM, title } from "./util.js?v=6";
 
 const C = window.Cesium;
 const DEFAULT_SPEED = { motorway: 90, motorway_link: 60, trunk: 70, trunk_link: 50, primary: 60, secondary: 50, tertiary: 50, residential: 40, service: 20, living_street: 30, unclassified: 50, busway: 50 };

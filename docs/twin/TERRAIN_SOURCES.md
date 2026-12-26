@@ -84,16 +84,15 @@ Credit: `Contains information from data.gov.sg (NParks Heritage Trees) made avai
 To get more trees lawfully: ask NParks for written permission, or keep OSM `natural=tree` (ODbL) plus canopy
 scattered inside OSM wood polygons, badged SIM or APPROX.
 
-## 6. Block to append to SOURCES_TWIN.md (not yet appended)
+## 6. Block for SOURCES_TWIN.md (rewritten for the decision in section 8; appended there 2026-12-27)
 
 ```markdown
-## 5. Terrain and trees, bare-earth research (2026-12-25, lane T-research)
-Full detail: docs/twin/TERRAIN_SOURCES.md.
-- FABDEM V1-2: CC BY-NC-SA 4.0, bare-earth 30 m. USE WITH CARE (non-commercial, share-alike); proposed for terrain v3.
-- GEDTM30 v1.2: CC BY 4.0, 30 m DTM, "testing purposes only" caveat. Test candidate.
-- DeltaDTM: CC BY 4.0, coastal only (10 m cut-off). NO for v3.
-- GLO-30, AW3D30, NASADEM: surface or SRTM-type data, not the answer. FathomDEM: files restricted.
-- No open Singapore DTM or LiDAR found. Today's grid = "bare-earth estimate" (APPROX).
+## 5. Terrain decision (2026-12-26, served from 2026-12-27)
+Full detail: docs/twin/TERRAIN_SOURCES.md section 8.
+- Serving: bare-earth ESTIMATE v2 (`cop_full_c5`) made by this project from Copernicus GLO-30 (row 8a). Not a surveyed DTM; badge APPROX.
+- FABDEM V1-2: REJECTED on licence (CC BY-NC-SA 4.0: non-commercial, share-alike).
+- GEDTM30, DeltaDTM, DiluviumDEM (rows 8c-8e): evaluated, not serving. The SRTM-type grid (row 8b) is the legacy fallback.
+- SLA Vertical Control (row 8f): positions only, no heights, not used. No open Singapore DTM or LiDAR found.
 - Trees: only NParks Heritage Trees is open. Trees.SG: do not fetch or scrape.
 ```
 
@@ -103,3 +102,94 @@ Full detail: docs/twin/TERRAIN_SOURCES.md.
 - DeltaDTM paper (Nature 503, PMC bot check): cut-off and accuracy rest on search excerpts.
 - NASADEM and JAXA product pages were partly unreachable (403, 503, redirects).
 - No source was checked against real Singapore ground heights.
+
+## 8. Decision 2026-12-26: estimate v2 on Copernicus GLO-30
+
+**Serving: variant `cop_full_c5`, terrain.json model "bare-earth estimate v2".** It is still an estimate, not a survey. This replaces the FABDEM
+recommendation in sections 1 and 3. heights.bin md5 `fa1977677d51facbe9abc758e48982d4`; put in place 2026-12-27. It replaced the first v2 build of
+the same day (01:18, md5 `c71fef7f2819643ad2ce72cddeb3b512`): same variant and flags, wider land outline. 58,437 cells differ; none of the 91 scored points moved.
+
+### What was compared
+- **Source round** (state/twin/TERRAIN_EVAL_2026-12-26.md): today's SRTM-type grid, GLO-30, GEDTM30 v1.2, DeltaDTM v1.1 and DiluviumDEM v1.0 as
+  downloaded. No raw source was a clear gain, so nothing was adopted.
+- **Variant round 1** (state/twin/TERRAIN_VARIANTS_2026-12-26_round1.md): clean-up variants on GLO-30 and GEDTM30. Pick: `cop_full_c10`.
+- **Variant round 2** (state/twin/TERRAIN_VARIANTS_2026-12-26.md): 10 rebuilt variants, one fixed building check, and a canopy sweep of 5, 10 and 15 m. Pick: `cop_full_c5`.
+
+### Scoreboard in brief
+MAE = average size of the error against published heights, metres. Primary = 25 points that are not OSM spots; all = 91 points.
+
+| Grid | Primary MAE | All-points MAE | Surveyed-summit MAE (n 10) | Land under 1 m % | Result |
+|---|---|---|---|---|---|
+| old grid (`srtm_bare`) | 3.981 | 8.947 | 5.878 | 14.97 | baseline |
+| `cop_raw` (no clean-up) | 4.171 | 6.685 | 6.54 | 6.87 | out: building bumps |
+| **`cop_full_c5`** | **2.713** | **5.997** | **3.656** | **5.97** | **serving** |
+| `cop_full_c10` | 2.648 | 6.841 | 3.993 | 6.00 | lost the canopy sweep |
+| `cop_fp1_c10` | 2.812 | 6.913 | 4.52 | 5.95 | second |
+| `ged_fp1` (GEDTM30) | 3.340 | 7.018 | 5.00 | 4.81 | had to win by 1.0 m, did not |
+
+Gain over the old grid: +1.268 m on the primary points (90 % interval 0.169 to 2.436), +2.950 m on all points. The rule for fewer than 30 primary
+points asks for a primary gain above 0 and an all-points gain of at least 1.0 m: met.
+
+### Why FABDEM was rejected
+CC BY-NC-SA 4.0 bars commercial use and would put the derived grid under the same share-alike terms. The site must stay free to be used
+commercially, so it was not downloaded or scored.
+
+### Clean-up steps now in pipeline/twin/build_terrain.py
+1. **Buildings:** footprints widened by height (ceil(h / 20 m) cells, 1 to 12) plus dense clusters, filled from the open ground around them.
+2. **Forest:** the higher of that fill and the surface minus a **5 m** canopy (half on the edge cell), then 3x3 smoothing.
+3. **Pits and sea on land:** land cells below 0 m, or read as sea (0.2 m or less), refilled from known land around them, at least 0.5 m.
+4. **Platform floor:** only in reclaimed zones finished after the source was flown (2011-2015), and only where the source reads under 1 m.
+   Levels: Tuas Port 5 m, Pasir Panjang 4 m, Tekong polder 1 m. These are floor values, not measurements.
+5. **Water:** each reservoir, lake, pond and named waterbody gets one level, the 10th percentile of the dry ring around it.
+
+**Land outline (what counts as land in steps 3 and 4):** the SLA outline plus the OpenStreetMap coastline (data/twin/nature/coastline.json, extract
+2026-12-22, ODbL). It is the default of every v2 build, with no flag. OpenStreetMap adds 48,441 cells to the 2,038,650 official ones.
+- Mapped water is taken out of what OpenStreetMap adds (34,388 cells: lagoons, Marina Reservoir, the polder basin).
+- Only Singapore outlines are used: 15 foreign rings (32,741 cells) and 5 open chains cut by the extract edge are left out.
+- terrain.json `land_mask` records the sources and the counts, in all and per reclaimed zone.
+
+### Known limits
+- **Tekong polder: gap closed.** Before, the official outline missed most of it and it was drawn as sea. Its box now has 11,967 land cells (5,776
+  official + 6,191 OpenStreetMap); step 4 raised 6,085 of them, and 23 still read under 1 m (5,942 before). The 1 m level is assumed and the dike is
+  not modelled. The polder runs on past the east edge of its box (104.03): 3,530 cells there have a neighbour fill instead, median 1.10 m.
+- **Tuas Port:** the boxes of Phase 1 and Phase 2 in the truth file were widened to cover nearly all the port land (`bbox_note` there). Step 4 raised 25,066 and
+  10,483 cells to the assumed 5 m. 629 and 4,178 land cells stay below 5 m because the source measured them at 1 m or more.
+- **OpenStreetMap land is not checked on the ground.** Outside the floored zones its height is a fill from nearby land; 28,567 of the 48,441 added
+  cells still read under 1 m.
+- Forested hills read high: Bukit Timah +7.0 m, against +4.3 m before. East Coast Park is rougher (stdev 4.31 to 5.36).
+- Low ground is less certain: under 30 m the gain is +0.48 m (90 % interval -0.68 to 1.64). 10 of 91 points are worse than before by more than 3 m.
+- `cop_full_c5` and `cop_full_c10` are close (0.065 m on the primary points). No surveyed benchmark with heights was available.
+- **Re-scoring:** terrain_eval.py reads its `srtm_bare` / `srtm_surface` baseline from legacy_srtm_2026-12-26/. Keep that folder: without it the
+  script falls back to the served folder, which holds v2, and the baseline is wrong.
+
+### Licence obligations (Copernicus GLO-30, free and open)
+1. Show the notice: `produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved`
+2. Show the liability sentence with it: `The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.`
+3. Licence: https://spacedata.copernicus.eu/en/web/guest/collections/copernicus-digital-elevation-model/#Licencing (text read for section COP-DEM-GLO-30-F: the PDF in terrain.json `licence_url`).
+4. **Passing the grid on** (publishing heights.bin counts) must pass the same obligations to the receiver. Do not suggest endorsement.
+
+terrain.json carries both texts (`attribution`, `licence_notice`); web/twin/js/main.js puts both in the attribution strip. The building and forest
+masks and part of the land outline come from OpenStreetMap (ODbL), which the strip credits separately.
+
+### Rebuild
+`bash pipeline/twin/dev/terrain_rebuild_v2.sh` builds into data/twin/terrain/rebuild_v2/ and compares md5; it never writes the served files.
+Its two steps, from the repo root:
+```bash
+data/twin/raw/.venv_terrain/bin/python -I pipeline/twin/dev/terrain_fetch_copdem_glo30.py --offline   # drop --offline if the raw tiles are missing
+python3 -I pipeline/twin/build_terrain.py \
+  --surface-npy data/twin/terrain/candidates/copdem_glo30/heights_f32.npy --source-meta data/twin/terrain/candidates/copdem_glo30/meta.json \
+  --source-years 2011-2015 --canopy-m 5 --pit-fill --platform-floor state/twin/TERRAIN_TRUTH_2026-12-26.json --water-flatten \
+  --variant-name cop_full_c5 --out data/twin/terrain/rebuild_v2
+```
+Checked 2026-12-27: step 2 gives md5 `fa1977677d51facbe9abc758e48982d4`, the same as the served file. The land outline needs no flag, but it needs
+data/twin/nature/coastline.json and data/twin/utilities/{water_official,water}.json; a newer copy of any of them changes the md5.
+`pipeline/twin/build_twin.sh --terrain` runs the same script and leaves an existing served grid alone.
+**Do not use `--terrain-legacy`:** it runs the old AWS-tile build and overwrites the served grid.
+
+### Rollback
+The old files are in data/twin/terrain/legacy_srtm_2026-12-26/ (heights.bin md5 `e943d34de7099c802b3f8431ae831005`). From the repo root:
+```bash
+cp -p data/twin/terrain/legacy_srtm_2026-12-26/{heights.bin,heights_surface.bin,terrain.json} data/twin/terrain/
+```
+Then reload the page. The strip goes back to the USGS / Mapzen credit by itself. To return to v2, copy the same three files from
+data/twin/terrain/variants2/cop_full_c5/. The first v2 build (before the wider land outline) is kept in data/twin/terrain/previous_v2_2026-12-26/.

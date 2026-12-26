@@ -25,9 +25,9 @@
    ≤ MESH_MS a frame; a corrected tree is read again once the camera stands less than half as high above the ground as when it was read
    (the globe refined meanwhile). Name labels (depth test off, LABEL_UP above the grid) never need the mesh.
    Park / reserve / connector / vegetation fills and outlines are terrain-classified ground primitives and need no height. */
-import cfg from "./config.js?v=5";
-import { esc, fmtNum, title, distM, ringCentroid, bboxOf } from "./util.js?v=5";
-import * as K from "./icons.js?v=5";
+import cfg from "./config.js?v=6";
+import { esc, fmtNum, title, distM, ringCentroid, bboxOf } from "./util.js?v=6";
+import * as K from "./icons.js?v=6";
 
 const C = window.Cesium;
 const OPTS_KEY = "sgtwin-nature-opts";

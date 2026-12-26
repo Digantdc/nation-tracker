@@ -9,7 +9,7 @@ export const DEV = q.get("dev") === "1";
 const CESIUM_VERSION = "1.148";
 
 export default {
-  version: 5,
+  version: 6,
   grid: { lon0: 103.55, lat0: 1.10, cell: 0.02, txMax: 27, tyMax: 19 },
   tileRadius: 2,              // grid cells streamed around the camera footprint (eye-level views) — overridden by the quality profile
   tileRadiusByHeight: [[3000, 2], [10000, 3], [Infinity, 4]],   // [maxCameraHeightM, radius]: wider ring from higher up (quality "high")
@@ -131,7 +131,7 @@ export default {
       { what: "Measured building heights",        why: "98.4 % of the 187,982 heights are estimates — storeys × 3.3 m or a class default (OSM height tags on 2,937 buildings; bld/stats.json estimated_share); surveyed heights / 3D Tiles in phase 2", phase: 2 },
       { what: "Taxi stands",                         why: "transport.js draws data/twin/transport/taxi_stands.json (LTA via data.gov.sg) as soon as a pipeline writes it — not built yet", phase: 1 },
       { what: "Police posts / fire stations as their own building class", why: "the ETL files them under Civic / government; POI pins (SPF, SCDF) mark them until build_tiles.py gets police / fire classes", phase: 1 },
-      { what: "Surveyed bare-earth terrain (DTM)",   why: "the served grid is a bare-earth ESTIMATE: the SRTM-type surface model with building and forest masks filled from the open ground around them (build_terrain.py; tight HDB precincts may keep a 5–15 m lift) — the coverage board's Terrain row names the model and its check points; a surveyed DTM / FABDEM-class model in phase 2", phase: 2 },
+      { what: "Surveyed bare-earth terrain (DTM)",   why: "the served grid is a bare-earth ESTIMATE v2: the Copernicus GLO-30 surface model with building and forest masks filled from the open ground around them, water bodies levelled and land younger than the source floored at its platform (build_terrain.py, since 2026-12-27) — the coverage board's Terrain row names the model and its check points; a surveyed DTM needs an official source (FABDEM rejected: non-commercial licence)", phase: 2 },
       { what: "Public site /nation/twin/",           why: "localhost-first; publishes only on the owner's word (phase 4)",             phase: 4 },
     ],
     phases: [

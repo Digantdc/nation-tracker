@@ -5,7 +5,11 @@
 #   ./pipeline/twin/build_twin.sh --build-only     skip the download (use the extract on disk as is)
 #   ./pipeline/twin/build_twin.sh --force          re-download even if fresh and rebuild everything
 #   ./pipeline/twin/build_twin.sh --source bbbike  fallback extract (BBBike Singapore polygon: no Tekong / southern islands)
-#   ./pipeline/twin/build_twin.sh --terrain        force the terrain rebuild (otherwise skipped when heights.bin exists)
+#   ./pipeline/twin/build_twin.sh --terrain        rebuild terrain v2 (Copernicus GLO-30) beside the served grid, with an md5 check; see TERRAIN
+#   ./pipeline/twin/build_twin.sh --terrain-legacy old AWS-tile (SRTM) terrain: OVERWRITES the served v2 grid
+#
+# TERRAIN: --terrain runs pipeline/twin/dev/terrain_rebuild_v2.sh (raw tiles on disk, no download) into data/twin/terrain/rebuild_v2/. A served grid
+# is never replaced by it: copy the three files over by hand to adopt a new build. With no served grid the step runs by itself and installs its result.
 #
 # Default source = Geofabrik malaysia-singapore-brunei (≈255 MB, daily); etl_osm.py bbox-filters it to the twin grid.
 # Idempotent: every step records itself in data/twin/raw/_checkpoint.json {step: {ok, at, seconds, md5?}} and is skipped
@@ -22,12 +26,13 @@ mkdir -p "$RAW" "$ROOT/logs"
 LOG="$ROOT/logs/twin_build_${STAMP}.log"
 exec > >(tee -a "$LOG") 2>&1
 
-BUILD_ONLY=0; FORCE=0; SOURCE=geofabrik; TERRAIN=0
+BUILD_ONLY=0; FORCE=0; SOURCE=geofabrik; TERRAIN=0; TERRAIN_LEGACY=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --build-only) BUILD_ONLY=1 ;;
     --force) FORCE=1 ;;
     --terrain) TERRAIN=1 ;;
+    --terrain-legacy) TERRAIN_LEGACY=1 ;;
     --source) shift; SOURCE="${1:-geofabrik}" ;;
     -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
     *) echo "unknown flag $1"; exit 2 ;;
@@ -98,15 +103,30 @@ else
   fi
 fi
 
-# ---------------------------------------------------------------- 2b. terrain (AWS Terrain Tiles → data/twin/terrain; skipped when heights.bin exists)
-if [ -s "$ROOT/data/twin/terrain/heights.bin" ] && [ -s "$ROOT/data/twin/terrain/terrain.json" ] && [ "$TERRAIN" -eq 0 ]; then
-  echo "[build_twin] build_terrain: heights.bin exists — skipped (use --terrain to rebuild)"
-else
+# ---------------------------------------------------------------- 2b. terrain (v2 recipe → data/twin/terrain/rebuild_v2; skipped when heights.bin exists)
+TER="$ROOT/data/twin/terrain"
+if [ "$TERRAIN_LEGACY" -eq 1 ]; then
+  echo "[build_twin] WARNING --terrain-legacy: the old AWS-tile (SRTM) build replaces the served terrain in data/twin/terrain"
   t0=$(date +%s)
   if python3 "$ROOT/pipeline/twin/build_terrain.py" --force; then
-    ckpt_set terrain 1 $(( $(date +%s) - t0 )) "{\"bytes\": $(stat -f %z "$ROOT/data/twin/terrain/heights.bin" 2>/dev/null || stat -c %s "$ROOT/data/twin/terrain/heights.bin")}"
+    ckpt_set terrain 1 $(( $(date +%s) - t0 )) "{\"bytes\": $(stat -f %z "$TER/heights.bin" 2>/dev/null || stat -c %s "$TER/heights.bin"), \"recipe\": \"legacy\"}"
   else
-    ckpt_set terrain 0 $(( $(date +%s) - t0 )); echo "[build_twin] build_terrain FAILED — tiles get z=0"
+    ckpt_set terrain 0 $(( $(date +%s) - t0 )) "{}"; echo "[build_twin] build_terrain FAILED — tiles get z=0"
+  fi
+elif [ -s "$TER/heights.bin" ] && [ -s "$TER/terrain.json" ] && [ "$TERRAIN" -eq 0 ]; then
+  echo "[build_twin] build_terrain: heights.bin exists — skipped (use --terrain to rebuild)"
+else
+  t0=$(date +%s); NEWT="$TER/rebuild_v2"
+  bash "$ROOT/pipeline/twin/dev/terrain_rebuild_v2.sh" "$NEWT"; rc=$?        # 0 = recorded and served md5, 1 = built but different, else failed
+  if [ "$rc" -le 1 ] && [ -s "$NEWT/heights.bin" ] && [ -s "$NEWT/terrain.json" ]; then
+    if [ -s "$TER/heights.bin" ] && [ -s "$TER/terrain.json" ]; then
+      echo "[build_twin] terrain v2 rebuilt in ${NEWT#$ROOT/} (md5 check exit $rc) — served grid left as it is"
+    else
+      cp "$NEWT/heights.bin" "$NEWT/heights_surface.bin" "$NEWT/terrain.json" "$TER/" && echo "[build_twin] terrain v2 installed: there was no served grid (md5 check exit $rc)"
+    fi
+    ckpt_set terrain 1 $(( $(date +%s) - t0 )) "{\"bytes\": $(stat -f %z "$NEWT/heights.bin" 2>/dev/null || stat -c %s "$NEWT/heights.bin"), \"md5\": \"$(md5_of "$NEWT/heights.bin")\", \"recipe\": \"v2\", \"md5_check_exit\": $rc}"
+  else
+    ckpt_set terrain 0 $(( $(date +%s) - t0 )) "{}"; echo "[build_twin] terrain v2 rebuild FAILED (exit $rc) — a served grid stays as it is; without one tiles get z=0"
   fi
 fi
 
