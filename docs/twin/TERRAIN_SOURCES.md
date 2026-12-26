@@ -106,7 +106,7 @@ Full detail: docs/twin/TERRAIN_SOURCES.md section 8.
 ## 8. Decision 2026-12-26: estimate v2 on Copernicus GLO-30
 
 **Serving: variant `cop_full_c5`, terrain.json model "bare-earth estimate v2".** It is still an estimate, not a survey. This replaces the FABDEM
-recommendation in sections 1 and 3. heights.bin md5 `fa1977677d51facbe9abc758e48982d4`; put in place 2026-12-27. It replaced the first v2 build of
+recommendation in sections 1 and 3. heights.bin md5 `9989ef1e2c1441a57f90e4a2bb126411`; put in place 2026-12-27. It replaced the first v2 build of
 the same day (01:18, md5 `c71fef7f2819643ad2ce72cddeb3b512`): same variant and flags, wider land outline. 58,437 cells differ; none of the 91 scored points moved.
 
 ### What was compared
@@ -149,11 +149,13 @@ commercially, so it was not downloaded or scored.
 - terrain.json `land_mask` records the sources and the counts, in all and per reclaimed zone.
 
 ### Known limits
-- **Tekong polder: gap closed.** Before, the official outline missed most of it and it was drawn as sea. Its box now has 11,967 land cells (5,776
-  official + 6,191 OpenStreetMap); step 4 raised 6,085 of them, and 23 still read under 1 m (5,942 before). The 1 m level is assumed and the dike is
-  not modelled. The polder runs on past the east edge of its box (104.03): 3,530 cells there have a neighbour fill instead, median 1.10 m.
-- **Tuas Port:** the boxes of Phase 1 and Phase 2 in the truth file were widened to cover nearly all the port land (`bbox_note` there). Step 4 raised 25,066 and
-  10,483 cells to the assumed 5 m. 629 and 4,178 land cells stay below 5 m because the source measured them at 1 m or more.
+- **Tekong polder: gap closed.** Before, the official outline missed most of it and it was drawn as sea. The land mask now adds the
+  OpenStreetMap coastline, and the zone box was widened east to 104.045 (`bbox_note` in the truth file) so the whole mapped polder is covered:
+  step 4 raised 8,086 cells to the assumed 1 m level; the dike is not modelled. Cells the source measured at 1 m or more (older Tekong land inside
+  the box) are left as measured.
+- **Tuas Port:** the boxes of Phase 1 and Phase 2 in the truth file were widened to cover the port land, Phase 2 as far as 103.645 E / 1.275 N
+  (`bbox_note` there). Step 4 raised 25,066 and 15,531 cells to the assumed 5 m. 633 and 7,811 land cells stay below 5 m because the source
+  measured them at 1 m or more.
 - **OpenStreetMap land is not checked on the ground.** Outside the floored zones its height is a fill from nearby land; 28,567 of the 48,441 added
   cells still read under 1 m.
 - Forested hills read high: Bukit Timah +7.0 m, against +4.3 m before. East Coast Park is rougher (stdev 4.31 to 5.36).
@@ -181,7 +183,7 @@ python3 -I pipeline/twin/build_terrain.py \
   --source-years 2011-2015 --canopy-m 5 --pit-fill --platform-floor state/twin/TERRAIN_TRUTH_2026-12-26.json --water-flatten \
   --variant-name cop_full_c5 --out data/twin/terrain/rebuild_v2
 ```
-Checked 2026-12-27: step 2 gives md5 `fa1977677d51facbe9abc758e48982d4`, the same as the served file. The land outline needs no flag, but it needs
+Checked 2026-12-27: step 2 gives md5 `9989ef1e2c1441a57f90e4a2bb126411`, the same as the served file. The land outline needs no flag, but it needs
 data/twin/nature/coastline.json and data/twin/utilities/{water_official,water}.json; a newer copy of any of them changes the md5.
 `pipeline/twin/build_twin.sh --terrain` runs the same script and leaves an existing served grid alone.
 **Do not use `--terrain-legacy`:** it runs the old AWS-tile build and overwrites the served grid.

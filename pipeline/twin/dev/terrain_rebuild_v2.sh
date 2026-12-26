@@ -3,13 +3,13 @@
 # Usage: bash pipeline/twin/dev/terrain_rebuild_v2.sh [output folder]     (default data/twin/terrain/rebuild_v2; about 1 min, peak near 3 GB)
 # Never writes the served files. Exit 0 = heights.bin equals both the md5 recorded below and the served file; 1 = built, but it differs from one of them;
 # 2 = a step failed. Recorded md5 = the 2026-12-27 recipe: land mask = SLA outline + OpenStreetMap coastline (the default of build_terrain.py, no flag)
-# and the wider Tuas Port boxes in the truth file. The grid put in place on 2026-12-27 01:18 (c71fef7f2819643ad2ce72cddeb3b512) is older than that.
+# and the wider Tuas Port Phase 2 and Tekong polder boxes in the truth file (2026-12-27). The grid put in place on 2026-12-27 01:18 (c71fef7f2819643ad2ce72cddeb3b512) is older than that.
 # A different md5 is expected once an input has been rebuilt: data/twin/{bld,nature,roads,utilities}, data/geo or the truth file.
 # Raw tiles missing? Run step 1 once without --offline (44 MB, keyless). Decision and rollback: docs/twin/TERRAIN_SOURCES.md section 8.
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.." || exit 2
 OUT=${1:-data/twin/terrain/rebuild_v2}
-EXPECTED=fa1977677d51facbe9abc758e48982d4
+EXPECTED=9989ef1e2c1441a57f90e4a2bb126411
 SERVED=data/twin/terrain
 C=data/twin/terrain/candidates/copdem_glo30
 mkdir -p "$OUT" || exit 2
